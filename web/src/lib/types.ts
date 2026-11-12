@@ -342,6 +342,36 @@ export interface WorkspaceListing {
   path: string;
   entries: WorkspaceEntry[];
 }
+
+export interface TaskFileEntry extends WorkspaceEntry {
+  symlink: boolean;
+  intent_id?: number;
+  intent_title?: string;
+  intent_state?: string;
+}
+export interface TaskFileListing {
+  path: string;
+  entries: TaskFileEntry[];
+  total: number;
+  size: number;
+  truncated: boolean;
+  missing: boolean;
+}
+export interface SystemMetricValue {
+  used_bytes: number;
+  total_bytes: number;
+  percent: number;
+}
+export interface SystemMetrics {
+  scope: string;
+  supported: boolean;
+  timestamp: string;
+  container_metrics: boolean;
+  cpu: SystemMetricValue;
+  memory: SystemMetricValue;
+  disk: SystemMetricValue;
+  data_disk: SystemMetricValue;
+}
 export interface WorkspaceFile {
   path: string;
   size: number;
@@ -1376,6 +1406,25 @@ export interface SSTask {
   progress?: number;
   creatTime?: string;
   endTime?: string;
+}
+
+export interface FofaRow {
+  host: string;
+  ip: string;
+  port: string;
+  protocol: string;
+  domain: string;
+  title: string;
+  server: string;
+}
+
+export interface Collection {
+  id: number;
+  name: string;
+  query: string;
+  source: string;
+  member_count: number;
+  created_at: string;
 }
 
 // ConvTokenSummary — one conversation's token total (+ profile/date) for merging

@@ -752,13 +752,13 @@ export default function FindingsPage() {
   }
 
   const statCards = [
-    { label: "发现总数", value: stats.total, icon: BugIcon },
-    { label: "待处理", value: stats.pending, tone: "text-amber-500", icon: ClockIcon },
-    { label: "严重", value: stats.critical, tone: "text-rose-600", icon: ShieldAlertIcon },
-    { label: "高危", value: stats.high, tone: "text-red-500", icon: TriangleAlertIcon },
-    { label: "中危", value: stats.medium, tone: "text-amber-500", icon: TriangleAlertIcon },
-    { label: "低危", value: stats.low, tone: "text-slate-500", icon: InfoIcon },
-  ];
+    { label: "发现总数", value: stats.total, icon: BugIcon, note: "已入库条目" },
+    { label: "待处理", value: stats.pending, tone: "amber", icon: ClockIcon, note: "等待处置确认" },
+    { label: "严重", value: stats.critical, tone: "critical", icon: ShieldAlertIcon, note: "需立即响应" },
+    { label: "高危", value: stats.high, tone: "high", icon: TriangleAlertIcon, note: "优先处置" },
+    { label: "中危", value: stats.medium, tone: "medium", icon: TriangleAlertIcon, note: "计划内修复" },
+    { label: "低危", value: stats.low, tone: "low", icon: InfoIcon, note: "记录并跟踪" },
+  ] as const;
 
   // 导出弹窗里「当前筛选」的条数:两个视图的筛选一致,只是统计口径来源不同。
   // 平铺与资产视图共用 flat 列表状态,分组视图的口径来自组接口的 finding_total。
@@ -834,15 +834,24 @@ export default function FindingsPage() {
           {statCards.map((stat) => {
             const StatIcon = stat.icon;
             return (
-              <Card key={stat.label} className="gap-1 py-4">
-                <CardHeader className="px-4">
-                  <CardDescription>{stat.label}</CardDescription>
-                  <CardTitle className={cn("flex items-center gap-2 text-2xl tabular-nums", stat.tone)}>
-                    <StatIcon className="size-5" aria-hidden="true" />
-                    {stat.value}
-                  </CardTitle>
-                </CardHeader>
-              </Card>
+              <article
+                key={stat.label}
+                className={cn("wsa-metric", "tone" in stat && stat.tone ? `wsa-metric--${stat.tone}` : null)}
+              >
+                <div className="wsa-metric__top">
+                  <span
+                    className={cn(
+                      "wsa-metric__icon",
+                      "tone" in stat && stat.tone ? `wsa-metric__icon--${stat.tone}` : null,
+                    )}
+                  >
+                    <StatIcon className="size-4" aria-hidden="true" />
+                  </span>
+                  <span>{stat.label}</span>
+                </div>
+                <div className="wsa-metric__value">{stat.value}</div>
+                <div className="wsa-metric__note">{stat.note}</div>
+              </article>
             );
           })}
         </div>

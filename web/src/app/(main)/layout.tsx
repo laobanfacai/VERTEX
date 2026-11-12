@@ -45,6 +45,16 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
     }
   }, []);
 
+  // The operate app lives entirely in the "Operation Dossier" world: mount the
+  // dossier token/skin scope on <html> for as long as this layout is mounted so
+  // portaled UI (dialogs, menus, toasts) inherits the same palette.
+  React.useEffect(() => {
+    // `dark` is added alongside `od-shell` so legacy `dark:` utility variants
+    // resolve consistently while the dossier skin rebinds the semantic tokens.
+    document.documentElement.classList.add("od-shell", "dark");
+    return () => document.documentElement.classList.remove("od-shell", "dark");
+  }, []);
+
   const defaultOpen = typeof document === "undefined" ? true : getClientCookie("sidebar_state") !== "false";
   const variant = readPref<SidebarVariant>(
     "sidebar_variant",

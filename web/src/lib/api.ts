@@ -76,10 +76,14 @@ import type {
   Severity,
   SkillCall,
   SkillItem,
+  FofaRow,
+  Collection,
   SSProject,
   SSTask,
   Stats,
+  SystemMetrics,
   Task,
+  TaskFileListing,
   TaskArchive,
   TaskArchivePage,
   TaskAssetMutation,
@@ -260,6 +264,7 @@ export const api = {
     llmProfileIds?: number[];
     sourceTaskIds?: string[];
     companyIds?: number[];
+    collectionIds?: number[];
     timeoutSeconds?: number;
     seedFirstIntent?: boolean;
     planHeartbeatSeconds?: number;
@@ -274,6 +279,7 @@ export const api = {
       llm_profile_ids: input.llmProfileIds ?? [],
       source_task_ids: input.sourceTaskIds ?? [],
       company_ids: input.companyIds ?? [],
+      collection_ids: input.collectionIds ?? [],
       timeout_seconds: input.timeoutSeconds ?? 0,
       seed_first_intent: input.seedFirstIntent ?? false,
       plan_heartbeat_seconds: input.planHeartbeatSeconds ?? 0, // 0 = 后端归一到默认 600(10min)
@@ -371,6 +377,7 @@ export const api = {
   setActive: (id: string) => post<{ active: string }>("/active", { id }),
   // ---- stats ----
   stats: (task?: string) => get<Stats>(`/stats${tq(task)}`),
+  systemMetrics: () => get<SystemMetrics>("/system/metrics"),
   // 资产测试覆盖度(粗估，供参考)：范围内资产被 fact 碰过的占比 + 按类型的 总数/已测。
   taskCoverage: (id: string) =>
     get<{
@@ -435,6 +442,35 @@ export const api = {
   deleteTaskScope: (id: string, scopeId: number) => del<{ ok: boolean }>(`/tasks/${id}/scope/${scopeId}`),
   // 某资产在本任务里关联的意图 / 事实 / 发现（覆盖图节点抽屉用）。
   taskAssetRefs: (id: string, assetId: number) => get<CoverageAssetRefs>(`/tasks/${id}/asset-refs?asset_id=${assetId}`),
+
+  taskFiles: (id: string, path = "") =>
+    get<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
+  taskFilesAll: (id: string) => get<TaskFileListing>(`/tasks/${id}/files/all`),
+  taskFileRead: (id: string, path: string) =>
+    get<WorkspaceFile>(`/tasks/${id}/files/read?path=${encodeURIComponent(path)}`),
+  taskFilePreview: async (id: string, path: string) => {
+    const token = getToken();
+    const response = await fetch(`/api/tasks/${id}/files/preview?path=${encodeURIComponent(path)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new Error("预览失败");
+    return URL.createObjectURL(await response.blob());
+  },
+  taskFileDownload: async (id: string, path: string, archive = false) => {
+    const action = archive ? "archive" : "download";
+    const token = getToken();
+    const url = `/api/tasks/${id}/files/${action}?path=${encodeURIComponent(path)}`;
+    const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!response.ok) throw new Error(response.status === 404 ? "任务文件不存在" : "下载失败");
+    const objectURL = URL.createObjectURL(await response.blob());
+    const a = document.createElement("a");
+    a.href = objectURL;
+    a.download = archive ? `${path.split("/").pop() || `task-${id}`}.zip` : path.split("/").pop() || "download";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objectURL), 60_000);
+  },
 
   // ---- workspace file manager (workDir) ----
   workspaceList: (path = "") => get<WorkspaceListing>(`/workspace/list?path=${encodeURIComponent(path)}`),
@@ -1141,6 +1177,31 @@ export const api = {
       warnings: string[] | null;
       errors: string[] | null;
     }>("/sync/scopesentry/sync", body),
+
+  // ---- 资产同步 (FOFA 数据源) ----
+  fofaStatus: () =>
+    get<{ configured: boolean; reachable: boolean; email: string }>("/sync/fofa/status"),
+  fofaDatasource: (body: { email?: string; key?: string }) =>
+    post<{ configured: boolean; email: string }>("/sync/fofa/datasource", body),
+  fofaQuery: (body: { query: string; size?: number }) =>
+    post<{ total: number; mode: string; rows: FofaRow[] }>("/sync/fofa/query", body).then((r) => ({
+      ...r,
+      rows: arr(r.rows),
+    })),
+  fofaSync: (body: { query: string; size?: number; collection_name?: string; page_size?: number }) =>
+    post<{
+      synced: Record<string, number>;
+      total: number;
+      imported: number;
+      truncated: boolean;
+      collection: { id: number; name: string; members: number } | null;
+      warnings: string[] | null;
+      errors: string[] | null;
+    }>("/sync/fofa/sync", body),
+
+  // ---- 资产合集 ----
+  collections: () => get<{ collections: Collection[] }>("/collections").then((r) => arr(r.collections)),
+  deleteCollection: (id: number) => del<{ deleted: boolean }>(`/collections/${id}`),
 
   // ---- skills (文件系统) ----
   skills: () => get<{ skills: SkillItem[] }>("/skills").then((r) => arr(r.skills)),

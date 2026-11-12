@@ -91,15 +91,16 @@ function StatCard({
   icon: React.ElementType;
 }) {
   return (
-    <Card className="gap-1.5">
-      <CardHeader className="pb-0">
-        <CardDescription className="flex items-center gap-1.5">
-          <Icon className="size-3.5" /> {label}
-        </CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
-      </CardHeader>
-      {sub && <CardContent className="text-xs text-muted-foreground">{sub}</CardContent>}
-    </Card>
+    <article className="wsa-metric">
+      <div className="wsa-metric__top">
+        <span className="wsa-metric__icon">
+          <Icon className="size-4" aria-hidden="true" />
+        </span>
+        <span>{label}</span>
+      </div>
+      <div className="wsa-metric__value">{value}</div>
+      {sub ? <div className="wsa-metric__note">{sub}</div> : null}
+    </article>
   );
 }
 

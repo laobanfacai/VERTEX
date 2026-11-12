@@ -47,13 +47,13 @@ import { cn } from "@/lib/utils";
 const PAGE_SIZES = [25, 50, 100, 200];
 
 const METHOD_COLOR: Record<string, string> = {
-  DELETE: "bg-red-100 text-red-700",
-  GET: "bg-emerald-100 text-emerald-700",
-  HEAD: "bg-purple-100 text-purple-700",
-  OPTIONS: "bg-slate-100 text-slate-600",
-  PATCH: "bg-orange-100 text-orange-700",
-  POST: "bg-blue-100 text-blue-700",
-  PUT: "bg-amber-100 text-amber-700",
+  DELETE: "bg-red-500/15 text-red-700 dark:text-red-400",
+  GET: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+  HEAD: "bg-purple-500/15 text-purple-700 dark:text-purple-400",
+  OPTIONS: "bg-slate-500/15 text-slate-600 dark:text-slate-400",
+  PATCH: "bg-orange-500/15 text-orange-700 dark:text-orange-400",
+  POST: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
+  PUT: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
 };
 
 const TABS: { key: NewAssetType; label: string; icon: LucideIcon }[] = [

@@ -88,62 +88,96 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex h-dvh">
-      {/* Left panel */}
-      <div className="hidden flex-col items-center justify-center bg-black p-12 text-center lg:flex lg:w-1/3">
-        <div className="relative flex items-center justify-center">
+    <div className="od-auth">
+      {/* Dossier cover */}
+      <div className="od-auth__cover">
+        <div className="od-cover__brand od-rise od-rise-1">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/logo-dark.svg" alt="WSARTEX" width={320} height={320} className="h-auto w-80 max-w-full" />
+          <img src="/brand/wordmark-white.svg" alt="WSARTEX" width={180} height={33} className="h-7 w-auto opacity-95" />
+          <span className="od-stamp od-stamp--signal">Operation</span>
+        </div>
+
+        <div className="od-rise od-rise-2">
+          <h1 className="od-cover__word">
+            自主渗透
+            <br />
+            <em>行动档案</em>
+          </h1>
+          <p className="od-cover__lede">
+            一个 LLM 驱动的自主系统在授权攻击面上推理、行动，并留下可验证的证据。每一次决策、每一条命令、每一份流量，都被写入这份档案。
+          </p>
+
+          <dl className="od-cover__meta">
+            <div>
+              <dt>Mode</dt>
+              <dd>Autonomous</dd>
+            </div>
+            <div>
+              <dt>Agents</dt>
+              <dd>Multi-Worker</dd>
+            </div>
+            <div>
+              <dt>Evidence</dt>
+              <dd>Full-Trace</dd>
+            </div>
+          </dl>
+
+          <div className="od-cover__log" aria-hidden="true">
+            <div className="ln"><span className="t">[00:00:04]</span><span>planner: 分解目标，生成 3 条探索意图</span></div>
+            <div className="ln"><span className="t">[00:00:11]</span><span>worker-02: 子域枚举命中 <span className="c">api.internal</span></span></div>
+            <div className="ln"><span className="t">[00:00:29]</span><span>worker-01: 端点响应异常，标记待复核</span></div>
+            <div className="ln"><span className="t">[00:00:47]</span><span>guard: 高危操作已拦截，等待人工批准</span></div>
+            <div className="ln"><span className="t">[00:01:12]</span><span>evidence: 流量记录归档 <span className="od-redact">凭据已脱敏</span></span></div>
+          </div>
+        </div>
+
+        <div className="od-rise od-rise-3 flex items-center justify-between border-t border-[oklch(0.3_0.03_220)] pt-4">
+          <span className="od-mono text-[0.6rem] uppercase tracking-[0.22em] text-[oklch(0.55_0.03_220)]">Authorized use only</span>
+          <span className="od-mono text-[0.6rem] tracking-[0.22em] text-[oklch(0.55_0.03_220)]">v1.1 · AGPL-3.0</span>
         </div>
       </div>
 
-      {/* Right panel */}
-      <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
-        <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
-          <div className="space-y-4 text-center">
-            <BrandWordmark className="mx-auto mb-8 w-48 lg:hidden" />
-            <h2 className="text-2xl font-medium tracking-tight">登录</h2>
-            <p className="mx-auto max-w-xl text-muted-foreground">欢迎回来，请输入密码以继续使用 WSARTEX</p>
+      {/* Access panel */}
+      <div className="od-auth__panel">
+        <div className="od-auth__card">
+          <div className="od-auth__cardhead od-rise od-rise-2">
+            <div>
+              <span className="od-stamp od-stamp--signal mb-5 lg:hidden">Operation</span>
+              <h2 className="od-auth__title">接入控制台</h2>
+              <p className="od-auth__sub">输入操作员凭据以建立安全会话。</p>
+            </div>
+            <span className="od-livedot mt-1 self-start" aria-hidden="true" />
           </div>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="username">用户名</Label>
-              <Input id="username" value="WSARTEX" readOnly className="bg-muted text-muted-foreground" />
+
+          <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+            <div className="od-field od-rise od-rise-3">
+              <label htmlFor="username">Operator</label>
+              <input id="username" value="WSARTEX" readOnly aria-readonly="true" />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="password">密码</Label>
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="请输入密码"
-                autoFocus
-                autoComplete="current-password"
-              />
+            <div className="od-field od-rise od-rise-3">
+              <label htmlFor="password">Passphrase</label>
+              <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="输入访问口令" autoFocus autoComplete="current-password" />
             </div>
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id="agree-terms"
-                checked={agreed}
-                onCheckedChange={(v) => setAgreed(v === true)}
-                className="mt-0.5"
-              />
-              <Label htmlFor="agree-terms" className="text-sm font-normal leading-relaxed text-muted-foreground">
+            <div className="od-check od-rise od-rise-4">
+              <Checkbox id="agree-terms" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" />
+              <label htmlFor="agree-terms" className="cursor-pointer">
                 我已阅读并了解
-                <button
-                  type="button"
-                  onClick={() => setTermsOpen(true)}
-                  className="mx-0.5 font-medium text-primary underline-offset-4 hover:underline"
-                >
+                <button type="button" onClick={() => setTermsOpen(true)} className="link mx-0.5">
                   《使用须知》
                 </button>
-              </Label>
+              </label>
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full" disabled={loading || !password || !agreed}>
-              {loading ? "登录中..." : "登录"}
-            </Button>
+            {error && (
+              <p className="od-error od-rise od-rise-4" role="alert">
+                <AlertTriangle className="size-4 shrink-0" />
+                {error}
+              </p>
+            )}
+            <div className="od-rise od-rise-5">
+              <Button type="submit" className="od-btn" disabled={loading || !password || !agreed}>
+                {loading ? "建立会话…" : "接入"}
+              </Button>
+            </div>
           </form>
         </div>
       </div>
