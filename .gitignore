@@ -40,6 +40,13 @@ Thumbs.db
 /wsartex
 /server/webui/dist/
 
+# 交叉编译产物与本机一次性构建输出
+/wsartex-linux-amd64
+/wsartex.exe
+/web/_shot*.png
+/web/_shot*.log
+/web/*.log
+
 # JWT 签名密钥（运行时生成，存项目根，绝不提交）
 /jwt.key
 
