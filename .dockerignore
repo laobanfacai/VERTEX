@@ -1,0 +1,9 @@
+.git
+.next
+web/node_modules
+web/out
+web/_shot*
+web/*.log
+data
+dist
+*.exe

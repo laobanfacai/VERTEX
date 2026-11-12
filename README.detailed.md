@@ -25,6 +25,27 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）
 - 按**项目**或**任务**维度选择要同步的目标与资产类型（域名 / 子域 / IP / 端口 / 站点 / 端点…）；
 - 一键导入并按公司资产范围归并，直接进入 WSARTEX 的资产图供 agent 探索使用。
 
+## 报告、知识库与账号治理
+
+- **交付报告**：在「系统 → 报告管理」配置出具方、Logo、人员与 CVSS 版本，保存多份模板；按任务和漏洞子集生成简体中文、繁体中文或英文 DOCX，也可生成带截图资源的 Markdown ZIP，并管理历史报告。
+- **漏洞结构化分析**：确认漏洞后自动生成影响、风险、修复建议、CVSS 与结构化复现描述；详情页可重新分析和编辑漏洞字段。
+- **复现截图**：上传截图并绑定复现步骤，可排序、改说明；截图随 DOCX 或 Markdown ZIP 导出。
+- **两层知识库**：「系统 → 知识库」支持全局知识与任务资料、手工编辑、TXT/Markdown/CSV/JSON/DOCX/PDF 导入、检索预览和调用日志。默认关键词检索；配置兼容 OpenAI 的 Embeddings 接口并启用 pgvector 后可语义检索。任务 Agent 可直接调用知识检索工具。
+- **多用户权限**：「系统 → 用户与权限」可创建账号、设置角色范围字段（全局 / 已分配 / 本人）并编辑权限矩阵。内置管理员、操作员、审计员和只读角色；登录与权限管理操作记录在审计页。旧版单管理员密码会在启动时迁移到内置 `admin` 账号，旧用户名 `WSARTEX` 仍可用于登录。
+- **语言选择**：顶部语言菜单提供简体中文、繁体中文和 English；报告可独立选择语言。
+
+### Docker 部署
+
+Docker 是可选部署方式；本地 `start.py` 流程保持可用。Docker Compose 会启动 PostgreSQL/pgvector 与 WSARTEX，并持久化数据库、工作数据和 Skills：
+
+```bash
+cp .env.example .env
+# 编辑 .env，设置足够长且唯一的 POSTGRES_PASSWORD
+docker compose up --build -d
+```
+
+默认通过 `http://localhost:8787` 访问。首次登录仍在页面设置管理员密码。Compose 的 `pgdata`、`wsartex_data` 和 `wsartex_skills` 卷需纳入你的备份计划。容器运行时的报告生成需要 Python 文档依赖，镜像已包含；本地运行时请在当前 Python 环境安装 `python-docx`、`pdfplumber` 和 `pypdf`。
+
 ---
 
 ## 安装
@@ -72,7 +93,7 @@ python3 quit.py     # 停止（结束 WSARTEX 全部相关进程）
 
 ---
 
-## 更新
+## 手动更新源码
 
 程序没有自动更新通道。使用 Git 下载的项目可在保存本地修改后手动运行 `git pull`；使用源码压缩包的项目则手动替换程序源码，并保留本地配置和数据。
 

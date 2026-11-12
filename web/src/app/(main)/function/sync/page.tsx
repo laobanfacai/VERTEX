@@ -51,6 +51,7 @@ export default function AssetSyncPage() {
         <TabsList>
           <TabsTrigger value="scopesentry">ScopeSentry</TabsTrigger>
           <TabsTrigger value="fofa">FOFA</TabsTrigger>
+          <TabsTrigger value="ipthc">IP.THC</TabsTrigger>
         </TabsList>
         <TabsContent value="scopesentry" className="mt-4">
           <ScopeSentryPanel />
@@ -58,8 +59,126 @@ export default function AssetSyncPage() {
         <TabsContent value="fofa" className="mt-4">
           <FofaPanel />
         </TabsContent>
+        <TabsContent value="ipthc" className="mt-4">
+          <IPThcPanel />
+        </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+function IPThcPanel() {
+  const [type, setType] = React.useState<"subdomain" | "rdns">("subdomain");
+  const [value, setValue] = React.useState("");
+  const [limit, setLimit] = React.useState("100");
+  const [collectionName, setCollectionName] = React.useState("");
+  const [rows, setRows] = React.useState<string[]>([]);
+  const [previewing, setPreviewing] = React.useState(false);
+  const [syncing, setSyncing] = React.useState(false);
+  const [result, setResult] = React.useState<Awaited<ReturnType<typeof api.ipThcSync>> | null>(null);
+
+  const limitNum = Math.max(1, Math.min(100, Math.floor(Number(limit) || 100)));
+  const preview = async () => {
+    if (!value.trim()) return toast.error(type === "subdomain" ? "请输入根域名" : "请输入 IP 地址");
+    setPreviewing(true);
+    setResult(null);
+    try {
+      const r = await api.ipThcQuery({ type, value: value.trim(), limit: limitNum });
+      setRows(r.rows);
+      toast.success(`查询完成，返回 ${r.total} 条候选资产`);
+    } catch (e) {
+      toast.error(`查询失败：${(e as Error).message}`);
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const sync = async () => {
+    if (!value.trim()) return toast.error(type === "subdomain" ? "请输入根域名" : "请输入 IP 地址");
+    setSyncing(true);
+    setResult(null);
+    try {
+      const r = await api.ipThcSync({
+        type,
+        value: value.trim(),
+        limit: limitNum,
+        collection_name: collectionName.trim(),
+      });
+      setResult(r);
+      toast.success(`已导入 ${r.imported} 条候选资产`);
+    } catch (e) {
+      toast.error(`导入失败：${(e as Error).message}`);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">IP.THC 子域名与同 IP 反查</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant={type === "subdomain" ? "default" : "outline"} onClick={() => setType("subdomain")}>
+            子域名发现
+          </Button>
+          <Button type="button" variant={type === "rdns" ? "default" : "outline"} onClick={() => setType("rdns")}>
+            IP 反查
+          </Button>
+          <span className="text-muted-foreground text-xs">无需 API Key · 每次最多 100 条</span>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="ipthc-value">{type === "subdomain" ? "根域名" : "IPv4 / IPv6 地址"}</Label>
+            <Input
+              id="ipthc-value"
+              placeholder={type === "subdomain" ? "example.com" : "203.0.113.10"}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ipthc-collection">资产合集名（可选）</Label>
+            <Input id="ipthc-collection" placeholder="默认按查询目标命名" value={collectionName} onChange={(e) => setCollectionName(e.target.value)} />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Label htmlFor="ipthc-limit" className="text-sm">数量上限</Label>
+            <Input id="ipthc-limit" className="w-24" value={limit} onChange={(e) => setLimit(e.target.value)} />
+          </div>
+          <Button variant="outline" onClick={preview} disabled={previewing || syncing}>
+            <SearchIcon className={previewing ? "size-4 animate-pulse" : "size-4"} /> 预览结果
+          </Button>
+          <Button onClick={sync} disabled={syncing || previewing}>
+            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> 导入资产
+          </Button>
+        </div>
+        {rows.length > 0 && (
+          <div className="max-h-80 overflow-auto rounded-md border">
+            <Table>
+              <TableHeader><TableRow><TableHead>发现的域名</TableHead><TableHead>类型</TableHead></TableRow></TableHeader>
+              <TableBody>{rows.map((row) => <TableRow key={row}><TableCell className="font-mono">{row}</TableCell><TableCell>{row === value.trim().toLowerCase() ? "查询根域" : "候选资产"}</TableCell></TableRow>)}</TableBody>
+            </Table>
+          </div>
+        )}
+        <p className="text-muted-foreground text-xs">
+          同 IP 反查结果作为候选资产入库。选择合集作为任务范围前，请先核实授权；结果不会自动扩大任务目标范围。
+        </p>
+        {result && (
+          <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary">返回 {result.imported} 条</Badge>
+              {Object.entries(result.synced ?? {}).map(([k, n]) => <Badge variant="outline" key={k}>{({ domain: "根域名", subdomain: "子域名", ip: "IP" } as Record<string, string>)[k] ?? k}: {n}</Badge>)}
+            </div>
+            {result.collection && <p className="text-muted-foreground">已归入「{result.collection.name}」（{result.collection.members} 个资产）。{result.note}</p>}
+            {result.errors?.map((err, i) => <p className="text-destructive" key={`${err}-${i}`}>{err}</p>)}
+          </div>
+        )}
+        <p className="text-muted-foreground text-xs">查询经系统全局代理（若已配置）访问 IP.THC.ORG。</p>
+      </CardContent>
+    </Card>
   );
 }
 

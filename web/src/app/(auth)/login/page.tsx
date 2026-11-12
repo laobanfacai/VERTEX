@@ -18,6 +18,7 @@ import { auth } from "@/lib/auth";
 export default function LoginPage() {
   const router = useRouter();
   const [password, setPassword] = useState("");
+  const [username, setUsername] = useState("admin");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -69,7 +70,7 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
     try {
-      const { token } = await api.login("WSARTEX", password);
+      const { token } = await api.login(username, password);
       auth.setToken(token);
       window.location.replace("/function/tasks");
     } catch {
@@ -152,7 +153,7 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="flex flex-col gap-5">
             <div className="od-field od-rise od-rise-3">
               <label htmlFor="username">Operator</label>
-              <input id="username" value="WSARTEX" readOnly aria-readonly="true" />
+              <input id="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
             </div>
             <div className="od-field od-rise od-rise-3">
               <label htmlFor="password">Passphrase</label>

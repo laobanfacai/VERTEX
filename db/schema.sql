@@ -1416,3 +1416,206 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_batch
     ON notification_deliveries(batch_id) WHERE batch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_notification_deliveries_channel
     ON notification_deliveries(channel_id, id DESC);
+
+-- WSARTEX platform modules: RBAC, audit, report enrichment/evidence, and knowledge base
+
+CREATE TABLE IF NOT EXISTS rbac_users (
+    id            TEXT PRIMARY KEY,
+    username      TEXT NOT NULL UNIQUE,
+    display_name  TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    enabled       BOOLEAN NOT NULL DEFAULT true,
+    is_builtin    BOOLEAN NOT NULL DEFAULT false,
+    token_version INT NOT NULL DEFAULT 0,  -- 改密/停用自增；JWT 携带旧版本即失效（强制重新登录）
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE rbac_users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0;  -- 存量库补列（幂等）
+
+CREATE TABLE IF NOT EXISTS rbac_roles (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    scope       TEXT NOT NULL DEFAULT 'assigned',   -- all | assigned | own
+    is_system   BOOLEAN NOT NULL DEFAULT false,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS rbac_permissions (
+    key         TEXT PRIMARY KEY,
+    description TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS rbac_role_permissions (
+    role_id        TEXT NOT NULL REFERENCES rbac_roles(id) ON DELETE CASCADE,
+    permission_key TEXT NOT NULL,
+    PRIMARY KEY (role_id, permission_key)
+);
+
+CREATE TABLE IF NOT EXISTS rbac_user_roles (
+    user_id TEXT NOT NULL REFERENCES rbac_users(id) ON DELETE CASCADE,
+    role_id TEXT NOT NULL REFERENCES rbac_roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, role_id)
+);
+CREATE INDEX IF NOT EXISTS idx_rbac_user_roles_user ON rbac_user_roles(user_id);
+CREATE INDEX IF NOT EXISTS idx_rbac_role_perms_role ON rbac_role_permissions(role_id);
+
+-- =====================================================================
+-- O. 审计日志（平台操作/登录审计；后续可扩展成完整审计中心）
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id         BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actor      TEXT NOT NULL DEFAULT '',   -- 操作者用户名
+    category   TEXT NOT NULL DEFAULT '',   -- auth / rbac / task / ...
+    action     TEXT NOT NULL DEFAULT '',   -- login / login_failed / create_user / ...
+    result     TEXT NOT NULL DEFAULT 'success', -- success / fail
+    ip         TEXT NOT NULL DEFAULT '',
+    message    TEXT NOT NULL DEFAULT '',
+    detail     JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_id ON audit_logs(id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_cat ON audit_logs(category, action);
+
+-- §P 漏洞富化：AI 生成/人工编辑的结构化漏洞数据，覆盖在原始 finding 节点之上（不改节点 payload）。
+-- 以 exploration 节点 id 为规范键；报告与发现页共用。source: ai | manual。
+CREATE TABLE IF NOT EXISTS finding_enrichment (
+    node_id      BIGINT PRIMARY KEY,
+    name         TEXT NOT NULL DEFAULT '',   -- 润色后的漏洞名称
+    target       TEXT NOT NULL DEFAULT '',   -- 受影响主机 / URL
+    module       TEXT NOT NULL DEFAULT '',
+    severity     TEXT NOT NULL DEFAULT '',   -- 人工可覆盖（空=沿用节点）
+    status       TEXT NOT NULL DEFAULT 'open', -- open|confirmed|fixed|false_positive|ignored
+    cvss_score   REAL NOT NULL DEFAULT 0,
+    cvss_vector  TEXT NOT NULL DEFAULT '',
+    cvss_metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+    description  JSONB NOT NULL DEFAULT '[]'::jsonb, -- string[]
+    test_process JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{type,content}]
+    risk_analysis JSONB NOT NULL DEFAULT '[]'::jsonb, -- string[]
+    remediation  JSONB NOT NULL DEFAULT '[]'::jsonb, -- string[]
+    source       TEXT NOT NULL DEFAULT 'ai',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_finding_enrichment_status ON finding_enrichment(status);
+
+-- §P2 漏洞证据截图：按 exploration 节点 id 关联，文件存 dataDir/report_assets/evidence/<node_id>/。
+-- 发现页展示 + 报告(DOCX/MD)复现步骤内嵌共用；step_index 对应复现步骤序号(0=概览)。
+CREATE TABLE IF NOT EXISTS finding_evidence (
+    id          BIGSERIAL PRIMARY KEY,
+    node_id     BIGINT NOT NULL,
+    filename    TEXT NOT NULL,                -- report_assets/evidence/<node_id>/ 下的文件名
+    caption     TEXT NOT NULL DEFAULT '',     -- 图注
+    step_index  INT NOT NULL DEFAULT 0,       -- 对应复现步骤序号(0=未指定/概览)
+    sort_order  INT NOT NULL DEFAULT 0,       -- 展示顺序
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_finding_evidence_node ON finding_evidence(node_id);
+
+-- §P3 漏洞↔流量关联：把录制流量(MITM 索引里的某条 exchange)关到某漏洞作证据来源。
+-- 报文元数据在流量库(SQLite)、关联在此(PG)；source=manual(流量页手动) | auto(任务引擎挖洞时自动记录)。
+CREATE TABLE IF NOT EXISTS finding_traffic (
+    node_id     BIGINT NOT NULL,
+    exchange_id TEXT NOT NULL,
+    source      TEXT NOT NULL DEFAULT 'manual',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (node_id, exchange_id)
+);
+CREATE INDEX IF NOT EXISTS idx_finding_traffic_node ON finding_traffic(node_id);
+
+-- §Q 报告管理：组织级报告设置(单例) + 已生成报告清单。
+CREATE TABLE IF NOT EXISTS report_settings (
+    id              INT PRIMARY KEY DEFAULT 1,
+    company_name    TEXT NOT NULL DEFAULT '',   -- 报告出具方(中文)
+    company_name_en TEXT NOT NULL DEFAULT '',
+    logo_path       TEXT NOT NULL DEFAULT '',   -- 相对路径(data/report_assets 下)
+    personnel_json  JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{name,role,contact}]
+    cvss_version    TEXT NOT NULL DEFAULT '3.1',
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT report_settings_singleton CHECK (id = 1)
+);
+CREATE TABLE IF NOT EXISTS reports (
+    id         BIGSERIAL PRIMARY KEY,
+    task_id    BIGINT,
+    task_desc  TEXT NOT NULL DEFAULT '',
+    filename   TEXT NOT NULL DEFAULT '',
+    path       TEXT NOT NULL DEFAULT '',
+    size       BIGINT NOT NULL DEFAULT 0,
+    company    TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at DESC);
+
+-- 命名报告模版：可保存多份"报告出具方/logo/测试人员/CVSS/默认语言"预设，新建报告时选用。
+-- 骨架(方法论/清单/工具/规范)由可编辑 skill 按语言提供，模版不重复存储。
+CREATE TABLE IF NOT EXISTS report_templates (
+    id              BIGSERIAL PRIMARY KEY,
+    name            TEXT NOT NULL DEFAULT '',
+    company_name    TEXT NOT NULL DEFAULT '',
+    company_name_en TEXT NOT NULL DEFAULT '',
+    logo_path       TEXT NOT NULL DEFAULT '',
+    personnel_json  JSONB NOT NULL DEFAULT '[]'::jsonb,
+    cvss_version    TEXT NOT NULL DEFAULT '3.1',
+    locale          TEXT NOT NULL DEFAULT 'zh-CN',  -- 默认报告语言
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_report_templates_created ON report_templates(created_at DESC);
+
+-- =====================================================================
+-- R. 知识库（两层 RAG：全局库 + 任务库）
+-- =====================================================================
+-- 文档层：scope=global(平台通用漏洞库/0day/技巧/方法论) | task(某任务的授权书/评分规则/范围/检查项)。
+-- 向量分块层 knowledge_chunks（含 pgvector 的 vector 列）由 Go 守卫式创建
+-- (ensureKnowledgeVectorSchema)——CREATE EXTENSION vector 需超级用户预建；缺失时
+-- 降级为关键词检索、不阻断启动，故不放这份必须成功的 schema 里。
+CREATE TABLE IF NOT EXISTS knowledge_docs (
+    id         BIGSERIAL PRIMARY KEY,
+    scope      TEXT   NOT NULL DEFAULT 'global',           -- global | task
+    task_id    BIGINT REFERENCES tasks(id) ON DELETE CASCADE,
+    category   TEXT   NOT NULL DEFAULT '',
+    title      TEXT   NOT NULL DEFAULT '',
+    content    TEXT   NOT NULL DEFAULT '',
+    source     TEXT   NOT NULL DEFAULT 'manual',           -- manual | upload | migrated
+    file_name  TEXT   NOT NULL DEFAULT '',
+    bytes      BIGINT NOT NULL DEFAULT 0,
+    indexed    BOOLEAN NOT NULL DEFAULT false,             -- 是否已生成向量分块
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_scope ON knowledge_docs(scope);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_task ON knowledge_docs(task_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_cat ON knowledge_docs(category);
+DROP TRIGGER IF EXISTS trg_knowledge_docs_updated ON knowledge_docs;
+CREATE TRIGGER trg_knowledge_docs_updated BEFORE UPDATE ON knowledge_docs
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 检索日志（可观测性 / 审计）
+CREATE TABLE IF NOT EXISTS knowledge_retrieval_logs (
+    id         BIGSERIAL PRIMARY KEY,
+    task_id    BIGINT,
+    agent_key  TEXT   NOT NULL DEFAULT '',
+    query      TEXT   NOT NULL DEFAULT '',
+    scope      TEXT   NOT NULL DEFAULT '',
+    mode       TEXT   NOT NULL DEFAULT '',                 -- semantic | keyword
+    top_k      INT    NOT NULL DEFAULT 0,
+    hits       INT    NOT NULL DEFAULT 0,
+    doc_ids    BIGINT[] NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_logs_created ON knowledge_retrieval_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_knowledge_logs_task ON knowledge_retrieval_logs(task_id);
+
+-- embedder 配置（单例）：OpenAI 兼容 embeddings 端点。api_key 不回显给 UI。
+CREATE TABLE IF NOT EXISTS knowledge_config (
+    id         INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    enabled    BOOLEAN NOT NULL DEFAULT false,             -- 语义检索开关；关=只用关键词
+    base_url   TEXT NOT NULL DEFAULT 'https://open.bigmodel.cn/api/paas/v4',
+    model      TEXT NOT NULL DEFAULT 'embedding-3',
+    api_key    TEXT NOT NULL DEFAULT '',
+    dim        INT  NOT NULL DEFAULT 1024,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO knowledge_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

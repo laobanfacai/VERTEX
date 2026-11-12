@@ -36,6 +36,7 @@ import type {
   ExplorationNodePage,
   ExplorationNodeQuery,
   Finding,
+  FindingEnrichment,
   FindingAssetTree,
   FindingDeepenResponse,
   FindingGroupsPage,
@@ -43,6 +44,20 @@ import type {
   FindingRetest,
   FindingStats,
   FindingStatus,
+  ReportJob,
+  ReportRecord,
+  ReportSettings,
+  ReportTemplate,
+  Personnel,
+  KnowledgeDoc,
+  KnowledgeHit,
+  KnowledgeConfig,
+  KnowledgeLog,
+  FindingEvidence,
+  RBACUser,
+  RBACRole,
+  RBACMetadata,
+  RBACAuditLog,
   FindingsPage,
   FindingTraffic,
   FindingTrafficDetail,
@@ -249,7 +264,7 @@ export const api = {
   login: (username: string, password: string) => post<{ token: string }>("/auth/login", { username, password }),
   initPassword: (password: string) => post<{ token: string }>("/auth/init", { password }),
   changePassword: (oldPassword: string, newPassword: string) =>
-    post<{ ok: boolean }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
+    post<{ ok: boolean; token?: string }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
   resetAllData: (password: string) => post<{ id: string; status: "pending" }>("/settings/reset", { password, confirm: true }),
 
   // ---- tasks ----
@@ -913,6 +928,109 @@ export const api = {
     if (!r.ok) throw new Error(`report: ${r.status}`);
     return r.text();
   },
+  reportGenerate: (task: string, opts: { locale?: string; templateId?: number; findingIds?: string[]; title?: string; client?: string; format?: string } = {}) => {
+    const q = new URLSearchParams({ task });
+    if (opts.locale) q.set("locale", opts.locale);
+    if (opts.templateId) q.set("template_id", String(opts.templateId));
+    if (opts.findingIds?.length) q.set("finding_ids", opts.findingIds.join(","));
+    if (opts.title) q.set("title", opts.title);
+    if (opts.client) q.set("client", opts.client);
+    if (opts.format) q.set("format", opts.format);
+    return post<ReportJob>(`/report/generate?${q.toString()}`);
+  },
+  reportStatus: (task: string) => get<ReportJob>(`/report/status?task=${encodeURIComponent(task)}`),
+  reportDownload: async (task: string) => {
+    const token = getToken();
+    const job = await api.reportStatus(task).catch(() => null);
+    const response = await fetch(`/api/report/download?task=${encodeURIComponent(task)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new Error(`报告下载失败：${response.status}`);
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = job?.filename || "渗透测试报告.docx";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  reportSettings: () => get<ReportSettings>("/report-settings"),
+  uploadReportLogo: async (file: File) => {
+    const fd = new FormData(); fd.append("file", file);
+    const token = getToken();
+    const r = await fetch("/api/report-assets/logo", { method: "POST", body: fd, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body?.error || `上传失败(${r.status})`);
+    return body as { logo_path: string; url: string };
+  },
+  saveReportSettings: (value: ReportSettings) => put<ReportSettings>("/report-settings", value),
+  reportTemplates: () => get<ReportTemplate[]>("/report-templates").then(arr),
+  createReportTemplate: (value: Omit<ReportTemplate, "id" | "created_at" | "updated_at">) =>
+    post<ReportTemplate>("/report-templates", value),
+  updateReportTemplate: (id: number, value: Omit<ReportTemplate, "id" | "created_at" | "updated_at">) =>
+    put<ReportTemplate>(`/report-templates/${id}`, value),
+  deleteReportTemplate: (id: number) => del<{ ok: boolean }>(`/report-templates/${id}`),
+  generatedReports: () => get<ReportRecord[]>("/reports").then(arr),
+  reports: () => get<ReportRecord[]>("/reports").then(arr),
+  deleteReport: (id: number) => del<{ ok: boolean }>(`/reports/${id}`),
+  reportRecordDownloadUrl: (id: number) => `/api/reports/${id}/download?token=${encodeURIComponent(getToken() ?? "")}`,
+  downloadReportRecord: async (id: number, filename: string) => {
+    const token = getToken();
+    const response = await fetch(`/api/reports/${id}/download`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new Error(`报告下载失败：${response.status}`);
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  deleteGeneratedReport: (id: number) => del<{ ok: boolean }>(`/reports/${id}`),
+  findingEnrichment: (id: string) =>
+    get<{ finding: Finding; enrichment: FindingEnrichment | null; reproduction: unknown }>(`/findings/${id}/enrichment`),
+  enrichFinding: (id: string, locale = "zh-CN") =>
+    post<ReportJob>(`/findings/${id}/enrich?locale=${encodeURIComponent(locale)}`),
+  findingEnrichmentStatus: (id: string) => get<ReportJob>(`/findings/${id}/enrich/status`),
+  findingEvidence: (id: string) => get<{ items: Array<{ evidence: FindingEvidence; url: string }> }>(`/findings/${id}/evidence`).then((x) => arr(x.items).map((v) => ({ ...v.evidence, url: v.url }))),
+  findingEvidenceImageUrl: (url: string) => `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(getToken() ?? "")}`,
+  uploadFindingEvidence: async (id: string, file: File, caption: string, stepIndex: number) => {
+    const fd = new FormData(); fd.append("file", file); fd.append("caption", caption); fd.append("step_index", String(stepIndex));
+    const token = getToken();
+    const r = await fetch(`/api/findings/${id}/evidence`, { method: "POST", body: fd, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const body = await r.json().catch(() => ({})); if (!r.ok) throw new Error(body?.error || `上传失败(${r.status})`); return body;
+  },
+  deleteFindingEvidence: (id: string, evidenceId: number) => del<{ deleted: number }>(`/findings/${id}/evidence/${evidenceId}`),
+  rbacUsers: () => get<{ users: RBACUser[] }>("/rbac/users").then((x) => arr(x.users)),
+  rbacRoles: () => get<{ roles: RBACRole[] }>("/rbac/roles").then((x) => arr(x.roles)),
+  rbacMetadata: () => get<RBACMetadata>("/rbac/metadata"),
+  rbacAudit: () => get<{ items: RBACAuditLog[]; total: number }>("/rbac/audit?limit=100").then((x) => x.items ?? []),
+  rbacCreateUser: (body: { username: string; display_name: string; password: string; enabled: boolean; role_ids: string[] }) => post<{ user: RBACUser }>("/rbac/users", body),
+  rbacUpdateUser: (id: string, body: Partial<RBACUser> & { password?: string }) => put<{ ok: boolean }>(`/rbac/users/${id}`, body),
+  rbacDeleteUser: (id: string) => del<{ ok: boolean }>(`/rbac/users/${id}`),
+  rbacCreateRole: (body: Partial<RBACRole> & { permissions: string[] }) => post<{ role: RBACRole }>("/rbac/roles", body),
+  rbacUpdateRole: (id: string, body: Partial<RBACRole> & { permissions: string[] }) => put<{ role: RBACRole }>(`/rbac/roles/${id}`, body),
+  rbacDeleteRole: (id: string) => del<{ ok: boolean }>(`/rbac/roles/${id}`),
+  knowledgeDocs: (scope = "", task = 0) => get<KnowledgeDoc[]>(`/knowledge?scope=${encodeURIComponent(scope)}&task=${task}`).then(arr),
+  knowledgeDoc: (id: number) => get<KnowledgeDoc>(`/knowledge/${id}`),
+  createKnowledgeDoc: (body: Partial<KnowledgeDoc>) => post<KnowledgeDoc>("/knowledge", body),
+  updateKnowledgeDoc: (id: number, body: Partial<KnowledgeDoc>) => put<KnowledgeDoc>(`/knowledge/${id}`, body),
+  deleteKnowledgeDoc: (id: number) => del<{ ok: boolean }>(`/knowledge/${id}`),
+  knowledgeCategories: (task = 0) => get<string[]>(`/knowledge/categories?task=${task}`).then(arr),
+  knowledgeSearch: (query: string, taskId = 0, topK = 5) => post<{ mode: string; hits: KnowledgeHit[] }>("/knowledge/search", { query, task_id: taskId, top_k: topK }),
+  knowledgeLogs: () => get<KnowledgeLog[]>("/knowledge/logs").then(arr),
+  knowledgeConfig: () => get<KnowledgeConfig>("/knowledge/config"),
+  saveKnowledgeConfig: (body: Partial<KnowledgeConfig>) => put<{ ok: boolean }>("/knowledge/config", body),
+  testKnowledgeEmbedder: () => post<{ ok: boolean; dim: number }>("/knowledge/config/test", {}),
+  reindexKnowledge: () => post<{ ok: boolean; indexed: number }>("/knowledge/reindex", {}),
+  uploadKnowledgeDoc: async (file: File, scope: string, taskId: number, category: string) => {
+    const fd = new FormData(); fd.append("file", file); fd.append("scope", scope); fd.append("task_id", String(taskId)); fd.append("category", category);
+    const token = getToken();
+    const r = await fetch("/api/knowledge/upload", { method: "POST", body: fd, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body?.error || `上传失败(${r.status})`);
+    return body as KnowledgeDoc;
+  },
   chatMentions: (kind: string, query: string, signal?: AbortSignal, cursor = "") =>
     http<{ items: ChatMention[]; next_cursor?: string }>(
       `/chat/mentions?${new URLSearchParams({ kind, q: query, cursor })}`,
@@ -1198,6 +1316,31 @@ export const api = {
       warnings: string[] | null;
       errors: string[] | null;
     }>("/sync/fofa/sync", body),
+
+  // ---- IP.THC.ORG asset discovery ----
+  ipThcQuery: (body: { type: "subdomain" | "rdns"; value: string; limit?: number }) =>
+    post<{ rows: string[]; total: number }>("/sync/ipthc/query", body).then((r) => ({ ...r, rows: arr(r.rows) })),
+  ipThcSync: (body: {
+    type: "subdomain" | "rdns";
+    value: string;
+    limit?: number;
+    collection_name?: string;
+  }) =>
+    post<{
+      synced: Record<string, number>;
+      imported: number;
+      collection: { id: number; name: string; members: number } | null;
+      errors: string[] | null;
+      note: string;
+    }>("/sync/ipthc/sync", body),
+
+  // ---- Dedicated 711 proxy ----
+  proxy711Status: () => get<{ configured: boolean; active: boolean }>("/proxy/711/status"),
+  proxy711Config: (body: { proxy_url: string }) =>
+    put<{ configured: boolean }>("/proxy/711/config", body),
+  proxy711Test: () => post<{ ok: boolean; exit_ip: string }>("/proxy/711/test", {}),
+  proxy711Activate: () => post<{ active: boolean }>("/proxy/711/activate", {}),
+  proxy711Deactivate: () => post<{ active: boolean }>("/proxy/711/deactivate", {}),
 
   // ---- 资产合集 ----
   collections: () => get<{ collections: Collection[] }>("/collections").then((r) => arr(r.collections)),

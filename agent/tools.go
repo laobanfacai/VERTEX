@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"wsartex/db"
+	"wsartex/knowledge"
 	acperm "wsartex/norma/permission"
 	actool "wsartex/norma/tool"
 )
@@ -94,6 +96,7 @@ type ToolSet struct {
 	// can't, because the planner's terminal gate swallows wakes. Wired ONLY for the
 	// main agent (human steering); nil for the goals decomposer and workers.
 	resumeTask func()
+	kb         *knowledge.Service
 	// notifyGoal, if set, wakes the planner AND records ONE "人新增了 N 个目标：…" trigger
 	// for a whole set_goals call (batch-aware — one call, one trigger, not one per goal)
 	// so the next round spells out the added goals (instead of the planner having to
@@ -161,7 +164,24 @@ func (w WriteCounts) String() string {
 func (t *ToolSet) Writes() WriteCounts { return t.writes }
 
 func NewToolSet(ts *db.ExplorationStore, worker string) *ToolSet {
-	return &ToolSet{ts: ts, worker: worker}
+	return &ToolSet{ts: ts, worker: worker, kb: sharedKnowledgeStore()}
+}
+
+var knowledgeStoreMu sync.RWMutex
+var defaultKnowledgeStore *knowledge.Service
+
+// SetKnowledgeStore wires the shared two-layer knowledge base to newly created
+// task toolsets. Existing runs retain their store and new runs see changes live.
+func SetKnowledgeStore(kb *knowledge.Service) {
+	knowledgeStoreMu.Lock()
+	defaultKnowledgeStore = kb
+	knowledgeStoreMu.Unlock()
+}
+
+func sharedKnowledgeStore() *knowledge.Service {
+	knowledgeStoreMu.RLock()
+	defer knowledgeStoreMu.RUnlock()
+	return defaultKnowledgeStore
 }
 
 // SetTaskID sets the PG task id on this ToolSet so that report_finding can
@@ -2031,7 +2051,7 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 
 // PlannerTools is the read + intent-generation + goal-judgement tool set.
 func (t *ToolSet) PlannerTools() []actool.CoreTool {
-	return []actool.CoreTool{
+	return append([]actool.CoreTool{
 		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
 		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
 		t.expandDigest(),
@@ -2050,5 +2070,5 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.addTaskScope(),
 		// list_untested_assets：按需查本任务范围内未测资产(类型+分页)，自行决定补测。
 		t.listUntestedAssets(),
-	}
+	}, t.knowledgeTools()...)
 }

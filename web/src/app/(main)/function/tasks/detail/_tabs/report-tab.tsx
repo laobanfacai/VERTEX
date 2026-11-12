@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { CheckIcon, CopyIcon, FileTextIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, FileTextIcon, Loader2Icon, SparklesIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Markdown } from "@/components/markdown";
@@ -10,35 +10,45 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { copyText } from "@/lib/utils";
+import type { ReportJob } from "@/lib/types";
 
 export function ReportTab({ taskId }: { taskId: string }) {
   const [report, setReport] = React.useState<string>("");
   const [loading, setLoading] = React.useState(true);
   const [copied, setCopied] = React.useState(false);
+  const [job, setJob] = React.useState<ReportJob>({ status: "idle" });
 
   React.useEffect(() => {
     let active = true;
     setLoading(true);
     api
       .report(taskId)
-      .then((text) => {
-        if (active) setReport(text);
-      })
-      .catch(() => {
-        if (active) setReport("");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      .then((text) => active && setReport(text))
+      .catch(() => active && setReport(""))
+      .finally(() => active && setLoading(false));
+    api.reportStatus(taskId).then((value) => active && setJob(value)).catch(() => undefined);
     return () => {
       active = false;
     };
   }, [taskId]);
 
+  React.useEffect(() => {
+    if (job.status !== "generating") return;
+    const timer = setInterval(() => {
+      api
+        .reportStatus(taskId)
+        .then((value) => {
+          setJob(value);
+          if (value.status === "failed") toast.error(`报告生成失败：${value.error ?? "未知错误"}`);
+        })
+        .catch(() => undefined);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [job.status, taskId]);
+
   async function copy() {
     if (!report) return;
-    const ok = await copyText(report);
-    if (ok) {
+    if (await copyText(report)) {
       setCopied(true);
       toast.success("已复制 Markdown");
       setTimeout(() => setCopied(false), 1500);
@@ -47,44 +57,66 @@ export function ReportTab({ taskId }: { taskId: string }) {
     }
   }
 
-  let content: React.ReactNode;
-  if (loading) {
-    content = (
-      <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
-        <FileTextIcon className="size-8 opacity-40" />
-        加载中…
-      </div>
-    );
-  } else if (report) {
-    content = (
-      <div className="max-h-[60vh] overflow-auto rounded-md border bg-muted/20 p-4">
-        <Markdown text={report} />
-      </div>
-    );
-  } else {
-    content = (
-      <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
-        <FileTextIcon className="size-8 opacity-40" />
-        暂无报告
-      </div>
-    );
+  async function generate() {
+    setJob({ status: "generating" });
+    try {
+      setJob(await api.reportGenerate(taskId));
+      toast.success("已开始生成交付报告");
+    } catch (e) {
+      const message = (e as Error).message;
+      setJob({ status: "failed", error: message });
+      toast.error(`报告生成失败：${message}`);
+    }
   }
 
+  async function download() {
+    try {
+      await api.reportDownload(taskId);
+    } catch (e) {
+      toast.error(`下载失败：${(e as Error).message}`);
+    }
+  }
+
+  const generating = job.status === "generating";
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between">
+      <CardHeader className="flex-row items-center justify-between gap-3">
         <CardTitle className="flex items-center gap-2 text-sm">
-          <FileTextIcon className="size-4" /> 渗透测试报告（Markdown）
+          <FileTextIcon className="size-4" /> 渗透测试报告
         </CardTitle>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {job.status === "done" && (
+            <Button size="sm" variant="outline" onClick={download}>
+              <DownloadIcon /> 下载 DOCX
+            </Button>
+          )}
+          <Button size="sm" onClick={generate} disabled={generating}>
+            {generating ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
+            {generating ? "正在生成…" : job.status === "done" ? "重新生成 DOCX" : "生成交付 DOCX"}
+          </Button>
           {report && (
             <Button size="sm" variant="outline" onClick={copy}>
-              {copied ? <CheckIcon /> : <CopyIcon />} 复制
+              {copied ? <CheckIcon /> : <CopyIcon />} 复制 Markdown
             </Button>
           )}
         </div>
       </CardHeader>
-      <CardContent>{content}</CardContent>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">DOCX 会整理任务范围、漏洞摘要、复现过程和证据，生成后可下载或从系统报告库管理。</p>
+        {loading ? (
+          <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-sm text-muted-foreground">
+            <FileTextIcon className="size-8 opacity-40" /> 加载中…
+          </div>
+        ) : report ? (
+          <div className="max-h-[60vh] overflow-auto rounded-md border bg-muted/20 p-4">
+            <Markdown text={report} />
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-sm text-muted-foreground">
+            <FileTextIcon className="size-8 opacity-40" /> 暂无报告
+          </div>
+        )}
+      </CardContent>
     </Card>
   );
 }

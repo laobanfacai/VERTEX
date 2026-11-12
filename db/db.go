@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"strings"
 	"time"
@@ -163,6 +164,7 @@ func Open(dsn string) (*DB, error) {
 		if err := d.seedBuiltins(); err != nil {
 			return fmt.Errorf("seed builtins: %w", err)
 		}
+		d.ensureKnowledgeVectorSchema() // optional pgvector; keyword search remains available
 		return nil
 	})
 	if err != nil {
@@ -170,6 +172,35 @@ func Open(dsn string) (*DB, error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+// ensureKnowledgeVectorSchema creates the optional semantic-search storage. A
+// deployment without the pgvector extension keeps the knowledge base usable via
+// keyword search and never fails application startup.
+func (d *DB) ensureKnowledgeVectorSchema() {
+	if _, err := d.Exec(`CREATE EXTENSION IF NOT EXISTS vector`); err != nil {
+		log.Printf("[knowledge] pgvector unavailable (%v); using keyword search", err)
+		_ = d.SetBool("knowledge.vector_available", false)
+		return
+	}
+	if _, err := d.Exec(`
+CREATE TABLE IF NOT EXISTS knowledge_chunks (
+    id BIGSERIAL PRIMARY KEY,
+    doc_id BIGINT NOT NULL REFERENCES knowledge_docs(id) ON DELETE CASCADE,
+    chunk_index INT NOT NULL DEFAULT 0,
+    content TEXT NOT NULL DEFAULT '',
+    embedding vector,
+    embed_model TEXT NOT NULL DEFAULT '',
+    embed_dim INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_doc ON knowledge_chunks(doc_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_model ON knowledge_chunks(embed_model);`); err != nil {
+		log.Printf("[knowledge] cannot create vector index (%v); using keyword search", err)
+		_ = d.SetBool("knowledge.vector_available", false)
+		return
+	}
+	_ = d.SetBool("knowledge.vector_available", true)
 }
 
 // builtinAgent describes one of the fixed agents and its prompt-variable catalog.

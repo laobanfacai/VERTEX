@@ -524,6 +524,7 @@ export interface Finding {
   report_evidence_version?: number;
   report_stale?: boolean;
   id: string;
+  node_id?: string;
   finding_id?: string; // 独立 findings 表的行 id,状态更新的句柄(任务内旧节点可能缺失)
   vulnclass: string;
   name?: string; // 漏洞名称;为空时展示回退到 vulnclass
@@ -540,7 +541,88 @@ export interface Finding {
   inherited?: boolean;
   assets?: FindingAsset[];
   ts: string;
+  enr_name?: string;
+  cvss_score?: number;
 }
+
+export interface FindingEnrichment {
+  node_id: string;
+  name: string;
+  target: string;
+  module: string;
+  severity: string;
+  status: string;
+  cvss_score: number;
+  cvss_vector: string;
+  cvss_metrics?: Record<string, string>;
+  description?: string[];
+  test_process?: Array<{ type: string; content?: string }>;
+  risk_analysis?: string[];
+  remediation?: string[];
+  source: string;
+  updated_at?: string;
+}
+
+export interface ReportJob {
+  status: "idle" | "generating" | "done" | "failed";
+  filename?: string;
+  error?: string;
+  started_at?: string;
+  enrichment?: FindingEnrichment;
+}
+
+export interface ReportRecord {
+  id: number;
+  task_id?: number;
+  task_desc: string;
+  filename: string;
+  size: number;
+  company: string;
+  created_at: string;
+}
+
+export interface ReportSettings {
+  company_name: string;
+  company_name_en: string;
+  logo_path: string;
+  personnel: Array<{ name: string; role: string; contact: string }>;
+  cvss_version: string;
+}
+export interface Personnel { name: string; role: string; contact: string }
+
+export interface ReportTemplate extends ReportSettings {
+  id: number;
+  name: string;
+  locale: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface KnowledgeDoc {
+  id: number; scope: "global" | "task"; task_id?: number; category: string; title: string;
+  content?: string; source: string; file_name?: string; bytes: number; indexed: boolean;
+  chunks: number; created_at: string; updated_at: string;
+}
+export interface KnowledgeHit { doc_id: number; title: string; category: string; scope: string; content: string; score: number }
+export interface KnowledgeConfig {
+  enabled: boolean; base_url: string; model: string; dim: number; has_key: boolean;
+  vector_available: boolean; semantic_ready: boolean; docs_global: number; docs_task: number; api_key?: string;
+}
+export interface KnowledgeLog {
+  id: number; task_id?: number; agent_key: string; query: string; scope: string; mode: string;
+  top_k: number; hits: number; created_at: string;
+}
+export interface FindingEvidence { id: number; node_id: number; filename: string; caption: string; step_index: number; sort_order: number; created_at: string; url: string }
+export interface RBACUser {
+  id: string; username: string; display_name: string; enabled: boolean; is_builtin: boolean;
+  created_at: string; updated_at: string; role_ids?: string[];
+}
+export interface RBACRole {
+  id: string; name: string; description: string; scope: string; is_system: boolean;
+  created_at: string; updated_at: string; permissions?: string[];
+}
+export interface RBACMetadata { permissions: Record<string, string>; roles: RBACRole[]; scopes: string[] }
+export interface RBACAuditLog { id: number; created_at: string; actor: string; category: string; action: string; result: string; ip: string; message: string; detail?: Record<string, unknown> }
 
 // FindingsPage 是发现列表的服务端分页响应。
 export interface FindingsPage {
@@ -973,6 +1055,7 @@ export interface Settings {
   // worker/主 agent/对话)由 noa 接管上下文压缩,取代内置 compaction;每 run 读一次,对
   // 之后启动的 run 生效。
   noa_compaction?: boolean;
+  asset_auto_discovery_enabled?: boolean; // 新建任务时自动调用 FOFA/IP.THC 并扩展同域授权范围，默认开
   // ---- 漏洞 IM 推送（渠道本身是独立资源，见 /api/notify/*，这里只有三项全局配置）----
   notify_enabled?: boolean; // 推送总开关，默认开；用于维护期一键止血
   notify_public_base_url?: string; // 漏洞详情回链的外部访问地址；空=消息不带回链

@@ -30,6 +30,9 @@ func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
 		return
 	}
 	s.seed(t, seedText)
+	// Passive asset enrichment starts in the background; it never delays task
+	// creation/admission and only adds same-root names to this task's scope.
+	s.autoDiscoverTask(t, seedText)
 	if seedFirstIntent {
 		s.seedFirstIntent(t)
 	}

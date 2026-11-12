@@ -10,7 +10,9 @@ import { toast } from "sonner";
 
 import { CopyButton } from "@/components/copy-button";
 import { FindingRetestPanel } from "@/components/finding-retest-panel";
+import { FindingEnrichmentPanel } from "@/components/finding-enrichment-panel";
 import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
+import { FindingEvidencePanel } from "@/components/finding-evidence-panel";
 import { Markdown } from "@/components/markdown";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -187,6 +189,7 @@ function FindingDetailInner() {
                   )}
                 </CardContent>
               </Card>
+              <FindingEvidencePanel key={`evidence-${id}`} findingId={id} readOnly={finding.inherited} />
               <FindingTrafficPanel
                 key={id}
                 findingId={id}
@@ -194,6 +197,7 @@ function FindingDetailInner() {
                 readOnly={finding.inherited}
                 onChanged={load}
               />
+              <FindingEnrichmentPanel key={`enrichment-${id}`} finding={finding} readOnly={finding.inherited} />
               {/* 证据下方：详细报告(Markdown 渲染) */}
               <Card>
                 <CardHeader className="flex-row items-center justify-between">

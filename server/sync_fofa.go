@@ -345,7 +345,7 @@ func (s *Server) syncFofaRun(w http.ResponseWriter, r *http.Request) {
 				truncated = true
 				break
 			}
-			ids, e := fofaIngest(as, row, synced)
+			ids, e := fofaIngest(as, row, synced, 0)
 			if e != "" {
 				errs = append(errs, e)
 			}
@@ -393,7 +393,7 @@ func (s *Server) syncFofaRun(w http.ResponseWriter, r *http.Request) {
 // upserts, returning the IDs of every asset it created/updated (for collection
 // membership) plus a non-empty error string on a notable failure (collected,
 // non-fatal).
-func fofaIngest(as *db.AssetStore, row []string, synced map[string]int) (assetIDs []int64, errStr string) {
+func fofaIngest(as *db.AssetStore, row []string, synced map[string]int, taskID int64) (assetIDs []int64, errStr string) {
 	at := func(i int) string {
 		if i < len(row) {
 			return strings.TrimSpace(row[i])
@@ -427,7 +427,7 @@ func fofaIngest(as *db.AssetStore, row []string, synced map[string]int) (assetID
 		if bound != "" {
 			boundList = []string{bound}
 		}
-		if id, err := as.UpsertIP(db.UpsertIPReq{IP: ip, BoundDomains: boundList}); err == nil {
+		if id, err := as.UpsertIP(db.UpsertIPReq{IP: ip, BoundDomains: boundList, TaskID: taskID}); err == nil {
 			synced["ip"]++
 			add(id)
 		} else {
@@ -437,12 +437,12 @@ func fofaIngest(as *db.AssetStore, row []string, synced map[string]int) (assetID
 
 	// 域名：根域 + （host 不同于根域时）子域。
 	if domain != "" {
-		if id, err := as.UpsertRootDomain(db.UpsertRootDomainReq{Domain: domain}); err == nil {
+		if id, err := as.UpsertRootDomain(db.UpsertRootDomainReq{Domain: domain, TaskID: taskID}); err == nil {
 			synced["domain"]++
 			add(id)
 		}
 		if hostname != "" && hostname != domain && net.ParseIP(hostname) == nil {
-			if id, err := as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: hostname}); err == nil {
+			if id, err := as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: hostname, TaskID: taskID}); err == nil {
 				synced["subdomain"]++
 				add(id)
 			}
@@ -454,7 +454,7 @@ func fofaIngest(as *db.AssetStore, row []string, synced map[string]int) (assetID
 	if isHTTP {
 		u := buildFofaURL(scheme, protocol, hostname, hostPort)
 		if u != "" {
-			if id, err := as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: u, PageTitle: title, IP: ip}); err == nil {
+			if id, err := as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: u, PageTitle: title, IP: ip, TaskID: taskID}); err == nil {
 				synced["service"]++
 				add(id)
 			} else {
@@ -467,7 +467,7 @@ func fofaIngest(as *db.AssetStore, row []string, synced map[string]int) (assetID
 			if d == "" && net.ParseIP(hostname) == nil {
 				d = hostname
 			}
-			if id, err := as.UpsertOtherService(db.UpsertOtherServiceReq{Domain: d, IP: ip, Port: port, ServiceName: protocol}); err == nil {
+			if id, err := as.UpsertOtherService(db.UpsertOtherServiceReq{Domain: d, IP: ip, Port: port, ServiceName: protocol, TaskID: taskID}); err == nil {
 				synced["service"]++
 				add(id)
 			}

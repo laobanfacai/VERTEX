@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon } from "lucide-react";
+import { CheckCircle2Icon, CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { ResetDataCard } from "@/components/reset-data-card";
@@ -30,6 +30,11 @@ export default function SystemSettingsPage() {
   const [savingProxy, setSavingProxy] = React.useState(false);
   const [globalProxyInput, setGlobalProxyInput] = React.useState("");
   const [savingGlobalProxy, setSavingGlobalProxy] = React.useState(false);
+  const [proxy711Input, setProxy711Input] = React.useState("");
+  const [proxy711Status, setProxy711Status] = React.useState<{ configured: boolean; active: boolean } | null>(null);
+  const [proxy711Busy, setProxy711Busy] = React.useState(false);
+  const [proxy711ExitIP, setProxy711ExitIP] = React.useState("");
+  const [autoAssetDiscovery, setAutoAssetDiscovery] = React.useState(true);
   const [testing, setTesting] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -59,6 +64,7 @@ export default function SystemSettingsPage() {
     setInjectPlanner(s.constraints_inject_planner !== false);
     setInjectWorker(s.constraints_inject_worker !== false);
     setNoaCompaction(!!s.noa_compaction);
+    setAutoAssetDiscovery(s.asset_auto_discovery_enabled !== false);
   }, []);
 
   const saveWorkers = () => {
@@ -104,6 +110,7 @@ export default function SystemSettingsPage() {
       .then(apply)
       .catch(() => undefined)
       .finally(() => setLoaded(true));
+    api.proxy711Status().then(setProxy711Status).catch(() => undefined);
   }, [apply]);
 
   const toggleTraffic = (v: boolean) => {
@@ -158,6 +165,18 @@ export default function SystemSettingsPage() {
       })
       .catch((e) => {
         setNoaCompaction(!v); // revert on failure
+        toast.error(`保存失败：${(e as Error).message}`);
+      });
+  };
+
+  const toggleAutoAssetDiscovery = (v: boolean) => {
+    setAutoAssetDiscovery(v);
+    api
+      .setSettings({ asset_auto_discovery_enabled: v })
+      .then(apply)
+      .then(() => toast.success(v ? "已开启新任务自动资产发现" : "已关闭新任务自动资产发现"))
+      .catch((e) => {
+        setAutoAssetDiscovery(!v);
         toast.error(`保存失败：${(e as Error).message}`);
       });
   };
@@ -231,6 +250,51 @@ export default function SystemSettingsPage() {
       .finally(() => setSavingGlobalProxy(false));
   };
 
+  const save711Proxy = async () => {
+    if (!proxy711Input.trim()) return toast.error("请粘贴 711 控制台提供的代理连接地址");
+    setProxy711Busy(true);
+    try {
+      await api.proxy711Config({ proxy_url: proxy711Input.trim() });
+      setProxy711Input("");
+      setProxy711Status(await api.proxy711Status());
+      toast.success("已安全保存 711 代理配置");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+    } finally {
+      setProxy711Busy(false);
+    }
+  };
+
+  const test711Proxy = async () => {
+    setProxy711Busy(true);
+    setProxy711ExitIP("");
+    try {
+      const r = await api.proxy711Test();
+      setProxy711ExitIP(r.exit_ip);
+      toast.success(`711 代理连通，出口 IP：${r.exit_ip}`);
+    } catch (e) {
+      toast.error(`连通性检查失败：${(e as Error).message}`);
+    } finally {
+      setProxy711Busy(false);
+    }
+  };
+
+  const set711Active = async (active: boolean) => {
+    setProxy711Busy(true);
+    try {
+      if (active) await api.proxy711Activate();
+      else await api.proxy711Deactivate();
+      const [status, settings] = await Promise.all([api.proxy711Status(), api.settings()]);
+      setProxy711Status(status);
+      apply(settings);
+      toast.success(active ? "711 已设为全局出口代理" : "已关闭 711 出口代理");
+    } catch (e) {
+      toast.error(`操作失败：${(e as Error).message}`);
+    } finally {
+      setProxy711Busy(false);
+    }
+  };
+
   // Run a real "test" search ("test") against the CURRENT form values (backend +
   // proxy + entered key), falling back to saved values server-side. Toasts result.
   const runTest = () => {
@@ -265,6 +329,76 @@ export default function SystemSettingsPage() {
           多列则自动按内容高度平衡填充。卡片间距靠 mb 而非 gap——多列布局下
           column-gap 只管列间距，行间距要由子元素自己给。 */}
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <SearchIcon className="size-4" />
+              新任务自动资产发现
+            </CardTitle>
+            <CardDescription>
+              新建任务时自动查询 IP.THC；FOFA 配置了 API Key 后也会查询一次。根域及其发现的子域会加入该任务范围；IP 反查的跨域名结果只作为候选资产，不因共用 IP 自动授权。FOFA 仍受账号额度和数据源配置影响。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="auto-asset-discovery" className="text-sm font-normal text-muted-foreground">
+              {autoAssetDiscovery ? "已开启 · 只对之后创建的任务触发" : "已关闭 · 不触发自动查询"}
+            </Label>
+            <Switch
+              id="auto-asset-discovery"
+              checked={autoAssetDiscovery}
+              disabled={!loaded}
+              onCheckedChange={toggleAutoAssetDiscovery}
+            />
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RadioTowerIcon className="size-4" />
+              711 专用代理接入
+              {proxy711Status?.active ? (
+                <span className="flex items-center gap-1 text-xs font-normal text-emerald-600"><CheckCircle2Icon className="size-3.5" /> 正在使用</span>
+              ) : proxy711Status?.configured ? (
+                <span className="text-xs font-normal text-muted-foreground">已配置</span>
+              ) : (
+                <span className="text-xs font-normal text-muted-foreground">未配置</span>
+              )}
+            </CardTitle>
+            <CardDescription>
+              粘贴 711 控制台提供的代理连接地址（例如 <code>http://用户名:密码@代理主机:端口</code>）。凭据仅保存于本机数据库，接口不回显。
+              保存后先测试，再手动启用为全局出口；目标站点返回 403、429 或 WAF 拒绝时不会自动切换代理。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                type="password"
+                autoComplete="new-password"
+                placeholder={proxy711Status?.configured ? "已保存连接（输入新地址以更新）" : "http://user:pass@host:port 或 socks5://user:pass@host:port"}
+                value={proxy711Input}
+                disabled={!loaded || proxy711Busy}
+                onChange={(e) => setProxy711Input(e.target.value)}
+              />
+              <Button type="button" variant="outline" onClick={save711Proxy} disabled={!loaded || proxy711Busy || !proxy711Input.trim()}>
+                保存配置
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" onClick={test711Proxy} disabled={!proxy711Status?.configured || proxy711Busy}>
+                {proxy711Busy ? "处理中…" : "测试连通"}
+              </Button>
+              <Button type="button" onClick={() => set711Active(true)} disabled={!proxy711Status?.configured || proxy711Status.active || proxy711Busy}>
+                启用 711 出口
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => set711Active(false)} disabled={!proxy711Status?.active || proxy711Busy}>
+                停用
+              </Button>
+              {proxy711ExitIP && <span className="text-muted-foreground text-xs">测试出口 IP：{proxy711ExitIP}</span>}
+            </div>
+          </CardContent>
+        </Card>
+
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -345,6 +479,7 @@ export default function SystemSettingsPage() {
             <div className="flex items-center gap-2">
               <Input
                 id="global-proxy"
+                type="password"
                 autoComplete="off"
                 placeholder="socks5://user:pass@host:1080 或 http://host:port（留空=直连）"
                 value={globalProxyInput}

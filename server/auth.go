@@ -14,6 +14,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
+	"wsartex/db"
 )
 
 const (
@@ -128,13 +129,14 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		tok := extractToken(r)
-		if tok == "" {
+		access, valid := s.resolveRBACRequest(r)
+		if !valid {
 			writeErr(w, 401, "未授权")
 			return
 		}
-		if !verifyJWT(tok, s.jwtKey) {
-			writeErr(w, 401, "token 无效或已过期")
+		r = withAccess(r, access)
+		if !s.enforcePermission(r, access) {
+			writeErr(w, 403, "当前角色没有执行此操作的权限")
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -155,7 +157,12 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"initialized": hash != ""})
+	needs, rbacErr := pg.RBACNeedsBootstrap()
+	if rbacErr != nil {
+		writeErr(w, 503, errDataSourceUnavailable)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"initialized": hash != "" || !needs})
 }
 
 // POST /api/auth/init — sets the password for the first time; rejected if already set.
@@ -201,11 +208,21 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "密码已设置")
 		return
 	}
-	tok, err := signJWT(s.jwtKey)
+	if err := pg.BootstrapRBAC(string(hash)); err != nil {
+		writeErr(w, 500, "用户与角色初始化失败")
+		return
+	}
+	user, _ := pg.GetRBACUserByID("admin")
+	if user == nil {
+		writeErr(w, 500, "管理员账户初始化失败")
+		return
+	}
+	tok, err := signRBACJWT(s.jwtKey, user)
 	if err != nil {
 		writeErr(w, 500, "token 生成失败")
 		return
 	}
+	pg.RecordAudit(user.Username, "auth", "init", "success", clientIP(r), "初始化管理员账户", nil)
 	writeJSON(w, 200, map[string]any{"token": tok})
 }
 
@@ -217,7 +234,8 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	if !verifyJWT(extractToken(r), s.jwtKey) {
+	claims, modern := parseRBACJWT(extractToken(r), s.jwtKey)
+	if !modern && !verifyJWT(extractToken(r), s.jwtKey) {
 		writeErr(w, 401, "未授权")
 		return
 	}
@@ -237,16 +255,32 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, msg)
 		return
 	}
-	hash, ok, err := pg.GetSetting(authPassKey)
+	var currentHash string
+	var currentUser *db.RBACUser
+	var err error
+	if !modern {
+		currentUser, err = pg.GetRBACUserByID("admin")
+		modern = currentUser != nil
+	}
+	if modern {
+		if claims != nil {
+			currentUser, err = pg.GetRBACUserByID(claims.Subject)
+		}
+		if err == nil && currentUser != nil {
+			currentHash = currentUser.PasswordHash
+		}
+	} else {
+		currentHash, _, err = pg.GetSetting(authPassKey)
+	}
 	if err != nil {
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
-	if !ok || hash == "" {
+	if currentHash == "" {
 		writeErr(w, 403, "密码未初始化，请先设置密码")
 		return
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.OldPassword)); err != nil {
+	if err := bcrypt.CompareHashAndPassword([]byte(currentHash), []byte(req.OldPassword)); err != nil {
 		writeErr(w, 401, "当前密码错误")
 		return
 	}
@@ -255,11 +289,35 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "密码加密失败")
 		return
 	}
-	if err := pg.SetSetting(authPassKey, string(newHash)); err != nil {
-		writeErr(w, 500, "保存失败: "+err.Error())
-		return
+	if modern && currentUser != nil {
+		if err := pg.UpdateRBACUserPassword(currentUser.ID, string(newHash)); err != nil {
+			writeErr(w, 500, "保存失败: "+err.Error())
+			return
+		}
+		if currentUser.ID == "admin" {
+			_ = pg.SetSetting(authPassKey, string(newHash))
+		}
+		_ = pg.SetBool("auth.legacy_tokens_invalidated", true)
+	} else {
+		if err := pg.SetSetting(authPassKey, string(newHash)); err != nil {
+			writeErr(w, 500, "保存失败: "+err.Error())
+			return
+		}
+		if err := pg.BootstrapRBAC(string(newHash)); err != nil {
+			writeErr(w, 500, "保存失败: "+err.Error())
+			return
+		}
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	token := ""
+	if modern {
+		if updated, e := pg.GetRBACUserByID(currentUser.ID); e == nil && updated != nil {
+			token, _ = signRBACJWT(s.jwtKey, updated)
+		}
+	}
+	if currentUser != nil {
+		pg.RecordAudit(currentUser.Username, "auth", "change_password", "success", clientIP(r), "修改密码", nil)
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "token": token})
 }
 
 // POST /api/auth/login — validates username/password and returns a JWT.
@@ -276,27 +334,25 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "请求格式错误")
 		return
 	}
-	if req.Username != "WSARTEX" {
-		writeErr(w, 401, "用户名或密码错误")
-		return
-	}
-	hash, ok, err := pg.GetSetting(authPassKey)
-	if err != nil {
+	if _, _, err := pg.GetSetting(authPassKey); err != nil {
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
-	if !ok || hash == "" {
+	if needs, err := pg.RBACNeedsBootstrap(); err != nil || needs {
 		writeErr(w, 403, "密码未初始化，请先设置密码")
 		return
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
+	user, err := pg.GetRBACUserByUsername(normalizeLoginName(req.Username))
+	if err != nil || user == nil || !user.Enabled || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil {
+		pg.RecordAudit(req.Username, "auth", "login_failed", "fail", clientIP(r), "用户名或密码错误", nil)
 		writeErr(w, 401, "用户名或密码错误")
 		return
 	}
-	tok, err := signJWT(s.jwtKey)
+	tok, err := signRBACJWT(s.jwtKey, user)
 	if err != nil {
 		writeErr(w, 500, "token 生成失败")
 		return
 	}
+	pg.RecordAudit(user.Username, "auth", "login", "success", clientIP(r), "登录成功", nil)
 	writeJSON(w, 200, map[string]any{"token": tok})
 }

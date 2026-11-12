@@ -22,6 +22,7 @@ import (
 	"wsartex/agent"
 	"wsartex/db"
 	"wsartex/intercept"
+	"wsartex/knowledge"
 	"wsartex/llmpool"
 	"wsartex/llmrec"
 	"wsartex/norma/llm"
@@ -48,7 +49,13 @@ type Server struct {
 	lastCPUUse   uint64
 
 	skillDir string // root directory for skill subdirectories
+	dataDir  string // durable runtime data (reports, logos and report evidence)
 	jwtKey   []byte // HS256 signing key loaded from / generated into dataDir/jwt.key
+
+	reportMu   sync.Mutex
+	reportJobs map[string]*reportJob
+	enrichMu   sync.Mutex
+	enrichJobs map[int64]*enrichJob
 
 	// concMu serializes concurrency-cap decisions (admission + reconcile) so a
 	// scheduler tick and an HTTP settings change / task creation can't both count
@@ -149,12 +156,22 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	if err != nil {
 		log.Fatalf("[auth] JWT key: %v", err)
 	}
-	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, jwtKey: key, chatBusy: map[string]bool{},
+	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, dataDir: dataDir, jwtKey: key, chatBusy: map[string]bool{},
 		chatCancel: map[string]context.CancelCauseFunc{}, triggerQ: map[string][]triggeredRun{},
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
-		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1)}
+		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1),
+		reportJobs: map[string]*reportJob{}, enrichJobs: map[int64]*enrichJob{}}
+	if m != nil && m.pg != nil {
+		agent.SetKnowledgeService(knowledge.NewService(m.pg))
+		legacyHash, _, err := m.pg.GetSetting(authPassKey)
+		if err == nil {
+			if err := m.pg.BootstrapRBAC(legacyHash); err != nil {
+				log.Printf("[rbac] bootstrap failed: %v", err)
+			}
+		}
+	}
 	s.initSideQuestions()
 	// 熔断阈值/冷却是失败路径上的热参数，启动时把全局重试策略推给 Registry 一次；
 	// 之后每次保存策略再推一次（saveLLMRetryPolicy）。
@@ -295,6 +312,7 @@ func (s *Server) restoreTaskRuntimes() {
 			s.engine.Run(s.ctx, t)
 		}
 	}
+	s.seedDemoReportTemplate()
 }
 
 // agentMaxTurns returns the configured max_turns for an agent key (0 = unlimited,
@@ -660,6 +678,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/init", s.authInit)
 	mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
+	mux.HandleFunc("GET /api/rbac/me", s.rbacMe)
+	mux.HandleFunc("GET /api/rbac/audit", s.rbacAudit)
+	mux.HandleFunc("GET /api/rbac/metadata", s.rbacMetadata)
+	mux.HandleFunc("GET /api/rbac/users", s.rbacListUsers)
+	mux.HandleFunc("POST /api/rbac/users", s.rbacCreateUser)
+	mux.HandleFunc("PUT /api/rbac/users/{id}", s.rbacUpdateUser)
+	mux.HandleFunc("DELETE /api/rbac/users/{id}", s.rbacDeleteUser)
+	mux.HandleFunc("GET /api/rbac/roles", s.rbacListRoles)
+	mux.HandleFunc("POST /api/rbac/roles", s.rbacCreateRole)
+	mux.HandleFunc("PUT /api/rbac/roles/{id}", s.rbacUpdateRole)
+	mux.HandleFunc("DELETE /api/rbac/roles/{id}", s.rbacDeleteRole)
 
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/stats", s.stats)
@@ -816,6 +845,42 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/notify/deliveries/{id}/retry", s.notifyRetryDelivery)
 	mux.HandleFunc("POST /api/settings/web-search/test", s.testWebSearch)
 	mux.HandleFunc("GET /api/report", s.getReport)
+	mux.HandleFunc("GET /api/knowledge", s.listKnowledge)
+	mux.HandleFunc("POST /api/knowledge", s.createKnowledge)
+	mux.HandleFunc("GET /api/knowledge/{id}", s.getKnowledge)
+	mux.HandleFunc("PUT /api/knowledge/{id}", s.updateKnowledge)
+	mux.HandleFunc("DELETE /api/knowledge/{id}", s.deleteKnowledge)
+	mux.HandleFunc("POST /api/knowledge/upload", s.uploadKnowledge)
+	mux.HandleFunc("GET /api/knowledge/categories", s.knowledgeCategories)
+	mux.HandleFunc("POST /api/knowledge/search", s.searchKnowledge)
+	mux.HandleFunc("GET /api/knowledge/logs", s.knowledgeLogs)
+	mux.HandleFunc("GET /api/knowledge/config", s.getKnowledgeConfig)
+	mux.HandleFunc("PUT /api/knowledge/config", s.saveKnowledgeConfig)
+	mux.HandleFunc("POST /api/knowledge/config/test", s.testKnowledgeEmbedder)
+	mux.HandleFunc("POST /api/knowledge/reindex", s.reindexKnowledge)
+	mux.HandleFunc("POST /api/report/generate", s.generateReport)
+	mux.HandleFunc("GET /api/report/status", s.reportStatus)
+	mux.HandleFunc("GET /api/report/download", s.downloadReport)
+	mux.HandleFunc("GET /api/report-settings", s.getReportSettings)
+	mux.HandleFunc("PUT /api/report-settings", s.putReportSettings)
+	mux.HandleFunc("POST /api/report-assets/logo", s.uploadReportLogo)
+	mux.HandleFunc("GET /api/report-assets/{file}", s.serveReportAsset)
+	mux.HandleFunc("GET /api/reports", s.listReports)
+	mux.HandleFunc("GET /api/reports/{id}/download", s.downloadReportByID)
+	mux.HandleFunc("DELETE /api/reports/{id}", s.deleteReportByID)
+	mux.HandleFunc("GET /api/report-templates", s.listReportTemplates)
+	mux.HandleFunc("POST /api/report-templates", s.createReportTemplate)
+	mux.HandleFunc("PUT /api/report-templates/{id}", s.updateReportTemplate)
+	mux.HandleFunc("DELETE /api/report-templates/{id}", s.deleteReportTemplate)
+	mux.HandleFunc("POST /api/findings/{id}/evidence", s.uploadFindingEvidence)
+	mux.HandleFunc("GET /api/findings/{id}/evidence", s.listFindingEvidence)
+	mux.HandleFunc("PATCH /api/findings/{id}/evidence/{eid}", s.updateFindingEvidence)
+	mux.HandleFunc("DELETE /api/findings/{id}/evidence/{eid}", s.deleteFindingEvidence)
+	mux.HandleFunc("GET /api/findings/{id}/evidence/{file}", s.serveFindingEvidence)
+	mux.HandleFunc("POST /api/findings/{id}/enrich", s.findingEnrich)
+	mux.HandleFunc("GET /api/findings/{id}/enrich/status", s.findingEnrichStatus)
+	mux.HandleFunc("GET /api/findings/{id}/enrichment", s.findingDetail)
+	mux.HandleFunc("PATCH /api/findings/{id}/enrichment", s.findingUpdate)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
 	mux.HandleFunc("POST /api/chat/upload", s.chatUpload) // 方式1 文件上传:落到会话/任务工作目录 uploads/
@@ -884,6 +949,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sync/fofa/datasource", s.syncFofaDatasource)
 	mux.HandleFunc("POST /api/sync/fofa/query", s.syncFofaQuery)
 	mux.HandleFunc("POST /api/sync/fofa/sync", s.syncFofaRun)
+	// IP.THC domain and reverse-DNS discovery.
+	mux.HandleFunc("POST /api/sync/ipthc/query", s.syncIPThcQuery)
+	mux.HandleFunc("POST /api/sync/ipthc/sync", s.syncIPThcRun)
+	// Dedicated 711 proxy configuration. Activation is explicit and applies to the global egress.
+	mux.HandleFunc("GET /api/proxy/711/status", s.proxy711Status)
+	mux.HandleFunc("PUT /api/proxy/711/config", s.proxy711Config)
+	mux.HandleFunc("POST /api/proxy/711/test", s.proxy711Test)
+	mux.HandleFunc("POST /api/proxy/711/activate", s.proxy711Activate)
+	mux.HandleFunc("POST /api/proxy/711/deactivate", s.proxy711Deactivate)
 	mux.HandleFunc("GET /api/collections", s.listCollections)
 	mux.HandleFunc("DELETE /api/collections/{id}", s.deleteCollection)
 	// Skill CRUD (文件系统)
@@ -1893,6 +1967,16 @@ func (s *Server) taskScopeAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	if ts.Kind == "root_domain" || ts.Kind == "subdomain" {
+		s.autoDiscoverTask(t, ts.Domain)
+	} else if ts.Kind == "ip" && ts.Net != "" {
+		if ip, ipNet, parseErr := net.ParseCIDR(ts.Net); parseErr == nil {
+			mask, bits := ipNet.Mask.Size()
+			if mask == bits {
+				s.autoDiscoverTask(t, ip.String())
+			}
+		}
+	}
 	writeJSON(w, 200, ts)
 }
 
@@ -2366,6 +2450,17 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 	if f == nil {
 		writeErr(w, 404, "finding not found")
 		return
+	}
+	if body.Status != nil && *body.Status == db.FindingConfirmed && f.NodeID != nil {
+		if saved, _ := s.m.pg.GetFindingEnrichment(*f.NodeID); !enrichmentHasProse(saved) {
+			s.enrichMu.Lock()
+			j := s.enrichJobs[*f.NodeID]
+			if j == nil || j.Status != "analyzing" {
+				s.enrichJobs[*f.NodeID] = &enrichJob{Status: "analyzing", StartedAt: time.Now()}
+				go s.runEnrich(*f.NodeID, f, "zh-CN", "")
+			}
+			s.enrichMu.Unlock()
+		}
 	}
 	writeJSON(w, 200, findingFromDB(f, s.resolveAssetIDs(f.AssetIDs)))
 }
@@ -3337,7 +3432,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"constraints_inject_worker":  s.constraintInjectWorker(),
 		// 实验功能:noa 模型驱动上下文压缩(默认关)。开启后平台接入的四类 agent 由 noa
 		// 接管上下文压缩,取代内置 compaction;每 run 读一次,对之后启动的 run 生效。
-		"noa_compaction": s.m.NoaCompactionEnabled(),
+		"noa_compaction":               s.m.NoaCompactionEnabled(),
+		"asset_auto_discovery_enabled": s.m.pg.GetBool(settingAutoAssetDiscovery, true),
 		// 漏洞 IM 推送的全局项。渠道本身是独立资源，走 /api/notify/* 管理；
 		// 这里只放「作用于全部渠道」的三项。
 		"notify_enabled":             s.m.pg.GetBool(settingNotifyEnabled, true),
@@ -3409,7 +3505,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		ConstraintsInjectPlanner *bool `json:"constraints_inject_planner"`
 		ConstraintsInjectWorker  *bool `json:"constraints_inject_worker"`
 		// 实验功能:noa 上下文压缩开关(默认关);每 run 读,对之后启动的 run 生效,无需重建 agent。
-		NoaCompaction *bool `json:"noa_compaction"`
+		NoaCompaction      *bool `json:"noa_compaction"`
+		AutoAssetDiscovery *bool `json:"asset_auto_discovery_enabled"`
 		// 漏洞 IM 推送的全局项。三者都由投递引擎每轮读一次，改完即时生效，
 		// 不需要重建 agent 或重启。
 		NotifyEnabled    *bool   `json:"notify_enabled"`
@@ -3435,6 +3532,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if req.NoaCompaction != nil {
 		// 每 run 读的解析器,切换即时对之后启动的 run 生效,无需 applyLLM 重建。
 		if err := s.m.SetNoaCompaction(*req.NoaCompaction); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.AutoAssetDiscovery != nil {
+		if err := s.m.pg.SetBool(settingAutoAssetDiscovery, *req.AutoAssetDiscovery); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

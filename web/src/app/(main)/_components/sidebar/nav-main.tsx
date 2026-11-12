@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslation } from "react-i18next";
 
 import { ChevronRight, MailIcon, PlusCircleIcon } from "lucide-react";
 import { api } from "@/lib/api";
@@ -85,6 +86,22 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
 }
 
 export function NavMain({ items }: NavMainProps) {
+  const { t } = useTranslation();
+  const navText: Record<string, string> = {
+    operations: "operations", workspace: "workspace", commands: "commands", "llm-records": "llmRecords",
+    system: "system", "asset-intercept": "assetIntercept", knowledge: "knowledge", reports: "reports", rbac: "rbac",
+  };
+  const localized = items.map((group) => ({
+    ...group,
+    label: group.id === 1 ? t("nav.workbench", { defaultValue: group.label }) : t("nav.configuration", { defaultValue: group.label }),
+    items: group.items.map((item) => ({
+      ...item,
+      title: t(`nav.${navText[item.id] ?? item.id}`, { defaultValue: item.title }),
+      ...(item.subItems ? { subItems: item.subItems.map((sub) => ({
+        ...sub, title: t(`nav.${navText[sub.id] ?? sub.id}`, { defaultValue: sub.title }),
+      })) } : {}),
+    })),
+  }));
   const rawPath = usePathname();
   // 路由段含中文，pathname 可能是百分号编码，解码后再与导航 url 比较，保证高亮命中。
   const path = (() => {
@@ -113,7 +130,7 @@ export function NavMain({ items }: NavMainProps) {
 
   return (
     <>
-      {items.map((group) => (
+      {localized.map((group) => (
         <SidebarGroup key={group.id}>
           {group.label && (
             <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">
