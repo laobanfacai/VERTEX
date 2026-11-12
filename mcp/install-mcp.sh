@@ -50,7 +50,7 @@ install -m 0755 "$ROOT/mcp/tools/oob_marker_mcp.py" "$MCP_DIR/oob_marker_mcp.py"
 os_arch() {
   local arch; arch="$(uname -m)"
   case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "Unsupported architecture: $arch" >&2; return 1 ;; esac
-  printf 'linux %s' "$arch"
+  printf 'linux %s\n' "$arch"
 }
 read -r os arch < <(os_arch)
 fetch_pd() {
