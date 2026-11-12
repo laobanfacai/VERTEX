@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Network,
   Settings2,
+  SquareTerminal,
   Target,
 } from "lucide-react";
 
@@ -57,6 +58,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
       { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
       { id: "assets", title: "资产", url: "/function/assets", icon: Network },
+      { id: "webshell", title: "WebShell", url: "/function/webshell", icon: SquareTerminal },
       {
         id: "operations",
         title: "运行记录",

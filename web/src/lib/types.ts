@@ -1705,3 +1705,136 @@ export interface InterceptExecution {
   seq: number;
   items: Activity[];
 }
+
+export type WebshellType = "php" | "php_raw" | "jsp" | "aspx";
+
+/**
+ * GET /api/webshell/sessions 的一条。
+ * 安全约定：这里没有 password（参数名）与自定义 header 的值，后端不下发。
+ */
+export interface WebshellSession {
+  name: string;
+  /** 展示用 URL：query 里 pass/pwd/cmd 这类键的值已打码 */
+  url: string;
+  /** php / php_raw / jsp / aspx */
+  type: string;
+  method: string;
+  note: string;
+  created_at: string;
+  updated_at?: string;
+  /** 是否自定义了参数名（默认 pass） */
+  param_set: boolean;
+  has_header: boolean;
+  /** 自定义头的键名（没有值） */
+  header_keys: string[];
+  /** 马的远端绝对路径；没填就为空（清痕迹时命令型马必须靠它） */
+  remote_path?: string;
+  /** 上传过的远端文件，删会话时会一并清理 */
+  artifacts?: string[];
+  /** 出口代理（账密已打码）；空表示未单独配置 */
+  proxy?: string;
+  /** 实际出口标签：代理地址打码后的形态，或「直连」/「全局代理 …」 */
+  egress?: string;
+  /** 覆盖默认 UA；空表示用默认浏览器 UA */
+  user_agent?: string;
+}
+
+/** GET /api/webshell/sessions：列表 + 会话库落盘路径。 */
+export interface WebshellSessionsResponse {
+  sessions: WebshellSession[];
+  store: string;
+  types: string[];
+}
+
+/** POST /api/webshell/sessions 的入参（header 传 JSON 字符串）。 */
+export interface WebshellSessionInput {
+  name: string;
+  url: string;
+  type: string;
+  /** 参数名，不是口令；留空则 pass */
+  password?: string;
+  method?: string;
+  /** JSON 对象字符串，例如 {"X-Token":"abc"} */
+  header?: string;
+  note?: string;
+  /** 马的远端绝对路径，如 /var/www/html/s.php（清痕迹要用） */
+  remote_path?: string;
+  /** 出口代理：socks5h://user:pass@host:port 或 http://...，可逗号分隔做池 */
+  proxy?: string;
+  /** 覆盖默认 UA（默认浏览器 UA，不带工具名） */
+  user_agent?: string;
+}
+
+/** POST /api/webshell/exec：命令回显 + 载荷模式（eval/raw/cmd）+ 耗时。 */
+export interface WebshellExecResult {
+  output: string;
+  type: string;
+  /** eval（PHP 标记回显）/ raw（base64 免杀马）/ cmd（命令型马） */
+  mode: string;
+  truncated: boolean;
+  elapsed_ms: number;
+}
+
+/** POST /api/webshell/upload：分块追加写入的结果。 */
+export interface WebshellUploadResult {
+  name: string;
+  remote_path: string;
+  bytes: number;
+  parts: number;
+  chunk: number;
+  /** PHP file_put_contents / shell/PowerShell 命令 */
+  method: string;
+  /** wc -c 复核结论（aspx 为空） */
+  verify: string;
+  elapsed_ms: number;
+}
+
+/** GET /api/webshell/download：mode=text 时 body 是文本，b64 时是单行 base64。 */
+export interface WebshellDownloadResult {
+  name: string;
+  remote_path: string;
+  /** 远端原始大小 */
+  size: number;
+  /** 实际返回字节数 */
+  returned: number;
+  truncated: boolean;
+  max_bytes: number;
+  mode: "text" | "b64";
+  body: string;
+  /** PHP file_get_contents / PowerShell / shell(head|base64) */
+  method: string;
+  elapsed_ms: number;
+}
+
+/** payload 文件头注释里的 @ 元信息。 */
+export interface WebshellPayloadMeta {
+  summary?: string;
+  scene?: string;
+  perm?: string;
+  bypass?: string;
+  param?: string;
+  mcp?: string;
+}
+
+/** GET /api/webshell/payloads 的一条。 */
+export interface WebshellPayloadEntry {
+  /** <type>/<file>，例如 php/eval.php */
+  name: string;
+  type: string;
+  file: string;
+  size: number;
+  meta: WebshellPayloadMeta;
+}
+
+/** GET /api/webshell/payloads：按类型分组的马清单（不含全文）。 */
+export interface WebshellPayloadsResponse {
+  dir: string;
+  types: string[];
+  entries: WebshellPayloadEntry[];
+  total: number;
+}
+
+/** GET /api/webshell/payloads/{type}/{file}：全文 + 元信息。 */
+export interface WebshellPayloadDetail extends WebshellPayloadEntry {
+  content: string;
+}

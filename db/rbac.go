@@ -55,6 +55,8 @@ var RBACPermissions = map[string]string{
 	"knowledge:read":   "查看知识库 / 检索",
 	"knowledge:write":  "创建 / 更新知识库文档、配置 embedder",
 	"knowledge:delete": "删除知识库文档",
+	"webshell:read":    "查看 WebShell 会话与 payload 库",
+	"webshell:write":   "登记 / 删除 WebShell 会话，执行命令与上传下载",
 	"report:read":      "查看 / 下载报告、模版与报告设置",
 	"report:write":     "生成报告、管理模版与报告设置",
 	"report:delete":    "删除报告 / 模版",

@@ -2,7 +2,12 @@
 
 `install-mcp.sh` installs and registers the built-in MCP profile on Linux. It installs Nuclei and Subfinder binaries, the Nuclei template repository, four MCP endpoints (Nuclei, Subfinder, WebPath, and privacy-preserving OOB markers), enables the server entries, and grants them to `auto`, `pentest`, and `worker` agents. Startup discovery then populates the MCP tool cache.
 
-The profile deliberately excludes Webshell. Nuclei execution/auto-exploit tools, Subfinder wordlist brute force, and third-party Hunter lookups are not exposed by the default MCP servers.
+The default MCP servers are Nuclei, Subfinder, WebPath, marker-only OOB and Webshell.
+Nuclei execution/auto-exploit tools, Subfinder wordlist brute force, and third-party
+Hunter lookups are not exposed. The Webshell server manages sessions the operator
+registers: its payload library is not shipped here, and deleting anything on the
+target through `shell_del` needs an explicit `human_approved=true` that an agent
+must not set on its own.
 
 ## Install
 

@@ -120,6 +120,14 @@ import type {
   TrafficHost,
   TrafficResp,
   UsageStats,
+  WebshellDownloadResult,
+  WebshellExecResult,
+  WebshellPayloadDetail,
+  WebshellPayloadsResponse,
+  WebshellSession,
+  WebshellSessionInput,
+  WebshellSessionsResponse,
+  WebshellUploadResult,
   WorkspaceFile,
   WorkspaceListing,
 } from "@/lib/types";
@@ -1512,4 +1520,97 @@ export const api = {
   tokensByModel: (task: string) =>
     get<{ models: ModelTokenStat[] }>(`/llm/records/by-model?task=${encodeURIComponent(task)}`),
 
+
+  // ---- WebShell 会话（页面侧）----
+  // 会话库与 MCP（webshell_mcp.py）共用同一份 webshells.json；页面直接读写
+  // 文件而不经 MCP 子进程，所以点一下就有响应。命令/上传/下载的载荷协议见 server/webshell.go。
+  // ---- WebShell 会话（页面侧）----
+  // 会话库与 MCP（webshell_mcp.py）共用同一份 webshells.json；这里直接读写文件
+  // 而不经 MCP 子进程，所以页面点一下就有响应。
+  webshellSessions: () => get<WebshellSessionsResponse>("/webshell/sessions"),
+  webshellSaveSession: (input: WebshellSessionInput) =>
+    post<{ session: WebshellSession; overwritten: boolean }>("/webshell/sessions", {
+      name: input.name,
+      url: input.url,
+      type: input.type,
+      password: input.password ?? "",
+      method: input.method ?? "POST",
+      header: input.header ?? "",
+      note: input.note ?? "",
+      remote_path: input.remote_path ?? "",
+      proxy: input.proxy ?? "",
+      user_agent: input.user_agent ?? "",
+    }),
+  // 批量改会话：只改备注 / 落地路径 / 出口代理 / UA，留空 = 保持原值。
+  // 参数名、自定义头、URL 这些在列表里是打码的，页面改不到——后端也不会碰，
+  // 免得把 agent 落的马改坏。
+  webshellBulkUpdateSessions: (
+    names: string[],
+    fields: { note?: string; remote_path?: string; proxy?: string; user_agent?: string },
+  ) =>
+    post<{ updated: WebshellSession[]; missing: string[] }>("/webshell/sessions/bulk", {
+      names,
+      note: fields.note ?? "",
+      remote_path: fields.remote_path ?? "",
+      proxy: fields.proxy ?? "",
+      user_agent: fields.user_agent ?? "",
+    }),
+  // 删除会话。opts.remote=true 会先进远端清痕迹（删马文件 + 上传残留 + 复查），
+  // 清不干净时后端回 409 并保留登记（除非再传 force）。
+  webshellDeleteSession: (
+    name: string,
+    opts?: { remote?: boolean; force?: boolean; path?: string },
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.remote) qs.set("remote", "1");
+    if (opts?.force) qs.set("force", "1");
+    if (opts?.path) qs.set("path", opts.path);
+    const q = qs.toString();
+    return del<{
+      deleted: string;
+      type: string;
+      remaining: number;
+      purge?: {
+        attempted: boolean;
+        self_path?: string;
+        self_gone: boolean;
+        items?: { kind: string; path: string; status: string }[];
+        confirm?: string;
+        error?: string;
+      };
+      hint?: string;
+    }>(`/webshell/sessions/${encodeURIComponent(name)}${q ? `?${q}` : ""}`);
+  },
+  // 执行一条命令：后端按会话类型复刻载荷协议（eval / 免杀马 / 命令型）。
+  webshellExec: (name: string, cmd: string, timeoutSeconds = 30) =>
+    post<WebshellExecResult>("/webshell/exec", { name, cmd, timeout: timeoutSeconds }),
+  // 上传：content（文本）与 b64（二进制）二选一。
+  webshellUpload: (input: {
+    name: string;
+    remote_path: string;
+    content?: string;
+    b64?: string;
+    chunk_size?: number;
+    timeout?: number;
+  }) => post<WebshellUploadResult>("/webshell/upload", input),
+  // 下载：as=auto 时后端按内容判断文本/二进制；二进制回 base64。
+  webshellDownload: (input: {
+    name: string;
+    remote_path: string;
+    as?: "auto" | "text" | "b64";
+    max_bytes?: number;
+  }) => {
+    const q = new URLSearchParams({
+      name: input.name,
+      remote_path: input.remote_path,
+      as: input.as ?? "auto",
+    });
+    if (input.max_bytes) q.set("max_bytes", String(input.max_bytes));
+    return get<WebshellDownloadResult>(`/webshell/download?${q.toString()}`);
+  },
+  // 内置 payload 库（php / jsp / aspx 的马），列表只带元信息，全文单独取。
+  webshellPayloads: (type?: string) =>
+    get<WebshellPayloadsResponse>(`/webshell/payloads${type ? `?type=${encodeURIComponent(type)}` : ""}`),
+  webshellPayload: (type: string, file: string) =>
+    get<WebshellPayloadDetail>(`/webshell/payloads/${encodeURIComponent(type)}/${encodeURIComponent(file)}`),
 };

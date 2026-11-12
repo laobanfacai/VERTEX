@@ -80,6 +80,10 @@ func permissionForRequest(method, fullPath string) string {
 		return crudPerm(method, "finding")
 	case strings.HasPrefix(p, "/traffic"):
 		return "traffic:read"
+	// WebShell 能在已落地的目标上执行命令，权限单独成模块：读会话是一回事，
+	// exec/upload/download/登记/删除会话必须是 webshell:write。
+	case strings.HasPrefix(p, "/webshell"):
+		return crudPerm(method, "webshell")
 	case strings.HasPrefix(p, "/assets"), strings.HasPrefix(p, "/companies"), strings.HasPrefix(p, "/sync"):
 		return crudPerm(method, "asset")
 	case strings.HasPrefix(p, "/llm"):

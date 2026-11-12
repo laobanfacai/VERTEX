@@ -439,6 +439,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			log.Printf("[proxy] 全局代理 %q 无效，已忽略: %v", m.globalProxy, err)
 		}
 	}
+	// WebShell builds its payloads outside the Manager lock; give it the same
+	// egress value so a session's "actual exit" label matches reality.
+	setWebshellPlatformEgress(m.globalProxy)
 	m.enrich = enrich.New(m.assets, m.ProxyAddr, 4)
 	// Reconcile the seeded browser MCP with the persisted capture state, so a
 	// restart with capture already on keeps Playwright routed through the proxy.
@@ -797,6 +800,7 @@ func (m *Manager) SetGlobalProxy(raw string) error {
 	}
 	// Keep the browser MCP's egress in sync with the new global proxy too.
 	m.syncBrowserMCPProxy()
+	setWebshellPlatformEgress(raw)
 	return nil
 }
 

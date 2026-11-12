@@ -239,6 +239,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			return a.TaskTimeoutWrapupMaxTurns, true
 		}
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools) // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
+		// prove_goal 校验 shell 目标时，除了活动记录，还要认「会话库里落在本任务资产上的马」。
+		agent.ShellSessionLanded = s.landedShellForExploration
 		domainReg := buildDomainReg(m.Assets())
 		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
 		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
@@ -678,6 +680,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/init", s.authInit)
 	mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
+	// WebShell 会话（页面侧）。会话库与 MCP（webshell_mcp.py）共用同一份
+	// <dataDir>/webshells.json，这里直接读写文件而不经 MCP 子进程，页面点一下
+	// 就有响应；命令执行/上传/下载的载荷协议见 webshell.go。
+	// 访问控制走 RBAC（webshell:read / webshell:write），每次 exec/upload/download/
+	// 登记/删除都落一条 webshell 审计（见 webshell.go 的 webshellAudit）。
+	mux.HandleFunc("GET /api/webshell/sessions", s.webshellListSessions)
+	mux.HandleFunc("POST /api/webshell/sessions", s.webshellSaveSession)
+	mux.HandleFunc("POST /api/webshell/sessions/bulk", s.webshellBulkUpdateSessions)
+	mux.HandleFunc("DELETE /api/webshell/sessions/{name}", s.webshellDeleteSession)
+	mux.HandleFunc("POST /api/webshell/exec", s.webshellExec)
+	mux.HandleFunc("POST /api/webshell/upload", s.webshellUpload)
+	mux.HandleFunc("GET /api/webshell/download", s.webshellDownload)
+	mux.HandleFunc("GET /api/webshell/payloads", s.webshellListPayloads)
+	mux.HandleFunc("GET /api/webshell/payloads/{type}/{file}", s.webshellGetPayload)
+
 	mux.HandleFunc("GET /api/rbac/me", s.rbacMe)
 	mux.HandleFunc("GET /api/rbac/audit", s.rbacAudit)
 	mux.HandleFunc("GET /api/rbac/metadata", s.rbacMetadata)

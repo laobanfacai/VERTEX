@@ -1162,6 +1162,64 @@ WHERE exploration_id=$1 AND kind='intent' AND state IN ('open','running'))`, s.e
 // HasOpenGoal reports whether this exploration still has any goal in state 'open'.
 // false ⇒ 所有目标已 met/abandoned（或本任务无目标）⇒ 进入 goalless（人工直投）分支：
 // planner 停跑，任务是否结束改由 frontier 是否抽干决定。met 与 abandoned 都算"已了结"。
+// WebshellToolUsage 统计本探索里真正调用过 Webshell MCP（shell_add / shell_exec /
+// shell_upload）的次数。prove_goal 用它区分两种完全不同的结论：
+//   - 「命令能执行」：一次 DBGp eval / 模板注入回显就够，活动里没有任何 Webshell 调用；
+//   - 「shell 已落地」：必然有一次 shell_add 登记，活动里留得下痕迹。
+// 只有后者能满足「目标要求拿到 shell」。
+//
+// WSARTEX 把工具的真实名字写进 activity.tool（见 agent/capture.go），MCP 工具就是
+// mcp__Webshell__shell_add 这种形态；同时兼容走延迟分发器 ExecuteExtraTool 的形态
+// （入参里带 "tool_name": "mcp__Webshell__xxx"），两种都认。
+// 不能全表 ILIKE：攻防任务的目标原文本身就写着「用 mcp__Webshell__shell_add 登记」，
+// 任何 TodoWrite / fact 复述一遍目标就会命中，等于白检。
+func (s *ExplorationStore) WebshellToolUsage() (int, error) {
+	if s == nil || s.db == nil {
+		return 0, nil
+	}
+	var n int
+	err := s.db.QueryRow(`
+SELECT count(*) FROM activity
+WHERE exploration_id=$1
+  AND (
+        (tool ~ '^mcp__Webshell__(shell_add|shell_exec|shell_upload)')
+     OR (tool='ExecuteExtraTool'
+         AND (detail ~ 'mcp__Webshell__(shell_add|shell_exec|shell_upload)'
+              OR summary ~ 'mcp__Webshell__(shell_add|shell_exec|shell_upload)'))
+      )`, s.expID).Scan(&n)
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// HasLandedShellSession 判断给定的主机名里，是否有任一个属于本探索对应的任务资产。
+//
+// prove_goal 的 shell 校验先看活动记录里有没有 shell_add 调用，但那条路只覆盖
+// 「agent 自己在本次运行里登记的会话」。操作员在 WebShell 页面上手工加、或由别的
+// 进程调 MCP 登记的会话，活动表里查不到——可它落在同一台主机上，就是真拿到了。
+// 这里按「会话 URL 的主机 ∈ 任务资产（domain / ip / url）」兜住这种情况。
+//
+// 它同时是 WebShell 的作用域闸门：只有主机已经在本任务资产清单里的会话，
+// 页面和 MCP 才允许 exec / upload / download，防止手滑连到范围外的机器。
+func (s *ExplorationStore) HasLandedShellSession(hosts []string) (bool, error) {
+	if s == nil || s.db == nil || len(hosts) == 0 {
+		return false, nil
+	}
+	var n int
+	err := s.db.QueryRow(`
+SELECT count(*) FROM assets a
+JOIN tasks t ON t.id = ANY(a.task_ids)
+WHERE t.exploration_id = $1
+  AND (a.domain = ANY($2) OR a.ip = ANY($2)
+       OR EXISTS (SELECT 1 FROM unnest($2::text[]) h WHERE a.url ILIKE '%' || h || '%'))`,
+		s.expID, hosts).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func (s *ExplorationStore) HasOpenGoal() (bool, error) {
 	var exists bool
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM exploration_nodes
