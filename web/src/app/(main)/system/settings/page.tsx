@@ -35,6 +35,9 @@ export default function SystemSettingsPage() {
   const [proxy711Busy, setProxy711Busy] = React.useState(false);
   const [proxy711ExitIP, setProxy711ExitIP] = React.useState("");
   const [autoAssetDiscovery, setAutoAssetDiscovery] = React.useState(true);
+  const [xssPayload, setXssPayload] = React.useState("");
+  const [xssAutoInject, setXssAutoInject] = React.useState(true);
+  const [xssSaving, setXssSaving] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -65,6 +68,8 @@ export default function SystemSettingsPage() {
     setInjectWorker(s.constraints_inject_worker !== false);
     setNoaCompaction(!!s.noa_compaction);
     setAutoAssetDiscovery(s.asset_auto_discovery_enabled !== false);
+    setXssPayload(s.xss_custom_payload ?? "");
+    setXssAutoInject(s.xss_auto_inject_enabled !== false);
   }, []);
 
   const saveWorkers = () => {
@@ -179,6 +184,27 @@ export default function SystemSettingsPage() {
         setAutoAssetDiscovery(!v);
         toast.error(`保存失败：${(e as Error).message}`);
       });
+  };
+
+  const saveXssPayload = async () => {
+    setXssSaving(true);
+    try {
+      const s = await api.setSettings({ xss_custom_payload: xssPayload.trim() });
+      apply(s);
+      toast.success(xssPayload.trim() ? "自定义 XSS 探针已保存" : "已清空自定义 XSS 探针");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+    } finally {
+      setXssSaving(false);
+    }
+  };
+
+  const toggleXssAutoInject = (v: boolean) => {
+    setXssAutoInject(v);
+    api.setSettings({ xss_auto_inject_enabled: v }).then(apply).catch((e) => {
+      setXssAutoInject(!v);
+      toast.error(`保存失败：${(e as Error).message}`);
+    });
   };
 
   // Persist a web-search patch (enable and/or backend). Optimistic with refetch.
@@ -329,6 +355,20 @@ export default function SystemSettingsPage() {
           多列则自动按内容高度平衡填充。卡片间距靠 mb 而非 gap——多列布局下
           column-gap 只管列间距，行间距要由子元素自己给。 */}
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base"><ShieldAlertIcon className="size-4" />自定义 XSS 探针</CardTitle>
+            <CardDescription>配置你控制的回连标记，用于已授权测试中的存储型 XSS 验证。系统会把原文提示给执行 Agent；仅输入无害的回连探针，避免收集访问者数据。</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <textarea className="min-h-24 w-full rounded-md border bg-background px-3 py-2 font-mono text-sm" maxLength={2000} value={xssPayload} disabled={!loaded || xssSaving} onChange={(e) => setXssPayload(e.target.value)} placeholder="例如：<script src=//x.demo.com></script>" />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3"><Label htmlFor="xss-auto-inject">{xssAutoInject ? "自动注入已开启" : "自动注入已关闭"}</Label><Switch id="xss-auto-inject" checked={xssAutoInject} disabled={!loaded} onCheckedChange={toggleXssAutoInject} /></div>
+              <Button type="button" variant="outline" onClick={saveXssPayload} disabled={!loaded || xssSaving}>{xssSaving ? "保存中…" : "保存探针"}</Button>
+            </div>
+          </CardContent>
+        </Card>
+
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

@@ -90,6 +90,17 @@ type vulnPromptData struct {
 	Company, VulnClass, Severity, Summary, PoC, LangDirective string
 }
 
+func narrativeStyleInstruction(style string) string {
+	switch style {
+	case "conversational":
+		return "用白话中文，像测试人员直接向项目方讲清楚发生了什么；允许少量自然幽默，但不要挖苦客户。以第一人称复盘每一步思考、观察、验证结果，以及线索如何引向下一步。保留证据中的真实主机、路径、账号标识和请求响应，不替换成星号；不得编造事实。"
+	case "professional":
+		return "采用专业、简洁、客观的交付口吻；按真实证据说明验证过程和结果，不编造事实。"
+	default:
+		return narrativeStyleInstruction("conversational")
+	}
+}
+
 func aiReportLevel(ctx context.Context, pg *db.DB, in *GenInput, sk *skillContent) reportLevelOut {
 	var out reportLevelOut
 	loc := normLocale(in.Locale)
@@ -113,6 +124,7 @@ func aiReportLevel(ctx context.Context, pg *db.DB, in *GenInput, sk *skillConten
 		user = fmt.Sprintf(userReportLevel, in.ProjectName, in.ClientName, sb.String(), in.CompanyName) +
 			"\n\n输出语言要求：" + dir
 	}
+	user += "\n\n叙事风格要求（必须遵守）：" + narrativeStyleInstruction(in.NarrativeStyle)
 	raw, err := complete(ctx, pg, sys, user, 4000)
 	if err != nil {
 		return out
@@ -162,7 +174,7 @@ const userVuln = `把下面这条漏洞改写成报告正文。核心要求：�
 
 只输出 JSON：{"title":"...","target":"...","description":["..."],"module":"...","test_process":[],"risk_analysis":["..."],"remediation":["..."],"cvss_score":0,"cvss_vector":"...","cvss_metrics":{...}}`
 
-func aiVulnNarrative(ctx context.Context, pg *db.DB, locale string, f FindingInput, companyName string, sk *skillContent) Enrichment {
+func aiVulnNarrative(ctx context.Context, pg *db.DB, locale string, f FindingInput, companyName, style string, sk *skillContent) Enrichment {
 	var out Enrichment
 	loc := normLocale(locale)
 	dir := outputLangDirective(loc)
@@ -198,6 +210,7 @@ func aiVulnNarrative(ctx context.Context, pg *db.DB, locale string, f FindingInp
 			"『测试过程』将由平台用【真实 PoC/证据原文】直接生成，你【无需也不要】重建或编造 test_process，直接返回 \"test_process\":[]。"
 	}
 	user += "请集中把 title / description / module / risk_analysis / remediation 与 CVSS 写扎实、专业，依据上方摘要与转录里的真实现象，不得编造转录中没有的内容。"
+	user += "\n\n叙事风格要求（必须遵守）：" + narrativeStyleInstruction(style)
 	raw, err := complete(ctx, pg, sys, user, 4000)
 	if err != nil {
 		return out
@@ -221,12 +234,16 @@ func aiVulnNarrative(ctx context.Context, pg *db.DB, locale string, f FindingInp
 // report-generation prompt (falls back to the built-in prompt when unset/missing).
 // Returns a zero Enrichment (not an error) when no LLM profile is configured —
 // callers keep whatever raw fields the finding already has.
-func EnrichFinding(ctx context.Context, pg *db.DB, skillDir, locale string, f FindingInput, companyName string) Enrichment {
+func EnrichFinding(ctx context.Context, pg *db.DB, skillDir, locale string, f FindingInput, companyName string, styles ...string) Enrichment {
 	if strings.TrimSpace(companyName) == "" {
 		companyName = pick(locale, "安全服务团队", "安全服務團隊", "Security Services Team")
 	}
 	sk := loadSkillContent(skillDir, locale)
-	return aiVulnNarrative(ctx, pg, locale, f, companyName, sk)
+	style := "conversational"
+	if len(styles) > 0 && styles[0] != "" {
+		style = styles[0]
+	}
+	return aiVulnNarrative(ctx, pg, locale, f, companyName, style, sk)
 }
 
 // cleanJSON strips markdown fences and surrounding prose from an LLM response.

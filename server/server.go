@@ -3434,6 +3434,10 @@ func (s *Server) settingsPayload() map[string]any {
 		// 接管上下文压缩,取代内置 compaction;每 run 读一次,对之后启动的 run 生效。
 		"noa_compaction":               s.m.NoaCompactionEnabled(),
 		"asset_auto_discovery_enabled": s.m.pg.GetBool(settingAutoAssetDiscovery, true),
+		// 自定义 XSS payload:payload 原文 + 自动注入开关(默认开)。开启且已配置时,
+		// 执行 agent 探测存储型 XSS 会优先用这条 payload。
+		"xss_custom_payload":      s.xssCustomPayload(),
+		"xss_auto_inject_enabled": s.xssAutoInjectEnabled(),
 		// 漏洞 IM 推送的全局项。渠道本身是独立资源，走 /api/notify/* 管理；
 		// 这里只放「作用于全部渠道」的三项。
 		"notify_enabled":             s.m.pg.GetBool(settingNotifyEnabled, true),
@@ -3507,6 +3511,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// 实验功能:noa 上下文压缩开关(默认关);每 run 读,对之后启动的 run 生效,无需重建 agent。
 		NoaCompaction      *bool `json:"noa_compaction"`
 		AutoAssetDiscovery *bool `json:"asset_auto_discovery_enabled"`
+		// 自定义 XSS payload:payload 原文(null=不改,""=清空) + 自动注入开关。
+		XssCustomPayload    *string `json:"xss_custom_payload"`
+		XssAutoInjectEnable *bool   `json:"xss_auto_inject_enabled"`
 		// 漏洞 IM 推送的全局项。三者都由投递引擎每轮读一次，改完即时生效，
 		// 不需要重建 agent 或重启。
 		NotifyEnabled    *bool   `json:"notify_enabled"`
@@ -3538,6 +3545,24 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutoAssetDiscovery != nil {
 		if err := s.m.pg.SetBool(settingAutoAssetDiscovery, *req.AutoAssetDiscovery); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	// 自定义 XSS payload:开关每轮读,即时对之后启动的运行生效,无需重建 agent。
+	if req.XssAutoInjectEnable != nil {
+		if err := s.m.pg.SetBool(settingXssAutoInjectEnable, *req.XssAutoInjectEnable); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.XssCustomPayload != nil {
+		payload := strings.TrimSpace(*req.XssCustomPayload)
+		if len([]rune(payload)) > 2000 {
+			writeErr(w, 400, "XSS payload 过长(上限 2000 字符)")
+			return
+		}
+		if err := s.m.pg.SetSetting(settingXssCustomPayload, payload); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

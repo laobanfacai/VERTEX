@@ -74,6 +74,10 @@ type Worker struct {
 	// injected into the worker system prompt. Read per run so the settings toggle
 	// takes effect without rebuilding the agent. nil = inject (default).
 	injectConstraints func() bool
+	// xssPayloadFn resolves the platform-level custom XSS payload to steer stored-XSS
+	// probing with. Read per run so the settings toggle takes effect without rebuilding
+	// the agent. nil or "" = no custom payload (agent uses its own probes).
+	xssPayloadFn func() string
 	// nonStreamingFn resolves whether this run uses the non-streaming (Complete)
 	// path. Read per run so a profile/task toggle takes effect without rebuilding
 	// the agent. nil = streaming (default).
@@ -137,6 +141,32 @@ func (w *Worker) maxTokens() int {
 // SetConstraintInject wires a resolver deciding whether this task's operation
 // constraints get injected into the worker system prompt. nil = inject (default).
 func (w *Worker) SetConstraintInject(fn func() bool) { w.injectConstraints = fn }
+
+// SetXssPayload wires a resolver returning the platform-level custom XSS payload
+// (e.g. a stored-XSS probe pointing at the user's own OOB domain). Read per run so
+// the settings change takes effect without rebuilding. nil/"" = no custom payload.
+func (w *Worker) SetXssPayload(fn func() string) { w.xssPayloadFn = fn }
+
+// xssPayload returns the configured custom XSS payload for this run ("" = none).
+func (w *Worker) xssPayload() string {
+	if w.xssPayloadFn == nil {
+		return ""
+	}
+	return strings.TrimSpace(w.xssPayloadFn())
+}
+
+// xssPayloadBlock renders the custom-XSS-payload guidance block appended to the
+// worker system prompt. Empty string when no payload is configured, so the prompt
+// is byte-identical to before when the feature is unused.
+func xssPayloadBlock(payload string) string {
+	if strings.TrimSpace(payload) == "" {
+		return ""
+	}
+	return "\n\n【自定义 XSS payload（平台已配置，优先使用）】：\n" +
+		"探测存储型/反射型 XSS 时，优先使用下面这条 payload（它指向用户自己的回连域名，命中即可在用户侧确认）：\n" +
+		"`" + payload + "`\n" +
+		"若该 payload 被过滤或转义，再按常规绕过手段调整；确认漏洞时在 PoC 里保留实际生效的 payload 原文。"
+}
 
 // wantConstraints reports whether constraint injection is enabled (default yes).
 func (w *Worker) wantConstraints() bool { return w.injectConstraints == nil || w.injectConstraints() }
@@ -397,6 +427,8 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	if w.wantConstraints() {
 		sysBody += constraintBlock(ts) // 操作约束(若有)注入系统提示,worker 执行时严格遵守
 	}
+	// 自定义 XSS payload(平台级,若有):引导存储型 XSS 探测优先用用户自己的回连 payload。
+	sysBody += xssPayloadBlock(w.xssPayload())
 	// 意图块 → 意图锚定资产块 → 启动指令，依次追加到 system 尾部（与 constraintBlock 同一套追加法）。
 	sysBody += renderIntentTask(intent)
 	if as != nil {

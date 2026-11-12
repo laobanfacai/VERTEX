@@ -587,6 +587,8 @@ export interface ReportSettings {
   logo_path: string;
   personnel: Array<{ name: string; role: string; contact: string }>;
   cvss_version: string;
+  narrative_style?: string;
+  redact_internal_paths?: boolean;
 }
 export interface Personnel { name: string; role: string; contact: string }
 
@@ -1056,6 +1058,8 @@ export interface Settings {
   // 之后启动的 run 生效。
   noa_compaction?: boolean;
   asset_auto_discovery_enabled?: boolean; // 新建任务时自动调用 FOFA/IP.THC 并扩展同域授权范围，默认开
+  xss_custom_payload?: string;
+  xss_auto_inject_enabled?: boolean;
   // ---- 漏洞 IM 推送（渠道本身是独立资源，见 /api/notify/*，这里只有三项全局配置）----
   notify_enabled?: boolean; // 推送总开关，默认开；用于维护期一键止血
   notify_public_base_url?: string; // 漏洞详情回链的外部访问地址；空=消息不带回链

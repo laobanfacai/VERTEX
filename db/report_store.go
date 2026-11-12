@@ -11,21 +11,23 @@ import (
 )
 
 type ReportSettings struct {
-	CompanyName   string          `json:"company_name"`
-	CompanyNameEn string          `json:"company_name_en"`
-	LogoPath      string          `json:"logo_path"`
-	Personnel     json.RawMessage `json:"personnel"` // [{name,role,contact}]
-	CVSSVersion   string          `json:"cvss_version"`
-	UpdatedAt     time.Time       `json:"updated_at"`
+	CompanyName         string          `json:"company_name"`
+	CompanyNameEn       string          `json:"company_name_en"`
+	LogoPath            string          `json:"logo_path"`
+	Personnel           json.RawMessage `json:"personnel"` // [{name,role,contact}]
+	CVSSVersion         string          `json:"cvss_version"`
+	NarrativeStyle      string          `json:"narrative_style"`
+	RedactInternalPaths bool            `json:"redact_internal_paths"`
+	UpdatedAt           time.Time       `json:"updated_at"`
 }
 
 // GetReportSettings returns the singleton row, or a zero-value default if unset.
 func (d *DB) GetReportSettings() (*ReportSettings, error) {
-	rs := &ReportSettings{CVSSVersion: "3.1", Personnel: json.RawMessage("[]")}
+	rs := &ReportSettings{CVSSVersion: "3.1", Personnel: json.RawMessage("[]"), NarrativeStyle: "conversational", RedactInternalPaths: true}
 	var pj string
-	err := d.QueryRow(`SELECT company_name, company_name_en, logo_path, personnel_json::text, cvss_version, updated_at
+	err := d.QueryRow(`SELECT company_name, company_name_en, logo_path, personnel_json::text, cvss_version, narrative_style, redact_internal_paths, updated_at
 		FROM report_settings WHERE id=1`).
-		Scan(&rs.CompanyName, &rs.CompanyNameEn, &rs.LogoPath, &pj, &rs.CVSSVersion, &rs.UpdatedAt)
+		Scan(&rs.CompanyName, &rs.CompanyNameEn, &rs.LogoPath, &pj, &rs.CVSSVersion, &rs.NarrativeStyle, &rs.RedactInternalPaths, &rs.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return rs, nil
 	}
@@ -46,11 +48,16 @@ func (d *DB) SaveReportSettings(rs *ReportSettings) error {
 	if cv == "" {
 		cv = "3.1"
 	}
-	_, err := d.Exec(`INSERT INTO report_settings (id, company_name, company_name_en, logo_path, personnel_json, cvss_version, updated_at)
-		VALUES (1, $1, $2, $3, $4::jsonb, $5, now())
+	style := rs.NarrativeStyle
+	if style == "" {
+		style = "conversational"
+	}
+	_, err := d.Exec(`INSERT INTO report_settings (id, company_name, company_name_en, logo_path, personnel_json, cvss_version, narrative_style, redact_internal_paths, updated_at)
+		VALUES (1, $1, $2, $3, $4::jsonb, $5, $6, $7, now())
 		ON CONFLICT (id) DO UPDATE SET company_name=EXCLUDED.company_name, company_name_en=EXCLUDED.company_name_en,
-			logo_path=EXCLUDED.logo_path, personnel_json=EXCLUDED.personnel_json, cvss_version=EXCLUDED.cvss_version, updated_at=now()`,
-		rs.CompanyName, rs.CompanyNameEn, rs.LogoPath, pj, cv)
+			logo_path=EXCLUDED.logo_path, personnel_json=EXCLUDED.personnel_json, cvss_version=EXCLUDED.cvss_version,
+			narrative_style=EXCLUDED.narrative_style, redact_internal_paths=EXCLUDED.redact_internal_paths, updated_at=now()`,
+		rs.CompanyName, rs.CompanyNameEn, rs.LogoPath, pj, cv, style, rs.RedactInternalPaths)
 	return err
 }
 

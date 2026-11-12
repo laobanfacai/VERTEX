@@ -23,7 +23,7 @@ import (
 // touched (they are legitimate vuln content, not platform data directories).
 var (
 	rePlatformDataPath = regexp.MustCompile(`(?i)/[^\s，、；;）")']*(?:wsartex|antifox)[^\s，、；;）")']*data[^\s，、；;）")']*`)
-	reVarFolders      = regexp.MustCompile(`(?:/private)?/var/folders/[^\s，、；;）")']+`)
+	reVarFolders       = regexp.MustCompile(`(?:/private)?/var/folders/[^\s，、；;）")']+`)
 )
 
 // redactInternalPaths collapses the platform's own absolute scratch paths to a bare
@@ -102,21 +102,23 @@ type PersonInput struct {
 // GenInput is everything the report needs. The handler builds it from the task
 // + org-level report settings.
 type GenInput struct {
-	CompanyName   string // 报告出具方
-	CompanyNameEn string
-	ClientName    string
-	ProjectName   string // 短项目名(封面/标题用)——绝不塞整段目标清单
-	Scope         string // 完整测试范围/目标系统描述(仅喂 AI 叙述做上下文，不上封面)
-	ReportTitle   string
-	Version       string
-	Locale        string
-	LogoPath      string
-	CVSSVersion   string
-	Personnel     []PersonInput // from report settings; empty → neutral default
-	Findings      []FindingInput
-	AssetCounts   map[string]int
-	SkillDir      string // platform skill root; enables editable report-generation skill
-	DataDir       string // platform data dir; used to redact internal scratch paths from client reports
+	CompanyName         string // 报告出具方
+	CompanyNameEn       string
+	ClientName          string
+	ProjectName         string // 短项目名(封面/标题用)——绝不塞整段目标清单
+	Scope               string // 完整测试范围/目标系统描述(仅喂 AI 叙述做上下文，不上封面)
+	ReportTitle         string
+	Version             string
+	Locale              string
+	LogoPath            string
+	CVSSVersion         string
+	Personnel           []PersonInput // from report settings; empty → neutral default
+	Findings            []FindingInput
+	AssetCounts         map[string]int
+	SkillDir            string // platform skill root; enables editable report-generation skill
+	DataDir             string // platform data dir; used to redact internal scratch paths from client reports
+	NarrativeStyle      string
+	RedactInternalPaths bool
 }
 
 // BuildDoc assembles the report JSON: skeleton defaults + AI-written narrative
@@ -207,7 +209,11 @@ func BuildDoc(ctx context.Context, pg *db.DB, in *GenInput) *reportDoc {
 		sd := systemDetail{Name: sectionSystemHeader(loc, secIdx, systemDisplayName(loc, g.target), g.target)}
 		for vi, gf := range g.findings {
 			evByStep := loadEvidenceByStep(pg, in.DataDir, gf.f.NodeID, loc) // 证据截图按步骤分组
-			detail := assembleVuln(loc, gf.f, gf.enr, fmt.Sprintf("3.%d.%d", secIdx, vi+1), in.DataDir, evByStep)
+			dataDir := in.DataDir
+			if !in.RedactInternalPaths {
+				dataDir = ""
+			}
+			detail := assembleVuln(loc, gf.f, gf.enr, fmt.Sprintf("3.%d.%d", secIdx, vi+1), dataDir, evByStep)
 			sd.Vulns = append(sd.Vulns, detail)
 			remItems = append(remItems, remedyRow{
 				Idx: len(remItems) + 1, Object: vulnObject(loc, detail.Title, detail.Target),

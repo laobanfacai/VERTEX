@@ -38,16 +38,23 @@ func (s *Server) putReportSettings(w http.ResponseWriter, r *http.Request) {
 			Role    string `json:"role"`
 			Contact string `json:"contact"`
 		} `json:"personnel"`
-		CVSSVersion string `json:"cvss_version"`
+		CVSSVersion         string `json:"cvss_version"`
+		NarrativeStyle      string `json:"narrative_style"`
+		RedactInternalPaths *bool  `json:"redact_internal_paths"`
 	}
 	if err := decode(r, &body); err != nil {
 		writeErr(w, 400, "请求格式错误")
 		return
 	}
 	pj, _ := json.Marshal(body.Personnel)
+	redact := true
+	if body.RedactInternalPaths != nil {
+		redact = *body.RedactInternalPaths
+	}
 	rs := &db.ReportSettings{
 		CompanyName: strings.TrimSpace(body.CompanyName), CompanyNameEn: strings.TrimSpace(body.CompanyNameEn),
 		LogoPath: strings.TrimSpace(body.LogoPath), Personnel: pj, CVSSVersion: strings.TrimSpace(body.CVSSVersion),
+		NarrativeStyle: body.NarrativeStyle, RedactInternalPaths: redact,
 	}
 	if err := s.m.pg.SaveReportSettings(rs); err != nil {
 		writeErr(w, 500, "保存失败: "+err.Error())

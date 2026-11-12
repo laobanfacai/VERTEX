@@ -1533,9 +1533,13 @@ CREATE TABLE IF NOT EXISTS report_settings (
     logo_path       TEXT NOT NULL DEFAULT '',   -- 相对路径(data/report_assets 下)
     personnel_json  JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{name,role,contact}]
     cvss_version    TEXT NOT NULL DEFAULT '3.1',
+    narrative_style TEXT NOT NULL DEFAULT 'conversational',
+    redact_internal_paths BOOLEAN NOT NULL DEFAULT TRUE,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT report_settings_singleton CHECK (id = 1)
 );
+ALTER TABLE report_settings ADD COLUMN IF NOT EXISTS narrative_style TEXT NOT NULL DEFAULT 'conversational';
+ALTER TABLE report_settings ADD COLUMN IF NOT EXISTS redact_internal_paths BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE TABLE IF NOT EXISTS reports (
     id         BIGSERIAL PRIMARY KEY,
     task_id    BIGINT,

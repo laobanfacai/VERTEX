@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import type { Finding, Personnel, ReportRecord, ReportSettings, ReportTemplate, Task } from "@/lib/types";
@@ -43,6 +44,8 @@ function emptyTemplate(): ReportTemplate {
     logo_path: "",
     personnel: [],
     cvss_version: "3.1",
+    narrative_style: "conversational",
+    redact_internal_paths: true,
     locale: "zh-CN",
   };
 }
@@ -357,6 +360,24 @@ export default function ReportsPage() {
             <div className="min-w-0 space-y-1.5">
               <Label>{t("reports.companyEn")}</Label>
               <Input value={s.company_name_en} onChange={(e) => setS({ ...s, company_name_en: e.target.value })} />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label>报告叙事风格</Label>
+              <Select value={s.narrative_style ?? "conversational"} onValueChange={(v) => setS({ ...s, narrative_style: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="conversational">白话叙事 · 第一视角 · 轻幽默</SelectItem>
+                  <SelectItem value="professional">专业交付 · 客观简洁</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">按真实步骤、观察和结果讲清测试链路；证据原文不改写。</p>
+            </div>
+            <div className="flex items-center justify-between rounded-md border px-3 py-2">
+              <div className="space-y-1"><Label htmlFor="report-redact-paths">隐藏平台临时路径</Label><p className="text-xs text-muted-foreground">关闭后报告会保留平台工作目录等路径。</p></div>
+              <Switch id="report-redact-paths" checked={s.redact_internal_paths !== false} onCheckedChange={(v) => setS({ ...s, redact_internal_paths: v })} />
             </div>
           </div>
 
