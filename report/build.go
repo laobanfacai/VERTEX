@@ -165,6 +165,19 @@ func BuildDoc(ctx context.Context, pg *db.DB, in *GenInput) *reportDoc {
 			if e := in.Findings[i].Enrichment; e != nil { // 复用持久富化
 				narr[i] = *e
 			}
+			// The selected report style applies to existing findings too. Regenerate only
+			// the narrative overlay for this report; keep the reviewed enrichment as a
+			// fallback and never change the persisted finding record.
+			if strings.TrimSpace(in.NarrativeStyle) != "" {
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+					generated := aiVulnNarrative(ctx, pg, loc, in.Findings[i], in.CompanyName, in.NarrativeStyle, sk)
+					if strings.TrimSpace(generated.Title) != "" || len(generated.Description) > 0 {
+						narr[i] = generated
+					}
+				}(i)
+			}
 		}
 		wg.Wait()
 	}
