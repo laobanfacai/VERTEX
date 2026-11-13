@@ -1,6 +1,8 @@
 ---
 name: iot-protocols
 description: 遇到 Web/HTTP 之外的 IoT/OT 协议端口或设备时调用——CoAP、Modbus/工控、BLE 蓝牙、Zigbee/802.15.4、UPnP/SSDP、mDNS/DNS-SD、AMQP 等。给出每种协议的发现、枚举、鉴权与越权测试方法；写入/控制类操作默认只读、需授权。
+tags:
+  cwe: [CWE-284, CWE-862, CWE-306, CWE-798, CWE-319]
 ---
 
 # IoT / OT 协议测试速查

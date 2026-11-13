@@ -5,6 +5,7 @@ import {
   type LucideIcon,
   MessageSquare,
   Network,
+  Radio,
   Settings2,
   SquareTerminal,
   Target,
@@ -59,6 +60,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
       { id: "assets", title: "资产", url: "/function/assets", icon: Network },
       { id: "webshell", title: "WebShell", url: "/function/webshell", icon: SquareTerminal },
+      { id: "listeners", title: "TCP 监听器", url: "/function/listeners", icon: Radio },
       {
         id: "operations",
         title: "运行记录",
@@ -94,6 +96,7 @@ export const sidebarItems: NavGroup[] = [
           { id: "logs", title: "日志", url: "/system/logs" },
           { id: "settings", title: "系统配置", url: "/system/settings" },
           { id: "knowledge", title: "知识库", url: "/system/knowledge" },
+          { id: "vulnintel", title: "漏洞情报", url: "/system/vulnintel" },
           { id: "rbac", title: "用户与权限", url: "/system/rbac" },
           { id: "reports", title: "报告管理", url: "/system/reports" },
         ],

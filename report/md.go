@@ -51,6 +51,9 @@ func BuildMarkdown(ctx context.Context, pg *db.DB, in *GenInput) (string, map[st
 	s5 := L("风险分析", "風險分析", "Risk Analysis")
 	s6 := L("修复建议", "修復建議", "Remediation")
 	s7 := L("修复情况", "修復情況", "Remediation Status")
+	s8 := L("复测历史", "複測歷史", "Retest History")
+	tEvidence := L("证据", "證據", "Evidence")
+	tExecutionInfo := L("执行信息", "執行資訊", "Execution notes")
 	tTarget := L("影响目标", "影響目標", "Target")
 	tRisk := L("风险等级", "風險等級", "Severity")
 	tDate := L("发现时间", "發現時間", "Found")
@@ -119,13 +122,82 @@ func BuildMarkdown(ctx context.Context, pg *db.DB, in *GenInput) (string, map[st
 			// 7. 修复情况
 			b.WriteString("**7. " + s7 + "**\n\n")
 			b.WriteString(v.FixStatus + "\n\n")
+			if len(v.Retests) > 0 {
+				b.WriteString("**8. " + s8 + "**\n\n")
+				for i, retest := range v.Retests {
+					b.WriteString(fmt.Sprintf("%d. **%s · %s · %s**\n", i+1, retest.Date, retest.Status, retest.Verdict))
+					if retest.Summary != "" {
+						b.WriteString(retest.Summary + "\n")
+					}
+					if retest.Evidence != "" {
+						fence := markdownCodeFence(retest.Evidence)
+						b.WriteString("\n" + tEvidence + "：\n\n" + fence + "\n" + strings.TrimRight(retest.Evidence, "\n") + "\n" + fence + "\n")
+					}
+					if retest.Error != "" {
+						b.WriteString("\n" + tExecutionInfo + "：" + retest.Error + "\n")
+					}
+					b.WriteString("\n")
+				}
+			}
 			b.WriteString("---\n\n")
 		}
+	}
+	if len(in.Artifacts) > 0 {
+		b.WriteString("## " + L("任务证据附件", "任務證據附件", "Task evidence attachments") + "\n\n")
+		for _, a := range in.Artifacts {
+			filename := fmt.Sprintf("%d-%s", a.ID, safeName(filepath.Base(a.Name)))
+			rel := "artifacts/" + filename
+			if a.Path != "" && fileExists(a.Path) {
+				assets[rel] = a.Path
+				b.WriteString(fmt.Sprintf("- [%s](assets/%s) · %s · %s · SHA-256 `%s`", mdCell(a.Name), rel, mdCell(a.Kind), formatArtifactSize(a.SizeBytes), a.SHA256))
+				if a.FindingID != nil {
+					b.WriteString(fmt.Sprintf(" · finding #%d", *a.FindingID))
+				}
+				if strings.TrimSpace(a.Note) != "" {
+					b.WriteString(" · " + mdCell(a.Note))
+				}
+				if strings.TrimSpace(a.SourceURL) != "" {
+					b.WriteString(" · source: " + mdCell(a.SourceURL))
+				}
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString("\n")
 	}
 	b.WriteString("*" + fmt.Sprintf(
 		L("本报告由 %s 于 %s 出具。", "本報告由 %s 於 %s 出具。", "Report prepared by %s on %s."),
 		doc.Meta.CompanyName, doc.Meta.Date) + "*\n")
 	return b.String(), assets
+}
+
+func formatArtifactSize(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	if n < 1024*1024 {
+		return fmt.Sprintf("%.1f KiB", float64(n)/1024)
+	}
+	return fmt.Sprintf("%.1f MiB", float64(n)/(1024*1024))
+}
+
+// markdownCodeFence chooses a fence longer than any backtick run in the content,
+// so raw HTTP evidence cannot accidentally terminate its own code block.
+func markdownCodeFence(content string) string {
+	maxRun, run := 0, 0
+	for _, r := range content {
+		if r == '`' {
+			run++
+			if run > maxRun {
+				maxRun = run
+			}
+		} else {
+			run = 0
+		}
+	}
+	if maxRun < 2 {
+		maxRun = 2
+	}
+	return strings.Repeat("`", maxRun+1)
 }
 
 // GenerateMarkdownFile 生成 MD 交付包 zip（report.md + assets/ 证据图），返回 zip 路径。

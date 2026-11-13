@@ -413,6 +413,23 @@ func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, counts)
 }
 
+// GET /api/assets/auth-health
+// Returns only aggregate warnings for credentials explicitly rejected with
+// HTTP 401/403; it never includes credential material or response bodies.
+func (s *Server) assetAuthHealth(w http.ResponseWriter, r *http.Request) {
+	as := s.assetStore()
+	if as == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	items, err := as.ListAssetAuthHealth()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
+}
+
 // =====================================================================
 // DELETE /api/assets
 // =====================================================================

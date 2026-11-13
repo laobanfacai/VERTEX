@@ -41,7 +41,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { taskAssetSourceLabel } from "@/lib/task-assets";
-import type { Asset, NewAssetType } from "@/lib/types";
+import type { Asset, AssetAuthHealth, NewAssetType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZES = [25, 50, 100, 200];
@@ -351,11 +351,22 @@ export function AssetsTab({ taskId }: { taskId: string }) {
   const [loading, setLoading] = React.useState(false);
   const [dslError, setDslError] = React.useState("");
   const [refreshKey, setRefreshKey] = React.useState(0);
+  const [authHealth, setAuthHealth] = React.useState<Record<string, AssetAuthHealth>>({});
   const [addOpen, setAddOpen] = React.useState(false);
   const [removeTarget, setRemoveTarget] = React.useState<Asset | null>(null);
   const [removing, setRemoving] = React.useState(false);
   const assetsRequestRef = React.useRef(0);
   const dslMode = query.trim() !== "";
+
+  React.useEffect(() => {
+    let active = true;
+    const load = () => api.assetAuthHealth().then((items) => {
+      if (active) setAuthHealth(Object.fromEntries(items.map((item) => [`${item.asset_id}:${item.auth_index}`, item])));
+    }).catch(() => {});
+    void load();
+    const timer = setInterval(load, 30_000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   React.useEffect(() => {
     setPage(0);
@@ -622,8 +633,9 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                     {(asset.auth ?? []).length === 0 ? (
                       <span className="text-muted-foreground text-xs">—</span>
                     ) : (
-                      (asset.auth ?? []).map((authItem) => {
+                      (asset.auth ?? []).map((authItem, index) => {
                         const item = authItem as Record<string, string>;
+                        const warning = authHealth[`${asset.id}:${index}`];
                         return (
                           <span
                             key={`${asset.id}-${item.type ?? ""}-${item.username ?? ""}-${JSON.stringify(item)}`}
@@ -631,6 +643,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                           >
                             <KeyRoundIcon className="size-3 text-muted-foreground" />
                             <span className="font-mono">{item.type || item.username || "认证"}</span>
+                            {warning && <span title={`近 24 小时收到 ${warning.recent_count} 次 401/403，请人工复核；这不代表凭据已过期。`} className="rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400">复核 {warning.recent_count}</span>}
                           </span>
                         );
                       })

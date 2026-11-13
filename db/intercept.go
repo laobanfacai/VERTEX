@@ -26,6 +26,17 @@ type InterceptRule struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
+// InterceptRuleStats summarizes persisted decisions for each currently configured rule.
+type InterceptRuleStats struct {
+	RuleID  int64      `json:"rule_id"`
+	Total   int64      `json:"total"`
+	Allowed int64      `json:"allowed"`
+	Denied  int64      `json:"denied"`
+	Timeout int64      `json:"timeout"`
+	Pending int64      `json:"pending"`
+	LastHit *time.Time `json:"last_hit,omitempty"`
+}
+
 // InterceptPending is one row of intercept_pending.
 type InterceptPending struct {
 	ID             int64           `json:"id"`
@@ -67,6 +78,36 @@ func (d *DB) ListInterceptRules() ([]InterceptRule, error) {
 			return nil, err
 		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// InterceptRuleStats aggregates all recorded outcomes, including unresolved approvals,
+// for each currently configured global rule. Rules without history are returned as zeroes.
+func (d *DB) InterceptRuleStats() ([]InterceptRuleStats, error) {
+	rows, err := d.Query(`
+SELECT r.id, COUNT(ip.id),
+       COUNT(ip.id) FILTER (WHERE ip.status='allowed'),
+       COUNT(ip.id) FILTER (WHERE ip.status='denied'),
+       COUNT(ip.id) FILTER (WHERE ip.status='timeout'),
+       COUNT(ip.id) FILTER (WHERE ip.status='pending'),
+       MAX(ip.created_at)
+FROM intercept_rules r
+LEFT JOIN intercept_pending ip ON ip.rule_id=r.id
+GROUP BY r.id
+ORDER BY r.priority DESC, r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []InterceptRuleStats{}
+	for rows.Next() {
+		var stat InterceptRuleStats
+		if err := rows.Scan(&stat.RuleID, &stat.Total, &stat.Allowed, &stat.Denied,
+			&stat.Timeout, &stat.Pending, &stat.LastHit); err != nil {
+			return nil, err
+		}
+		out = append(out, stat)
 	}
 	return out, rows.Err()
 }

@@ -60,7 +60,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
-import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
+import type { Asset, AssetAuthHealth, Company, CompanyScopeRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const METHOD_COLOR: Record<string, string> = {
@@ -122,6 +122,17 @@ export default function AssetsPage() {
   const [refreshKey, setRefreshKey] = React.useState(0);
   const assetsRequestRef = React.useRef(0);
   const [rowsTab, setRowsTab] = React.useState("");
+  const [authHealth, setAuthHealth] = React.useState<Record<string, AssetAuthHealth>>({});
+
+  React.useEffect(() => {
+    let active = true;
+    const load = () => api.assetAuthHealth().then((items) => {
+      if (active) setAuthHealth(Object.fromEntries(items.map((item) => [`${item.asset_id}:${item.auth_index}`, item])));
+    }).catch(() => {});
+    void load();
+    const timer = setInterval(load, 30_000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   // asset selection & delete
   const [selected, setSelected] = React.useState<Set<number>>(new Set());
@@ -656,10 +667,12 @@ export default function AssetsPage() {
                       (a.auth ?? []).map((authItem, i) => {
                         const item = authItem as Record<string, string>;
                         const label = item.type || item.username || "认证";
+                        const warning = authHealth[`${a.id}:${i}`];
                         return (
                           <span key={i} className="inline-flex items-center gap-1 text-[11px]">
                             <KeyRoundIcon className="size-3 text-muted-foreground" />
                             <span className="font-mono">{label}</span>
+                            {warning && <span title={`近 24 小时收到 ${warning.recent_count} 次 401/403，请人工复核；这不代表凭据已过期。`} className="rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400">复核 {warning.recent_count}</span>}
                           </span>
                         );
                       })

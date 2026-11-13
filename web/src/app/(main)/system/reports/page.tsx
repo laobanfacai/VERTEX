@@ -373,7 +373,7 @@ export default function ReportsPage() {
                   <SelectItem value="professional">专业交付 · 客观简洁</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">按真实步骤、观察和结果讲清测试链路；证据原文不改写。</p>
+              <p className="text-xs text-muted-foreground">同时应用于自动报告 Agent：按真实动作、观察、判断依据和结果串起下一步；证据原文不改写，不补造过程。</p>
             </div>
             <div className="flex items-center justify-between rounded-md border px-3 py-2">
               <div className="space-y-1"><Label htmlFor="report-redact-paths">隐藏平台临时路径</Label><p className="text-xs text-muted-foreground">关闭后报告会保留平台工作目录等路径。</p></div>

@@ -500,12 +500,48 @@ func (s *Server) seedOrchestrationTools() {
 	s.reseedPlannerPrompt()           // planner 提示词:重写「0 意图」正当理由 + 加量化验收核对(一次性)
 	s.reseedWorkerPrompt()            // worker 提示词:加否定结论证据门槛(一次性)
 	s.seedReporterAgent()             // 预置「报告撰写」agent + 工具绑定 + finding 触发器(一次性)
+	s.upgradeReporterPromptMarkdown() // 修复旧版报告结构中的拼接代码字面量，保留其他自定义正文
 	s.upgradeReporterTriggerMessage() // 老库补迁移:让 reporter 回传 evidence_version(一次性)
 	s.seedFindingTrafficTools()       // 增加可选证据参数及只读证据工具，保留用户配置
 	s.seedFindingWorkflowTools()
 	// 注：pentest 的默认工具绑定无需迁移——BuiltinToolSeeds 在全新初始化时就把
 	// list_assets/insert_assets/report_finding/list_findings/list_companies 连同
 	// pentest 一起 seed 好了（项目尚无旧库，不做迁移）。
+}
+
+// upgradeReporterPromptMarkdown repairs the malformed Markdown-heading block
+// shipped in earlier reporter prompts. It replaces only that block, preserving
+// any operator edits elsewhere in the stored prompt and keeping the old version
+// available in prompt history.
+func (s *Server) upgradeReporterPromptMarkdown() {
+	const flag = "reporter_prompt_markdown_headings_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }()
+	a, err := s.m.pg.GetAgentByKey("reporter")
+	if err != nil || a == nil {
+		return
+	}
+	current, err := s.m.pg.CurrentPrompt(a.ID)
+	if err != nil || !strings.Contains(current, " + \"`") {
+		return
+	}
+	defaultPrompt := agent.ReporterDefaultPrompt
+	const startMarker = "━━ 报告结构"
+	const endMarker = "━━ 纪律 ━━"
+	oldStart, oldEnd := strings.Index(current, startMarker), strings.Index(current, endMarker)
+	newStart, newEnd := strings.Index(defaultPrompt, startMarker), strings.Index(defaultPrompt, endMarker)
+	if oldStart < 0 || oldEnd <= oldStart || newStart < 0 || newEnd <= newStart {
+		log.Printf("[reporter] 发现旧模板标记，但未能安全定位报告结构段；保留现有提示词")
+		return
+	}
+	updated := current[:oldStart] + defaultPrompt[newStart:newEnd] + current[oldEnd:]
+	if _, err := s.m.pg.SavePrompt(a.ID, updated, "修复报告模板 Markdown 标题", "system"); err != nil {
+		log.Printf("[reporter] 报告模板格式迁移失败: %v", err)
+		return
+	}
+	log.Printf("[reporter] 已修复报告结构标题格式；原提示词版本保留在历史记录")
 }
 
 // refreshBuiltinToolSchemas propagates code schema/description changes on the

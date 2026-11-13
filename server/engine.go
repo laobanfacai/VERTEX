@@ -2,6 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -11,12 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"wsartex/agent"
 	"wsartex/db"
 	"wsartex/intercept"
 	"wsartex/norma/harness"
 	"wsartex/norma/llm"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // isFKViolation reports whether err is a Postgres foreign-key violation (SQLSTATE
@@ -539,6 +542,39 @@ type steerHooks struct {
 	limit int
 	// label 形如 "worker-1 · #42"，只用于日志。
 	label string
+	// repeat tracks identical consecutive tool calls within this work. The hook
+	// value is copied into the harness, so shared state must be pointer-owned.
+	repeat *toolRepeatState
+}
+
+type toolRepeatState struct {
+	mu            sync.Mutex
+	lastSignature string
+	count         int
+	blocked       string
+}
+
+const repeatedToolCallThreshold = 3
+
+func repeatedToolSignature(name string, input []byte) string {
+	var value any
+	decoder := json.NewDecoder(strings.NewReader(string(input)))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		value = strings.TrimSpace(string(input))
+	}
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		canonical = []byte(strings.TrimSpace(string(input)))
+	}
+	sum := sha256.Sum256(append(append([]byte(strings.ToLower(name)), 0), canonical...))
+	return hex.EncodeToString(sum[:])
+}
+
+func repeatIsExpectedPoll(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.Contains(lower, "status") || strings.Contains(lower, "wait") ||
+		strings.Contains(lower, "poll") || lower == "job_output"
 }
 
 // 空转回合(只有思考、既无正文也无工具调用)续跑次数的默认值，与 SDK 空响应重试的
@@ -581,7 +617,35 @@ func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (
 			"\n（这是规划者对本意图的即时指令；本次工具调用未执行，请据此调整下一步。若与你当前打算冲突，以此为准。）", nil
 	}
 	if h.inner != nil {
-		return h.inner.PreToolUse(ctx, name, input)
+		block, msg, updated := h.inner.PreToolUse(ctx, name, input)
+		if block {
+			return block, msg, updated
+		}
+		if len(updated) > 0 {
+			input = updated
+		}
+	}
+	if h.repeat != nil && repeatIsExpectedPoll(name) {
+		h.repeat.mu.Lock()
+		h.repeat.lastSignature, h.repeat.blocked, h.repeat.count = "", "", 0
+		h.repeat.mu.Unlock()
+		return false, "", nil
+	}
+	if h.repeat != nil {
+		signature := repeatedToolSignature(name, input)
+		h.repeat.mu.Lock()
+		defer h.repeat.mu.Unlock()
+		if signature != h.repeat.lastSignature {
+			h.repeat.lastSignature = signature
+			h.repeat.count = 1
+			h.repeat.blocked = ""
+			return false, "", nil
+		}
+		h.repeat.count++
+		if h.repeat.blocked == signature || h.repeat.count >= repeatedToolCallThreshold {
+			h.repeat.blocked = signature
+			return true, "检测到同一工具与参数连续重复调用；本次未执行。请先复盘前一次工具结果，指出卡点，再改用不同检查或调整输入；不要原样重放。", nil
+		}
 	}
 	return false, "", nil
 }
@@ -1012,6 +1076,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		nudges: &atomic.Int64{},
 		limit:  e.emptyTurnNudgeLimit(),
 		label:  label,
+		repeat: &toolRepeatState{},
 	}
 	wTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	e.BeginLLMCall(t.ID)

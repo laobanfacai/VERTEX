@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -763,7 +764,26 @@ func (s *Server) pgListTools(w http.ResponseWriter, r *http.Request) {
 			tool.Calls = counts[tool.Key]
 		}
 	}
-	writeJSON(w, 200, map[string]any{"tools": ts})
+	type listedTool struct {
+		*db.Tool
+		Available    *bool  `json:"available,omitempty"`
+		ResolvedPath string `json:"resolved_path,omitempty"`
+	}
+	listed := make([]listedTool, 0, len(ts))
+	for _, tool := range ts {
+		item := listedTool{Tool: tool}
+		if !tool.System && tool.Kind == "shell" {
+			if path, err := exec.LookPath(tool.Key); err == nil {
+				available := true
+				item.Available, item.ResolvedPath = &available, path
+			} else {
+				available := false
+				item.Available = &available
+			}
+		}
+		listed = append(listed, item)
+	}
+	writeJSON(w, 200, map[string]any{"tools": listed})
 }
 
 // pgUpdateTool saves the page-editable fields of a built-in tool: description,

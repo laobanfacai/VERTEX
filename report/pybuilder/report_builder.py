@@ -15,6 +15,7 @@ WSARTEX 渗透测试报告构建器（JSON 驱动，自包含）。
 import sys
 import json
 import datetime
+import os
 
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor
@@ -49,6 +50,7 @@ LABELS = {
         "ch2": "第2章 测试信息", "s21": "2.1 人员信息", "s22": "2.2 测试流程",
         "s23": "2.3 测试清单", "s24": "2.4 测试工具", "s25": "2.5 参考规范",
         "ch3": "第3章 测试详情", "ch4": "第4章 漏洞等级评定", "ch5": "第5章 系统等级评定",
+        "task_artifacts": "任务证据附件", "artifact_intro": "以下附件来自本次任务的证据记录；文件名、关联发现和 SHA-256 可用于核对原始材料。",
         "tbl_service": "表 1-1 服务内容及成果", "tbl_remediation": "表 1-2 整改结论",
         "tbl_personnel": "表 2-1 测试人员信息", "tbl_checklist": "表 2-2 测试清单",
         "tbl_tools": "表 2-3 测试工具", "tbl_vulnlist": "表 3-1 漏洞列表",
@@ -65,7 +67,8 @@ LABELS = {
         "info_target": "影响目标", "info_severity": "风险等级", "info_found": "发现时间",
         "sub_desc": "1. 漏洞描述", "sub_url": "2. URL", "sub_module": "3. 所属模块",
         "sub_process": "4. 测试过程", "sub_risk": "5. 风险分析",
-        "sub_fix": "6. 修复建议", "sub_status": "7. 修复情况",
+        "sub_fix": "6. 修复建议", "sub_status": "7. 修复情况", "sub_retests": "8. 复测历史",
+        "retest_evidence": "证据", "retest_error": "执行信息",
         "chk_pass": "通过", "chk_fail": "不通过",
         "kv_sep": "：", "lparen": "（", "rparen": "）", "cvss_sep": "/", "cvss_word": "CVSS分值",
         "cvss_vector_row": "CVSS 向量", "cvss_overall": "综合评分 {c}",
@@ -95,6 +98,7 @@ LABELS = {
         "ch2": "第2章 測試資訊", "s21": "2.1 人員資訊", "s22": "2.2 測試流程",
         "s23": "2.3 測試清單", "s24": "2.4 測試工具", "s25": "2.5 參考規範",
         "ch3": "第3章 測試詳情", "ch4": "第4章 漏洞等級評定", "ch5": "第5章 系統等級評定",
+        "task_artifacts": "任務證據附件", "artifact_intro": "以下附件來自本次任務的證據記錄；檔名、關聯發現和 SHA-256 可用於核對原始資料。",
         "tbl_service": "表 1-1 服務內容及成果", "tbl_remediation": "表 1-2 整改結論",
         "tbl_personnel": "表 2-1 測試人員資訊", "tbl_checklist": "表 2-2 測試清單",
         "tbl_tools": "表 2-3 測試工具", "tbl_vulnlist": "表 3-1 漏洞列表",
@@ -111,7 +115,8 @@ LABELS = {
         "info_target": "影響目標", "info_severity": "風險等級", "info_found": "發現時間",
         "sub_desc": "1. 漏洞描述", "sub_url": "2. URL", "sub_module": "3. 所屬模組",
         "sub_process": "4. 測試過程", "sub_risk": "5. 風險分析",
-        "sub_fix": "6. 修復建議", "sub_status": "7. 修復情況",
+        "sub_fix": "6. 修復建議", "sub_status": "7. 修復情況", "sub_retests": "8. 複測歷史",
+        "retest_evidence": "證據", "retest_error": "執行資訊",
         "chk_pass": "通過", "chk_fail": "不通過",
         "kv_sep": "：", "lparen": "（", "rparen": "）", "cvss_sep": "/", "cvss_word": "CVSS分值",
         "cvss_vector_row": "CVSS 向量", "cvss_overall": "綜合評分 {c}",
@@ -141,6 +146,7 @@ LABELS = {
         "ch2": "2  Test Information", "s21": "2.1  Personnel", "s22": "2.2  Testing Methodology",
         "s23": "2.3  Test Checklist", "s24": "2.4  Testing Tools", "s25": "2.5  Reference Standards",
         "ch3": "3  Detailed Findings", "ch4": "4  Vulnerability Severity Rating", "ch5": "5  System Security Rating",
+        "task_artifacts": "Task Evidence Attachments", "artifact_intro": "These files were registered as evidence for this task. Names, linked findings, and SHA-256 hashes help verify the source material.",
         "tbl_service": "Table 1-1  Service Scope and Results", "tbl_remediation": "Table 1-2  Remediation Summary",
         "tbl_personnel": "Table 2-1  Testing Personnel", "tbl_checklist": "Table 2-2  Test Checklist",
         "tbl_tools": "Table 2-3  Testing Tools", "tbl_vulnlist": "Table 3-1  Vulnerability List",
@@ -157,7 +163,8 @@ LABELS = {
         "info_target": "Target", "info_severity": "Severity", "info_found": "Date Found",
         "sub_desc": "1. Description", "sub_url": "2. URL", "sub_module": "3. Affected Module",
         "sub_process": "4. Test Process", "sub_risk": "5. Risk Analysis",
-        "sub_fix": "6. Remediation", "sub_status": "7. Remediation Status",
+        "sub_fix": "6. Remediation", "sub_status": "7. Remediation Status", "sub_retests": "8. Retest History",
+        "retest_evidence": "Evidence", "retest_error": "Execution notes",
         "chk_pass": "Pass", "chk_fail": "Fail",
         "kv_sep": ": ", "lparen": " (", "rparen": ")", "cvss_sep": " / ", "cvss_word": "CVSS ",
         "cvss_vector_row": "CVSS Vector", "cvss_overall": "Overall score {c}",
@@ -719,6 +726,25 @@ def build_ch3(doc, data, meta):
         add_heading(doc, sysd.get('name', ''), 2)
         for v in sysd.get('vulns', []):
             build_vuln(doc, v, meta)
+    artifacts = data.get('artifacts') or []
+    if artifacts:
+        add_heading(doc, L(meta, "task_artifacts"), 2)
+        add_body_text(doc, L(meta, "artifact_intro"))
+        for artifact in artifacts:
+            fid = artifact.get('finding_id')
+            detail = f"#{artifact.get('id')} · {artifact.get('name') or '未命名附件'} · {artifact.get('kind') or 'data'} · {artifact.get('size_bytes', 0)} bytes"
+            if fid:
+                detail += f" · 关联发现 #{fid}"
+            add_body_text(doc, detail)
+            if artifact.get('note'):
+                add_body_text(doc, artifact['note'])
+            if artifact.get('source_url'):
+                add_body_text(doc, f"来源: {artifact['source_url']}")
+            if artifact.get('sha256'):
+                add_code_block(doc, f"SHA-256: {artifact['sha256']}")
+            path = artifact.get('path') or ''
+            if artifact.get('kind') == 'image' and os.path.isfile(path):
+                add_picture(doc, path, caption=artifact.get('name'))
     add_page_break(doc)
 
 
@@ -779,6 +805,19 @@ def build_vuln(doc, v, meta):
     # 7. 修复情况
     add_paragraph(doc, L(meta, "sub_status"), font=UI_FONT, size_pt=11, bold=True, space_before=6, space_after=2)
     add_body_text(doc, v.get('fix_status') or '—')
+
+    retests = as_list(v.get('retests'))
+    if retests:
+        add_paragraph(doc, L(meta, "sub_retests"), font=UI_FONT, size_pt=11, bold=True, space_before=6, space_after=2)
+        for idx, retest in enumerate(retests, 1):
+            add_body_text(doc, f"{idx}. {retest.get('date') or '—'} · {retest.get('status') or '—'} · {retest.get('verdict') or '—'}")
+            if retest.get('summary'):
+                add_body_text(doc, retest['summary'])
+            if retest.get('evidence'):
+                add_body_text(doc, L(meta, "retest_evidence"))
+                add_code_block(doc, retest['evidence'])
+            if retest.get('error'):
+                add_body_text(doc, f"{L(meta, 'retest_error')}：{retest['error']}")
 
 
 def build_ch4(doc, data, meta):

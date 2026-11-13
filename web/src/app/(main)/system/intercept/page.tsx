@@ -54,6 +54,7 @@ import { api } from "@/lib/api";
 import type {
   InterceptAction,
   InterceptRule,
+  InterceptRuleStats,
   JudgeConfig,
   JudgeDayUsage,
   JudgeUsage,
@@ -441,6 +442,7 @@ function JudgeCard() {
 
 export default function InterceptPage() {
   const [rules, setRules]     = React.useState<InterceptRule[]>([]);
+  const [ruleStats, setRuleStats] = React.useState<Map<number, InterceptRuleStats>>(new Map());
   const [loading, setLoading] = React.useState(true);
   const [open, setOpen]       = React.useState(false);
   const [editing, setEditing] = React.useState<InterceptRule | null>(null);
@@ -476,6 +478,12 @@ export default function InterceptPage() {
       toast.error("加载拦截规则失败");
     } finally {
       setLoading(false);
+    }
+    try {
+      const stats = await api.interceptRuleStats();
+      setRuleStats(new Map(stats.map((item) => [item.rule_id, item])));
+    } catch {
+      toast.error("加载规则命中统计失败");
     }
   }, []);
 
@@ -692,6 +700,7 @@ export default function InterceptPage() {
                   <TableHead className="w-[80px]">类型</TableHead>
                   <TableHead>模式</TableHead>
                   <TableHead className="w-[72px]">策略</TableHead>
+                  <TableHead className="w-[150px]">命中统计</TableHead>
                   <TableHead className="w-[64px] text-center">启用</TableHead>
                   <TableHead className="w-[80px]" />
                 </TableRow>
@@ -720,6 +729,17 @@ export default function InterceptPage() {
                     </TableCell>
                     <TableCell>
                       <ActionBadge action={rule.action} />
+                    </TableCell>
+                    <TableCell>
+                      {(() => {
+                        const stat = ruleStats.get(rule.id);
+                        return stat ? (
+                          <div className="text-xs tabular-nums">
+                            <div>总计 {stat.total}</div>
+                            <div className="text-muted-foreground">禁止 {stat.denied} · 放行 {stat.allowed} · 待审 {stat.pending} · 超时 {stat.timeout}</div>
+                          </div>
+                        ) : <span className="text-xs text-muted-foreground">暂无命中</span>;
+                      })()}
                     </TableCell>
                     <TableCell className="text-center">
                       <Switch

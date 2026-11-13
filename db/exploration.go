@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+const PendingGoalCriteria = "待操作者确认：明确可观察的完成证据；不得仅凭扫描或尝试执行将目标标记为达成。"
+
 // ErrIntentStateConflict marks a failed compare-and-set transition. Callers use
 // it to distinguish an expected control race (HTTP 409) from a storage failure.
 var ErrIntentStateConflict = errors.New("intent state changed concurrently")
@@ -273,13 +275,17 @@ func (s *ExplorationStore) SetNodeState(id int64, state string) error {
 // UpdateGoalPayload rewrites a goal node's payload text (and optional vulnclass);
 // scoped to kind='goal' so it can never mutate an intent/fact by id. Returns an
 // error if no such goal exists in this exploration.
-func (s *ExplorationStore) UpdateGoalPayload(id int64, text, vulnclass string) error {
+func (s *ExplorationStore) UpdateGoalPayload(id int64, text, vulnclass, criteria string) error {
 	payload := map[string]any{"text": text}
 	if vulnclass != "" {
 		payload["vulnclass"] = vulnclass
 	}
+	if criteria = strings.TrimSpace(criteria); criteria == "" {
+		criteria = PendingGoalCriteria
+	}
+	payload["criteria"] = criteria
 	raw, _ := json.Marshal(payload)
-	res, err := s.db.Exec(`UPDATE exploration_nodes SET payload=$1 WHERE id=$2 AND exploration_id=$3 AND kind='goal'`, string(raw), id, s.expID)
+	res, err := s.db.Exec(`UPDATE exploration_nodes SET payload=$1, content_version=content_version+1 WHERE id=$2 AND exploration_id=$3 AND kind='goal'`, string(raw), id, s.expID)
 	if err != nil {
 		return err
 	}
@@ -1166,6 +1172,7 @@ WHERE exploration_id=$1 AND kind='intent' AND state IN ('open','running'))`, s.e
 // shell_upload）的次数。prove_goal 用它区分两种完全不同的结论：
 //   - 「命令能执行」：一次 DBGp eval / 模板注入回显就够，活动里没有任何 Webshell 调用；
 //   - 「shell 已落地」：必然有一次 shell_add 登记，活动里留得下痕迹。
+//
 // 只有后者能满足「目标要求拿到 shell」。
 //
 // WSARTEX 把工具的真实名字写进 activity.tool（见 agent/capture.go），MCP 工具就是

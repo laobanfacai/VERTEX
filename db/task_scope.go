@@ -259,6 +259,51 @@ WHERE ts.task_id=$1 ORDER BY ts.id`, taskID)
 	return out, rows.Err()
 }
 
+// TaskHostInScope reports whether host is covered by an explicit task scope.
+// For company/collection scopes it only accepts hosts already represented by a
+// linked asset; it never treats ICP/keyword discovery terms as authorization.
+func (s *AssetStore) TaskHostInScope(taskID int64, host string) (bool, error) {
+	if taskID <= 0 {
+		return false, nil
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return false, nil
+	}
+	var inScope bool
+	err := s.db.QueryRow(`
+SELECT EXISTS (
+  SELECT 1
+  FROM task_scope ts
+  WHERE ts.task_id=$1 AND (
+       (ts.kind='root_domain' AND (
+          $2=lower(trim(trailing '.' from ts.domain)) OR
+          right($2,length(trim(trailing '.' from ts.domain))+1)='.'||lower(trim(trailing '.' from ts.domain))
+       ))
+    OR (ts.kind='subdomain' AND $2=lower(trim(trailing '.' from ts.domain)))
+    OR (ts.kind IN ('ip','cidr') AND try_inet($2) <<= ts.net)
+    OR (ts.kind IN ('company','collection') AND EXISTS (
+        SELECT 1 FROM assets a
+        WHERE (
+          (ts.kind='company' AND a.company_id=ts.company_id) OR
+          (ts.kind='collection' AND EXISTS (
+             SELECT 1 FROM asset_collection_members acm
+             WHERE acm.collection_id=ts.collection_id AND acm.asset_id=a.id
+          ))
+        ) AND (
+          lower(trim(trailing '.' from COALESCE(a.domain,'')))=$2 OR
+          lower(trim(trailing '.' from COALESCE(a.root_domain,'')))=$2 OR
+          (a.root_domain IS NOT NULL AND right($2,length(trim(trailing '.' from a.root_domain))+1)='.'||lower(trim(trailing '.' from a.root_domain))) OR
+          lower(COALESCE(a.ip,''))=$2 OR
+          lower(COALESCE(substring(a.url from '^https?://([^/:?#]+)'),''))=$2 OR
+          EXISTS (SELECT 1 FROM unnest(a.bound_domains) AS bd WHERE lower(trim(trailing '.' from bd))=$2)
+        )
+    ))
+  )
+)`, taskID, host).Scan(&inScope)
+	return inScope, err
+}
+
 // CoverageAsset is one in-scope asset (used for the untested backlog sample).
 type CoverageAsset struct {
 	ID    int64  `json:"id"`

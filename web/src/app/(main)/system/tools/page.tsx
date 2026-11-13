@@ -328,6 +328,16 @@ function ToolGridCard({ tool, onClick }: { tool: Tool; onClick: () => void }) {
             自定义·{tool.kind}
           </Badge>
         )}
+        {tool.kind === "shell" && tool.available === true && (
+          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]" title={tool.resolved_path}>
+            已检测到命令
+          </Badge>
+        )}
+        {tool.kind === "shell" && tool.available === false && (
+          <Badge variant="outline" className="text-destructive px-1.5 py-0 text-[10px]" title="此主机 PATH 未找到该命令；Agent 不会收到此工具提示">
+            未安装 · 不会提供给 Agent
+          </Badge>
+        )}
         {tool.deferred && (
           <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
             deferred

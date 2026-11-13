@@ -135,6 +135,7 @@ WSARTEX_OOB_DB=$OOB_DB
 WSARTEX_OOB_PUBLIC_URL=$PUBLIC_URL
 WSARTEX_OOB_BIND=0.0.0.0
 WSARTEX_OOB_PORT=18889
+WSARTEX_OOB_TCP_PORT=18890
 EOF
 chmod 0600 "$ENV_FILE"
 chown "$RUN_USER" "$PROVIDER_CONFIG"
@@ -180,7 +181,7 @@ VALUES ('WebPath','stdio','python3',jsonb_build_array(:'mcp_dir'||'/webpath_mcp.
 ON CONFLICT(name) DO UPDATE SET transport=EXCLUDED.transport,command=EXCLUDED.command,args=EXCLUDED.args,env=EXCLUDED.env,enabled=true;
 INSERT INTO mcp_servers(name,transport,command,args,env,enabled,insecure)
 VALUES ('OOB','stdio','python3',jsonb_build_array(:'mcp_dir'||'/oob_marker_mcp.py'),
- jsonb_build_object('WSARTEX_OOB_DB',:'oob_db','WSARTEX_OOB_PUBLIC_URL',:'public_url','WSARTEX_OOB_BIND','0.0.0.0','WSARTEX_OOB_PORT','18889'),true,false)
+ jsonb_build_object('WSARTEX_OOB_DB',:'oob_db','WSARTEX_OOB_PUBLIC_URL',:'public_url','WSARTEX_OOB_BIND','0.0.0.0','WSARTEX_OOB_PORT','18889','WSARTEX_OOB_TCP_PORT','18890'),true,false)
 ON CONFLICT(name) DO UPDATE SET transport=EXCLUDED.transport,command=EXCLUDED.command,args=EXCLUDED.args,env=EXCLUDED.env,enabled=true;
 INSERT INTO mcp_servers(name,transport,command,args,env,enabled,insecure)
 VALUES ('Webshell','stdio','python3',jsonb_build_array(:'mcp_dir'||'/webshell_mcp.py'),
@@ -195,5 +196,5 @@ COMMIT;
 SQL
 
 echo "Installed and registered Nuclei (safe tools only), Subfinder, WebPath, marker-only OOB, and Webshell."
-echo "Open TCP/18889 on the VPS firewall if external callbacks must reach this listener."
+echo "Open TCP/18889 (HTTP OOB) and TCP/18890 (token-only TCP OOB) on the VPS firewall if external callbacks must reach these listeners."
 echo "Restart WSARTEX once to populate the MCP tool cache: systemctl restart wsartex"

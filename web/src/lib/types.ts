@@ -257,6 +257,13 @@ export interface Asset {
   task_source_node_id?: number;
 }
 
+export interface AssetAuthHealth {
+  asset_id: number;
+  auth_index: number;
+  recent_count: number;
+  last_rejected: string;
+}
+
 export interface IntentAsset {
   intent_id: number | string;
   asset_id: number;
@@ -356,6 +363,40 @@ export interface TaskFileListing {
   size: number;
   truncated: boolean;
   missing: boolean;
+}
+
+export interface TaskArtifact {
+  id: number;
+  task_id: number;
+  finding_id?: number | null;
+  name: string;
+  kind: "image" | "data" | "log" | "html" | string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+  source_url?: string;
+  note?: string;
+  created_at: string;
+  download_url: string;
+}
+
+export interface ListenerSession {
+  id: string;
+  remote: string;
+  connected_at: string;
+  last_active: string;
+  bytes_in: number;
+  preview: string;
+  open: boolean;
+}
+
+export interface TCPListener {
+  name: string;
+  port: number;
+  started_at: string;
+  sessions: ListenerSession[];
+  listening_on?: string;
+  callback_host?: string;
 }
 export interface SystemMetricValue {
   used_bytes: number;
@@ -481,6 +522,7 @@ export interface TaskGoal {
   id: string;
   text: string;
   vulnclass?: string;
+  criteria?: string;
   state: string; // GoalState
   origin?: string;
   ts: string;
@@ -523,6 +565,8 @@ export interface Finding {
   evidence_version?: number;
   report_evidence_version?: number;
   report_stale?: boolean;
+  merge_count?: number;
+  merged_into_id?: string;
   id: string;
   node_id?: string;
   finding_id?: string; // 独立 findings 表的行 id,状态更新的句柄(任务内旧节点可能缺失)
@@ -543,6 +587,34 @@ export interface Finding {
   ts: string;
   enr_name?: string;
   cvss_score?: number;
+}
+
+export interface FindingUpdate {
+  id: string;
+  finding_id: string;
+  source_finding_id?: string | number;
+  kind: "initial" | "merge" | string;
+  worker: string;
+  intent_id?: string | number;
+  summary: string;
+  evidence: string;
+  asset_ids: number[];
+  traffic_ids: string[];
+  created_at: string;
+}
+
+export interface FindingTokenCost {
+  finding_id: number;
+  intent_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+}
+
+export interface FindingMergeCandidate {
+  finding: Finding;
+  reason: string;
 }
 
 export interface FindingEnrichment {
@@ -590,7 +662,11 @@ export interface ReportSettings {
   narrative_style?: string;
   redact_internal_paths?: boolean;
 }
-export interface Personnel { name: string; role: string; contact: string }
+export interface Personnel {
+  name: string;
+  role: string;
+  contact: string;
+}
 
 export interface ReportTemplate extends ReportSettings {
   id: number;
@@ -601,30 +677,114 @@ export interface ReportTemplate extends ReportSettings {
 }
 
 export interface KnowledgeDoc {
-  id: number; scope: "global" | "task"; task_id?: number; category: string; title: string;
-  content?: string; source: string; file_name?: string; bytes: number; indexed: boolean;
-  chunks: number; created_at: string; updated_at: string;
+  id: number;
+  scope: "global" | "task";
+  task_id?: number;
+  category: string;
+  title: string;
+  content?: string;
+  source: string;
+  file_name?: string;
+  bytes: number;
+  indexed: boolean;
+  chunks: number;
+  created_at: string;
+  updated_at: string;
 }
-export interface KnowledgeHit { doc_id: number; title: string; category: string; scope: string; content: string; score: number }
+export interface KnowledgeHit {
+  doc_id: number;
+  title: string;
+  category: string;
+  scope: string;
+  content: string;
+  score: number;
+}
 export interface KnowledgeConfig {
-  enabled: boolean; base_url: string; model: string; dim: number; has_key: boolean;
-  vector_available: boolean; semantic_ready: boolean; docs_global: number; docs_task: number; api_key?: string;
+  enabled: boolean;
+  base_url: string;
+  model: string;
+  dim: number;
+  has_key: boolean;
+  vector_available: boolean;
+  semantic_ready: boolean;
+  docs_global: number;
+  docs_task: number;
+  api_key?: string;
 }
 export interface KnowledgeLog {
-  id: number; task_id?: number; agent_key: string; query: string; scope: string; mode: string;
-  top_k: number; hits: number; created_at: string;
+  id: number;
+  task_id?: number;
+  agent_key: string;
+  query: string;
+  scope: string;
+  mode: string;
+  top_k: number;
+  hits: number;
+  created_at: string;
 }
-export interface FindingEvidence { id: number; node_id: number; filename: string; caption: string; step_index: number; sort_order: number; created_at: string; url: string }
+
+export interface VulnIntelSyncSource {
+  source: string;
+  last_sync_at?: string;
+  cursor?: string;
+  total_synced: number;
+  last_error?: string;
+  enabled: boolean;
+}
+export interface VulnIntelStatus {
+  enabled: boolean;
+  syncing?: boolean;
+  fast_lane_syncing?: boolean;
+  fast_lane_interval_minutes?: number;
+  sources?: VulnIntelSyncSource[];
+  counts?: Record<string, number>;
+}
+export interface FindingEvidence {
+  id: number;
+  node_id: number;
+  filename: string;
+  caption: string;
+  step_index: number;
+  sort_order: number;
+  created_at: string;
+  url: string;
+}
 export interface RBACUser {
-  id: string; username: string; display_name: string; enabled: boolean; is_builtin: boolean;
-  created_at: string; updated_at: string; role_ids?: string[];
+  id: string;
+  username: string;
+  display_name: string;
+  enabled: boolean;
+  is_builtin: boolean;
+  created_at: string;
+  updated_at: string;
+  role_ids?: string[];
 }
 export interface RBACRole {
-  id: string; name: string; description: string; scope: string; is_system: boolean;
-  created_at: string; updated_at: string; permissions?: string[];
+  id: string;
+  name: string;
+  description: string;
+  scope: string;
+  is_system: boolean;
+  created_at: string;
+  updated_at: string;
+  permissions?: string[];
 }
-export interface RBACMetadata { permissions: Record<string, string>; roles: RBACRole[]; scopes: string[] }
-export interface RBACAuditLog { id: number; created_at: string; actor: string; category: string; action: string; result: string; ip: string; message: string; detail?: Record<string, unknown> }
+export interface RBACMetadata {
+  permissions: Record<string, string>;
+  roles: RBACRole[];
+  scopes: string[];
+}
+export interface RBACAuditLog {
+  id: number;
+  created_at: string;
+  actor: string;
+  category: string;
+  action: string;
+  result: string;
+  ip: string;
+  message: string;
+  detail?: Record<string, unknown>;
+}
 
 // FindingsPage 是发现列表的服务端分页响应。
 export interface FindingsPage {
@@ -1062,6 +1222,7 @@ export interface Settings {
   xss_auto_inject_enabled?: boolean;
   // ---- 漏洞 IM 推送（渠道本身是独立资源，见 /api/notify/*，这里只有三项全局配置）----
   notify_enabled?: boolean; // 推送总开关，默认开；用于维护期一键止血
+  notify_cross_task_dedup?: boolean; // 同一指纹已在其它任务出现时只抑制重复推送，记录照常保留
   notify_public_base_url?: string; // 漏洞详情回链的外部访问地址；空=消息不带回链
   notify_digest_interval_min?: number; // 汇总模式周期（分钟），默认 30
 }
@@ -1296,6 +1457,9 @@ export interface MCPServer {
   enabled: boolean;
   insecure?: boolean; // http: skip TLS cert verification (self-signed servers)
   tools?: string[]; // mcp_tools_cache (names only, for the count)
+  health_checked_at?: string;
+  health_error?: string;
+  health_tool_count?: number;
 }
 
 export interface MCPTool {
@@ -1354,6 +1518,8 @@ export interface Tool {
   exec?: Record<string, any>; // 自定义工具执行规格(kind!=builtin)
   deferred?: boolean; // schema 延迟(SearchExtraTools/ExecuteExtraTool)
   calls?: number; // persistent runtime invocation count (older APIs may omit it)
+  available?: boolean; // shell command found in the service host PATH
+  resolved_path?: string;
 }
 
 // ---- Stats ----
@@ -1386,6 +1552,16 @@ export interface InterceptRule {
   timeout_action: "deny" | "allow";
   created_at: string;
   updated_at: string;
+}
+
+export interface InterceptRuleStats {
+  rule_id: number;
+  total: number;
+  allowed: number;
+  denied: number;
+  timeout: number;
+  pending: number;
+  last_hit?: string;
 }
 
 // ---- Asset Intercept Rules（资产拦截：全局黑名单） ----

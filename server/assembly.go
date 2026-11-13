@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"wsartex/agent"
 	"wsartex/db"
-	"wsartex/traffic"
 	"wsartex/norma/skill"
 	actool "wsartex/norma/tool"
+	"wsartex/traffic"
 )
 
 // wireAgentAugment connects the PG agent_visibility table into the agent runtime:
@@ -39,6 +40,18 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				nameSet[n] = true
 			}
 			if allReg, err := skill.LoadDir(skillDir); err == nil && allReg != nil {
+				// Tool results can suggest matching methodology skills. The agent still
+				// has to load a skill through its visibility-scoped registry.
+				cweSkills := map[string][]string{}
+				for _, installed := range allReg.List() {
+					for _, cwe := range installed.Tags["cwe"] {
+						key := strings.ToUpper(strings.TrimSpace(cwe))
+						if key != "" && installed.Name != "" {
+							cweSkills[key] = append(cweSkills[key], installed.Name)
+						}
+					}
+				}
+				agent.SetCweSkillIndex(cweSkills)
 				reg = skill.NewRegistry()
 				for _, s := range allReg.List() {
 					// match by directory name (Base of Dir), not by skill display Name
@@ -211,6 +224,7 @@ func seedPrompts(pg *db.DB) {
 // and缺省入参 get injected. MCP/skill/host tools have no row and pass through.
 func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	agent.FindingTrafficBindingEnabled = func() bool { return pg.GetBool(settingAgentTrafficBinding, false) }
+	agent.CrossTaskFindingNotifyDedupEnabled = func() bool { return pg.GetBool("notify_cross_task_dedup", true) }
 	// Seed the built-in domain tools (first-insert only; DO NOTHING preserves edits).
 	// No startup prune: rows we didn't seed are left alone so future user-defined
 	// custom tools (system=false, added via the UI) survive restarts.
@@ -293,11 +307,19 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		var shellHints []string
 		for _, row := range rows {
 			if row.Kind == "shell" && row.Enabled && contains(row.Agents, agentKey) {
-				shellHints = append(shellHints, "- "+row.Key+": "+row.Description)
+				path, err := exec.LookPath(row.Key)
+				if err != nil {
+					continue // don't tell the model to invoke a command absent from this host
+				}
+				shellHints = append(shellHints, "- "+row.Key+" ("+path+"): "+row.Description)
 			}
 		}
-		if len(shellHints) > 0 {
-			note := "\n\n以下工具已安装在此 bash 环境中，可直接通过 Bash 调用：\n" + strings.Join(shellHints, "\n")
+		envNote := agent.EnvCapabilityNote()
+		if len(shellHints) > 0 || envNote != "" {
+			note := envNote
+			if len(shellHints) > 0 {
+				note += "\n\n以下命令已在此服务主机的 PATH 中找到，可通过 Bash 调用：\n" + strings.Join(shellHints, "\n")
+			}
 			for i, t := range out {
 				if t.Name() == "Bash" {
 					out[i] = agent.DecorateTool(t, t.Description()+note, t.InputSchema())

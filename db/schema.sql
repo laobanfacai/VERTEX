@@ -112,6 +112,29 @@ DROP TRIGGER IF EXISTS trg_av2_upd ON assets;
 CREATE TRIGGER trg_av2_upd BEFORE UPDATE ON assets
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+-- Record only explicit authentication rejections. A change to the credential
+-- array invalidates prior evidence because auth_index may now refer elsewhere.
+CREATE TABLE IF NOT EXISTS asset_auth_rejections (
+    id BIGSERIAL PRIMARY KEY,
+    asset_id BIGINT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    auth_index INTEGER NOT NULL CHECK (auth_index >= 0),
+    http_status INTEGER NOT NULL CHECK (http_status IN (401, 403)),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_asset_auth_rejections_recent
+    ON asset_auth_rejections(asset_id, auth_index, created_at DESC);
+CREATE OR REPLACE FUNCTION clear_asset_auth_rejections_on_auth_change() RETURNS trigger AS $$
+BEGIN
+    IF NEW.auth IS DISTINCT FROM OLD.auth THEN
+        DELETE FROM asset_auth_rejections WHERE asset_id = NEW.id;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_asset_auth_rejections_reset ON assets;
+CREATE TRIGGER trg_asset_auth_rejections_reset AFTER UPDATE OF auth ON assets
+    FOR EACH ROW EXECUTE FUNCTION clear_asset_auth_rejections_on_auth_change();
+
 CREATE TABLE IF NOT EXISTS company_scope (
     id         BIGSERIAL PRIMARY KEY,
     company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -872,6 +895,9 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
     url         TEXT,
     enabled     BOOLEAN NOT NULL DEFAULT true,
     insecure    BOOLEAN NOT NULL DEFAULT false,  -- http: 跳过 TLS 证书校验(自签证书场景, issue #108)
+    health_checked_at TIMESTAMPTZ,
+    health_error TEXT NOT NULL DEFAULT '',
+    health_tool_count INTEGER NOT NULL DEFAULT 0,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -882,6 +908,9 @@ ALTER TABLE mcp_servers ADD CONSTRAINT mcp_servers_transport_check
     CHECK (transport IN ('stdio','http','sse'));
 -- 旧库补列(schema.sql 每次启动都会 Exec)。
 ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS insecure BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS health_checked_at TIMESTAMPTZ;
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS health_error TEXT NOT NULL DEFAULT '';
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS health_tool_count INTEGER NOT NULL DEFAULT 0;
 DROP TRIGGER IF EXISTS trg_mcp_upd ON mcp_servers;
 CREATE TRIGGER trg_mcp_upd BEFORE UPDATE ON mcp_servers
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -1099,6 +1128,7 @@ CREATE TABLE IF NOT EXISTS intercept_pending (
 );
 CREATE INDEX IF NOT EXISTS idx_intercept_pending_status ON intercept_pending(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_intercept_pending_task   ON intercept_pending(task_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_intercept_pending_rule   ON intercept_pending(rule_id, created_at DESC);
 -- 补旧库:reason 列(已发版,加列要带 IF NOT EXISTS)。
 ALTER TABLE intercept_pending ADD COLUMN IF NOT EXISTS reason TEXT NOT NULL DEFAULT '';
 -- Detail payloads are lazy-loaded; NULL preserves the meaning of legacy history.
@@ -1129,12 +1159,34 @@ CREATE TABLE IF NOT EXISTS findings (
     status      TEXT NOT NULL DEFAULT 'pending',
     -- 漏洞详细报告(Markdown)；默认空,仅详情页读取/展示,不进列表接口以免 payload 膨胀。
     report      TEXT NOT NULL DEFAULT '',
+    -- Same-task finding identity and merge accounting. Fingerprints require a
+    -- non-empty title plus either an asset anchor or a stable endpoint/CVE locator.
+    fingerprint TEXT NOT NULL DEFAULT '',
+    merge_count INTEGER NOT NULL DEFAULT 0,
+    last_merged_at TIMESTAMPTZ,
+    merged_into_id BIGINT REFERENCES findings(id) ON DELETE SET NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS name   TEXT NOT NULL DEFAULT '';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS report TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS fingerprint TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS merge_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS last_merged_at TIMESTAMPTZ;
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS merged_into_id BIGINT REFERENCES findings(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_findings_task_fingerprint ON findings(task_id, fingerprint) WHERE fingerprint <> '';
+CREATE TABLE IF NOT EXISTS finding_fingerprint_aliases (
+    task_id BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL,
+    finding_id BIGINT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY(task_id,fingerprint)
+);
+CREATE INDEX IF NOT EXISTS idx_finding_fingerprint_alias_finding ON finding_fingerprint_aliases(finding_id);
+INSERT INTO finding_fingerprint_aliases(task_id,fingerprint,finding_id)
+SELECT task_id,fingerprint,COALESCE(merged_into_id,id) FROM findings WHERE task_id IS NOT NULL AND fingerprint<>'' ORDER BY created_at,id
+ON CONFLICT(task_id,fingerprint) DO NOTHING;
 CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status, created_at DESC);
 -- 「按资产」视图靠 asset_ids @> '[<id>]' 反查发现,没有这个 GIN 索引就是全表扫。
@@ -1204,6 +1256,29 @@ CREATE TABLE IF NOT EXISTS finding_traffic_bindings (
 );
 CREATE INDEX IF NOT EXISTS idx_finding_traffic_order ON finding_traffic_bindings(finding_id, position, id);
 CREATE INDEX IF NOT EXISTS idx_finding_traffic_snapshot ON finding_traffic_bindings(snapshot_id);
+
+-- Append-only history for initial discovery and subsequent same-task evidence merges.
+CREATE TABLE IF NOT EXISTS finding_updates (
+    id BIGSERIAL PRIMARY KEY,
+    finding_id BIGINT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    source_finding_id BIGINT REFERENCES findings(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL DEFAULT 'initial',
+    worker TEXT NOT NULL DEFAULT '',
+    intent_id BIGINT,
+    summary TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    asset_ids JSONB NOT NULL DEFAULT '[]',
+    traffic_ids JSONB NOT NULL DEFAULT '[]',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE finding_updates ADD COLUMN IF NOT EXISTS source_finding_id BIGINT REFERENCES findings(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_finding_updates_finding ON finding_updates(finding_id, id DESC);
+INSERT INTO finding_updates(finding_id,kind,worker,summary,evidence,asset_ids,traffic_ids,created_at)
+SELECT f.id,'initial',f.worker,f.summary,f.evidence,f.asset_ids,
+       COALESCE((SELECT jsonb_agg(b.snapshot_id ORDER BY b.position,b.id) FROM finding_traffic_bindings b WHERE b.finding_id=f.id),'[]'::jsonb),
+       f.created_at
+FROM findings f
+WHERE NOT EXISTS (SELECT 1 FROM finding_updates u WHERE u.finding_id=f.id);
 
 -- =====================================================================
 -- M. 后端日志持久化
@@ -1514,6 +1589,25 @@ CREATE TABLE IF NOT EXISTS finding_evidence (
 );
 CREATE INDEX IF NOT EXISTS idx_finding_evidence_node ON finding_evidence(node_id);
 
+-- General task evidence attachments (datasets, logs, HTML/JSON and supporting files).
+-- Bodies live under the durable data directory; this table stores metadata only.
+CREATE TABLE IF NOT EXISTS task_artifacts (
+    id          BIGSERIAL PRIMARY KEY,
+    task_id     BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    finding_id  BIGINT REFERENCES findings(id) ON DELETE SET NULL,
+    name        TEXT NOT NULL,
+    kind        TEXT NOT NULL DEFAULT 'data' CHECK (kind IN ('image','data','log','html','auto')),
+    storage_key TEXT NOT NULL,
+    media_type  TEXT NOT NULL DEFAULT 'application/octet-stream',
+    size_bytes  BIGINT NOT NULL CHECK (size_bytes >= 0),
+    sha256      TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    source_url  TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_task_artifacts_task ON task_artifacts(task_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_task_artifacts_finding ON task_artifacts(finding_id, created_at DESC) WHERE finding_id IS NOT NULL;
+
 -- §P3 漏洞↔流量关联：把录制流量(MITM 索引里的某条 exchange)关到某漏洞作证据来源。
 -- 报文元数据在流量库(SQLite)、关联在此(PG)；source=manual(流量页手动) | auto(任务引擎挖洞时自动记录)。
 CREATE TABLE IF NOT EXISTS finding_traffic (
@@ -1623,3 +1717,95 @@ CREATE TABLE IF NOT EXISTS knowledge_config (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 INSERT INTO knowledge_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Public vulnerability intelligence cache (NVD / CISA KEV).
+
+-- 漏洞情报库（vulnintel）：定期同步的公开 CVE/PoC 情报，供 agent 在识别目标
+-- 组件后直接检索已知漏洞与现成利用，而不是每次靠模型现想。
+-- 数据全部来自公开源（NVD / CISA KEV），同步走全局出口代理。
+-- ============================================================================
+
+-- CVE 主表：按 NVD 记录 upsert（cve_id 唯一）。kev 列由 CISA KEV feed 单独回填，
+-- 两路同步互不覆盖对方写的列。
+CREATE TABLE IF NOT EXISTS vuln_cves (
+    id             BIGSERIAL PRIMARY KEY,
+    cve_id         TEXT NOT NULL UNIQUE,
+    -- nvd = NVD 全量/增量记录；来源标记保留给后续 OSV 等第二来源合并。
+    source         TEXT NOT NULL DEFAULT 'nvd',
+    title          TEXT NOT NULL DEFAULT '',
+    description    TEXT NOT NULL DEFAULT '',
+    -- 由 CVSS 分数映射：CRITICAL/HIGH/MEDIUM/LOW/NONE/UNKNOWN（无评分时）。
+    severity       TEXT NOT NULL DEFAULT 'UNKNOWN',
+    cvss_score     DOUBLE PRECISION,
+    cvss_vector    TEXT NOT NULL DEFAULT '',
+    published_at   TIMESTAMPTZ,
+    modified_at    TIMESTAMPTZ,
+    -- NVD configurations 的 criteria 原文数组（cpe:2.3:... 字符串，含版本区间
+    -- 语法 versionEndExcluding 等）。由 LLM 在 search_vulns 结果上做版本语义
+    -- 判断——结构化区间匹配是后续批次的活。
+    cpe_criteria   JSONB,
+    refs           JSONB,
+    -- CISA KEV 在野利用标记与收录日期，kev.go 同步回填。
+    kev            BOOLEAN NOT NULL DEFAULT false,
+    kev_date_added TIMESTAMPTZ,
+    synced_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_vuln_cves_severity ON vuln_cves(severity);
+CREATE INDEX IF NOT EXISTS idx_vuln_cves_published ON vuln_cves(published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_vuln_cves_kev ON vuln_cves(kev, published_at DESC) WHERE kev;
+-- 弱点分类（CWE-79 这类编号数组）：NVD weaknesses / GHSA cwes 两源写入。
+-- 用途：get_vuln/search_vulns 把 CWE 交给模型，并联动按 CWE 打标的
+-- 方法论 skill（server 侧 LoadSkillTags 的 cwe 标签）。
+ALTER TABLE vuln_cves ADD COLUMN IF NOT EXISTS cwes TEXT[] NOT NULL DEFAULT '{}';
+
+-- 从 CPE criteria 提取的 (vendor, product) 倒排表：search_vulns 按 product 名
+-- 命中的索引。与 vuln_cves.cve_id 同生共死（upsert CVE 时先删后插）。
+CREATE TABLE IF NOT EXISTS vuln_cpe_products (
+    cve_id  TEXT NOT NULL,
+    vendor  TEXT NOT NULL DEFAULT '',
+    product TEXT NOT NULL,
+    PRIMARY KEY (cve_id, vendor, product)
+);
+CREATE INDEX IF NOT EXISTS idx_vuln_cpe_product ON vuln_cpe_products(product);
+-- 结构化版本区间(NVD cpeMatch 的 versionStart/End 字段,NULL=无该边界):
+-- 同一 (cve, vendor, product) 可能有多条不同区间的 cpeMatch,任一命中即算
+-- 该 CVE 影响该版本。criteria 字符串仍存 vuln_cves.cpe_criteria 供展示,
+-- 这里的四列供 search_vulns 做结构化版本判断。
+ALTER TABLE vuln_cpe_products ADD COLUMN IF NOT EXISTS version_start_incl TEXT;
+ALTER TABLE vuln_cpe_products ADD COLUMN IF NOT EXISTS version_start_excl TEXT;
+ALTER TABLE vuln_cpe_products ADD COLUMN IF NOT EXISTS version_end_incl   TEXT;
+ALTER TABLE vuln_cpe_products ADD COLUMN IF NOT EXISTS version_end_excl   TEXT;
+
+-- PoC/利用聚合（第二批填充；表先落，get_poc 工具后续接入）。
+CREATE TABLE IF NOT EXISTS vuln_pocs (
+    id        BIGSERIAL PRIMARY KEY,
+    cve_id    TEXT NOT NULL,
+    -- github / exploit-db / nuclei …
+    source    TEXT NOT NULL,
+    url       TEXT NOT NULL,
+    title     TEXT NOT NULL DEFAULT '',
+    -- poc / exploit / template / advisory
+    kind      TEXT NOT NULL DEFAULT 'poc',
+    stars     INTEGER NOT NULL DEFAULT 0,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (source, url)
+);
+CREATE INDEX IF NOT EXISTS idx_vuln_pocs_cve ON vuln_pocs(cve_id);
+
+-- 同步水位：每个数据源一行。cursor 存 NVD lastModStartDate（ISO8601），
+-- KEV 无游标语义（全量覆盖），cursor 留空。
+--
+-- page_cursor 存**窗口内的分页进度**（格式 "<窗口起>|<startIndex>"）。NVD 的
+-- 一个 120 天窗口能到十几万条（71 页 × 约 17 秒 + 限速延时），单轮 30 分钟
+-- 的 MaxRuntime 跑不完；而游标只按「窗口」推进，窗口内失败就整窗重跑——游标
+-- 永远卡在同一个窗口，每轮都白跑。实测：游标停在 2026-06-10，最后那个窗口
+-- 反复超时，NVD 的 40 万条目录补了 14 万条就再也补不上。
+CREATE TABLE IF NOT EXISTS vuln_sync_state (
+    source        TEXT PRIMARY KEY,
+    last_sync_at  TIMESTAMPTZ,
+    cursor        TEXT NOT NULL DEFAULT '',
+    total_synced  BIGINT NOT NULL DEFAULT 0,
+    last_error    TEXT NOT NULL DEFAULT '',
+    enabled       BOOLEAN NOT NULL DEFAULT true
+);
+ALTER TABLE vuln_sync_state ADD COLUMN IF NOT EXISTS page_cursor TEXT NOT NULL DEFAULT '';

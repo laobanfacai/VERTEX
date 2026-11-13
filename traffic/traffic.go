@@ -30,11 +30,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
+	_ "modernc.org/sqlite"
 	"wsartex/db"
 	"wsartex/norma/permission"
 	actool "wsartex/norma/tool"
-	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
-	_ "modernc.org/sqlite"
 )
 
 const indexSchema = `
@@ -164,7 +164,8 @@ type Traffic struct {
 	// pass is the set of hosts whose MITM interception failed for a proxy/protocol
 	// reason; connections to them are tunneled transparently (fail-open) so the
 	// request still reaches the target — unrecorded — instead of being killed.
-	pass sync.Map // hostname(string) -> struct{}
+	pass        sync.Map // hostname(string) -> struct{}
+	redactFlows sync.Map // flow UUID -> bool; session_login request bodies are never persisted
 	// upstream is the global egress proxy every captured request is forwarded
 	// through (nil = dial targets directly). Both the intercepted and the
 	// transparent-passthrough paths honor it (go-mitmproxy's getUpstreamConn),
@@ -393,14 +394,31 @@ func (s *sink) Response(f *mproxy.Flow) {
 	if f.Request == nil || f.Response == nil {
 		return
 	}
-	s.t.record(f)
+	_, redact := s.t.redactFlows.LoadAndDelete(f.Id.String())
+	s.t.recordWithRedaction(f, redact)
+}
+
+func (s *sink) Request(f *mproxy.Flow) {
+	if f == nil || f.Request == nil || f.Request.Header == nil {
+		return
+	}
+	if f.Request.Header.Get("X-WSARTEX-Redact-Exchange") == "1" {
+		s.t.redactFlows.Store(f.Id.String(), true)
+		// This is an internal recorder signal and must not reach the target.
+		f.Request.Header.Del("X-WSARTEX-Redact-Exchange")
+	}
 }
 
 // RequestError fires when a request through an established MITM tunnel fails. If
 // the failure looks proxy/protocol-caused (h2 quirks, HEAD-with-body, protocol
 // errors) — not a plain target-unreachable error — we flag the host for
 // transparent passthrough so future requests to it succeed instead of dying.
-func (s *sink) RequestError(f *mproxy.Flow, err error) { s.t.maybePassthrough(f, err) }
+func (s *sink) RequestError(f *mproxy.Flow, err error) {
+	if f != nil {
+		s.t.redactFlows.LoadAndDelete(f.Id.String())
+	}
+	s.t.maybePassthrough(f, err)
+}
 
 // maybePassthrough marks a host to be tunneled transparently on the next
 // connection, but only for errors the proxy itself caused — a target that is
@@ -433,7 +451,25 @@ func proxyCausedErr(err error) bool {
 // record persists one exchange entirely in SQLite: metadata, bodies and the
 // full-text index. Nothing is written to a per-request directory — only bodies
 // above maxInlineBody spill to the content-addressed blob store.
-func (t *Traffic) record(f *mproxy.Flow) {
+func (t *Traffic) record(f *mproxy.Flow) { t.recordWithRedaction(f, false) }
+
+func cloneHeaders(h http.Header, response bool) http.Header {
+	out := h.Clone()
+	if out == nil {
+		out = make(http.Header)
+	}
+	for _, name := range []string{"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie"} {
+		if response && (name == "Cookie" || name == "Proxy-Authorization") || !response && name == "Set-Cookie" {
+			continue
+		}
+		if _, ok := out[http.CanonicalHeaderKey(name)]; ok {
+			out.Set(name, "[REDACTED]")
+		}
+	}
+	return out
+}
+
+func (t *Traffic) recordWithRedaction(f *mproxy.Flow, redactBody bool) {
 	// The write lock covers blob + index writes, so DeleteHost (and its blob GC)
 	// can run under the same lock without racing a concurrent record.
 	t.wmu.Lock()
@@ -447,12 +483,21 @@ func (t *Traffic) record(f *mproxy.Flow) {
 
 	ct := f.Response.Header.Get("Content-Type")
 	url := f.Request.URL.String()
-	reqHead := fmt.Sprintf("%s %s %s\n%s", method, f.Request.URL.RequestURI(), f.Request.Proto, requestHeaderLines(f.Request))
-	respHead := fmt.Sprintf("HTTP %d\n%s", f.Response.StatusCode, headerLines(f.Response.Header))
+	safeRequest := *f.Request
+	safeRequest.Header = cloneHeaders(f.Request.Header, false)
+	if safeRequest.Proto == "" {
+		safeRequest.Proto = "HTTP/1.1"
+	}
+	reqHead := fmt.Sprintf("%s %s %s\n%s", method, f.Request.URL.RequestURI(), safeRequest.Proto, requestHeaderLines(&safeRequest))
+	respHead := fmt.Sprintf("HTTP %d\n%s", f.Response.StatusCode, headerLines(cloneHeaders(f.Response.Header, true)))
+	reqBody, respBody := f.Request.Body, f.Response.Body
+	if redactBody {
+		reqBody, respBody = []byte("[REDACTED: authentication exchange]"), []byte("[REDACTED: authentication exchange]")
+	}
 	// Bodies are spilled before the transaction opens: blob writes are filesystem
 	// work and must not sit inside the SQLite write lock.
-	reqB := t.spill(f.Request.Body, f.Request.Header.Get("Content-Type"))
-	respB := t.spill(f.Response.Body, ct)
+	reqB := t.spill(reqBody, f.Request.Header.Get("Content-Type"))
+	respB := t.spill(respBody, ct)
 
 	tx, err := t.db.Begin()
 	if err != nil {

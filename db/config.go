@@ -807,20 +807,23 @@ func (d *DB) ListPromptVersions(agentID int64) ([]PromptVersion, error) {
 // ---------- MCP servers ----------
 
 type MCPServer struct {
-	ID        int64           `json:"id"`
-	Name      string          `json:"name"`
-	Transport string          `json:"transport"`
-	Command   string          `json:"command,omitempty"`
-	Args      json.RawMessage `json:"args"`
-	Env       json.RawMessage `json:"env"`
-	URL       string          `json:"url,omitempty"`
-	Enabled   bool            `json:"enabled"`
-	Insecure  bool            `json:"insecure"` // http: skip TLS cert verification (self-signed servers, issue #108)
-	Tools     []string        `json:"tools,omitempty"` // cached tool names (mcp_tools_cache)
+	ID              int64           `json:"id"`
+	Name            string          `json:"name"`
+	Transport       string          `json:"transport"`
+	Command         string          `json:"command,omitempty"`
+	Args            json.RawMessage `json:"args"`
+	Env             json.RawMessage `json:"env"`
+	URL             string          `json:"url,omitempty"`
+	Enabled         bool            `json:"enabled"`
+	Insecure        bool            `json:"insecure"`        // http: skip TLS cert verification (self-signed servers, issue #108)
+	Tools           []string        `json:"tools,omitempty"` // cached tool names (mcp_tools_cache)
+	HealthCheckedAt *time.Time      `json:"health_checked_at,omitempty"`
+	HealthError     string          `json:"health_error,omitempty"`
+	HealthToolCount int             `json:"health_tool_count"`
 }
 
 func (d *DB) ListMCP() ([]*MCPServer, error) {
-	rows, err := d.Query(`SELECT id,name,transport,COALESCE(command,''),args,env,COALESCE(url,''),enabled,insecure FROM mcp_servers ORDER BY id`)
+	rows, err := d.Query(`SELECT id,name,transport,COALESCE(command,''),args,env,COALESCE(url,''),enabled,insecure,health_checked_at,health_error,health_tool_count FROM mcp_servers ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -828,9 +831,13 @@ func (d *DB) ListMCP() ([]*MCPServer, error) {
 	for rows.Next() {
 		var m MCPServer
 		var args, env []byte
-		if err := rows.Scan(&m.ID, &m.Name, &m.Transport, &m.Command, &args, &env, &m.URL, &m.Enabled, &m.Insecure); err != nil {
+		var checkedAt sql.NullTime
+		if err := rows.Scan(&m.ID, &m.Name, &m.Transport, &m.Command, &args, &env, &m.URL, &m.Enabled, &m.Insecure, &checkedAt, &m.HealthError, &m.HealthToolCount); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if checkedAt.Valid {
+			m.HealthCheckedAt = &checkedAt.Time
 		}
 		m.Args, m.Env = json.RawMessage(args), json.RawMessage(env)
 		out = append(out, &m)
@@ -845,6 +852,13 @@ func (d *DB) ListMCP() ([]*MCPServer, error) {
 		m.Tools, _ = d.MCPToolNames(m.ID)
 	}
 	return out, nil
+}
+
+// SaveMCPHealth records the last real tools/list probe without exposing the
+// configured command, URL, headers, or environment values in the UI/API.
+func (d *DB) SaveMCPHealth(serverID int64, healthError string, toolCount int) error {
+	_, err := d.Exec(`UPDATE mcp_servers SET health_checked_at=now(),health_error=$2,health_tool_count=$3 WHERE id=$1`, serverID, healthError, toolCount)
+	return err
 }
 
 // MCPToolNames returns the cached tool names for a server (empty until discovered).
@@ -922,7 +936,7 @@ func (d *DB) SaveMCP(m *MCPServer) (int64, error) {
 			m.Name, m.Transport, m.Command, args, env, m.URL, m.Enabled, m.Insecure).Scan(&id)
 		return id, err
 	}
-	_, err := d.Exec(`UPDATE mcp_servers SET name=$1,transport=$2,command=NULLIF($3,''),args=$4,env=$5,url=NULLIF($6,''),enabled=$7,insecure=$8 WHERE id=$9`,
+	_, err := d.Exec(`UPDATE mcp_servers SET name=$1,transport=$2,command=NULLIF($3,''),args=$4,env=$5,url=NULLIF($6,''),enabled=$7,insecure=$8,health_checked_at=NULL,health_error='',health_tool_count=0 WHERE id=$9`,
 		m.Name, m.Transport, m.Command, args, env, m.URL, m.Enabled, m.Insecure, m.ID)
 	return m.ID, err
 }

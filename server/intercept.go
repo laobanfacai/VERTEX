@@ -111,6 +111,19 @@ func (s *Server) interceptListRules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"rules": rules})
 }
 
+func (s *Server) interceptRuleStats(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	stats, err := pg.InterceptRuleStats()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"stats": stats})
+}
+
 func (s *Server) interceptCreateRule(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {

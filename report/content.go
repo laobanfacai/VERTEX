@@ -4,18 +4,32 @@ package report
 // the keys the Python builder reads.
 
 type reportDoc struct {
-	Meta             docMeta        `json:"meta"`
-	Personnel        []person       `json:"personnel"`
-	MethodologyIntro string         `json:"methodology_intro"`
-	Methodology      []nameDesc     `json:"methodology"`
-	Checklist        []checkRow     `json:"checklist"`
-	Tools            []nameDesc     `json:"tools"`
-	Standards        []string       `json:"standards"`
-	Summary          summarySection `json:"summary"`
-	FindingsIntro    string         `json:"findings_intro"`
-	VulnList         []vulnListRow  `json:"vuln_list"`
-	SystemsDetail    []systemDetail `json:"systems_detail"`
-	OverallConcl     string         `json:"overall_conclusion"`
+	Meta             docMeta          `json:"meta"`
+	Personnel        []person         `json:"personnel"`
+	MethodologyIntro string           `json:"methodology_intro"`
+	Methodology      []nameDesc       `json:"methodology"`
+	Checklist        []checkRow       `json:"checklist"`
+	Tools            []nameDesc       `json:"tools"`
+	Standards        []string         `json:"standards"`
+	Summary          summarySection   `json:"summary"`
+	FindingsIntro    string           `json:"findings_intro"`
+	VulnList         []vulnListRow    `json:"vuln_list"`
+	SystemsDetail    []systemDetail   `json:"systems_detail"`
+	Artifacts        []reportArtifact `json:"artifacts,omitempty"`
+	OverallConcl     string           `json:"overall_conclusion"`
+}
+
+type reportArtifact struct {
+	ID        int64  `json:"id"`
+	FindingID *int64 `json:"finding_id,omitempty"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	MediaType string `json:"media_type"`
+	SizeBytes int64  `json:"size_bytes"`
+	SHA256    string `json:"sha256"`
+	SourceURL string `json:"source_url,omitempty"`
+	Note      string `json:"note,omitempty"`
+	Path      string `json:"path,omitempty"`
 }
 
 type docMeta struct {
@@ -101,6 +115,16 @@ type vulnDetail struct {
 	RiskAnalysis []string          `json:"risk_analysis"`
 	Remediation  []string          `json:"remediation"`
 	FixStatus    string            `json:"fix_status"`
+	Retests      []retestDetail    `json:"retests,omitempty"`
+}
+
+type retestDetail struct {
+	Status   string `json:"status"`
+	Verdict  string `json:"verdict,omitempty"`
+	Summary  string `json:"summary,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Date     string `json:"date"`
 }
 
 type procBlock struct {

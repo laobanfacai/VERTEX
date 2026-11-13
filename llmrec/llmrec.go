@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"iter"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 type taskIDContextKey struct{}
 type workerContextKey struct{}
+type intentIDContextKey struct{}
 
 // WithTaskID attaches the owning task registry id to an LLM call. Session ids
 // are based on exploration ids, which are not interchangeable with task ids.
@@ -58,6 +60,22 @@ func workerFrom(ctx context.Context) string {
 	}
 	worker, _ := ctx.Value(workerContextKey{}).(string)
 	return strings.TrimSpace(worker)
+}
+
+// WithIntentID attaches worker attribution independently of transcript persistence.
+func WithIntentID(ctx context.Context, intentID int64) context.Context {
+	if intentID <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, intentIDContextKey{}, intentID)
+}
+
+func intentIDFrom(ctx context.Context) int64 {
+	if ctx == nil {
+		return 0
+	}
+	id, _ := ctx.Value(intentIDContextKey{}).(int64)
+	return id
 }
 
 // Recorder wraps an llm.Provider and records every completion call.
@@ -109,6 +127,20 @@ func parseSession(s string) (taskID, worker string) {
 	return taskID, worker
 }
 
+// intentIDFromSession extracts the worker's intent from session IDs such as
+// exp12-worker-i345. Other lanes intentionally return 0.
+func intentIDFromSession(s string) int64 {
+	parts := strings.Split(s, "-")
+	if len(parts) < 3 || parts[1] != "worker" || !strings.HasPrefix(parts[2], "i") {
+		return 0
+	}
+	id, err := strconv.ParseInt(strings.TrimPrefix(parts[2], "i"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0
+	}
+	return id
+}
+
 // Stream implements llm.Provider. It delegates to the inner provider, accumulates
 // the streamed events to reconstruct the response, and records the full exchange.
 //
@@ -128,6 +160,10 @@ func (r *Recorder) Stream(ctx context.Context, req llm.CompletionRequest) iter.S
 		worker = ov
 	}
 	expID := db.ParseExpID(parsedID)
+	intentID := intentIDFrom(ctx)
+	if intentID <= 0 {
+		intentID = intentIDFromSession(session)
+	}
 	taskID := TaskIDFrom(ctx)
 	if taskID == "" {
 		// Backward compatibility for non-task callers. For task calls, the task
@@ -167,7 +203,7 @@ func (r *Recorder) Stream(ctx context.Context, req llm.CompletionRequest) iter.S
 				status = "error"
 			}
 			// Lightweight metering row — always written.
-			r.recordUsage(taskID, expID, worker, usage, int(time.Since(start).Milliseconds()), status)
+			r.recordUsage(taskID, expID, intentID, worker, usage, int(time.Since(start).Milliseconds()), status)
 			// Heavy trace row — only when body recording is on.
 			if recordBodies {
 				r.record(req, session, taskID, worker, reqBody, capt, start, textBuf.String(), thinkingBuf.String(), usage, stopReason, err)
@@ -228,6 +264,10 @@ func (r *Recorder) Complete(ctx context.Context, req llm.CompletionRequest) (llm
 		worker = ov
 	}
 	expID := db.ParseExpID(parsedID)
+	intentID := intentIDFrom(ctx)
+	if intentID <= 0 {
+		intentID = intentIDFromSession(session)
+	}
 	taskID := TaskIDFrom(ctx)
 	if taskID == "" {
 		taskID = parsedID
@@ -245,7 +285,7 @@ func (r *Recorder) Complete(ctx context.Context, req llm.CompletionRequest) (llm
 	if err != nil {
 		status = "error"
 	}
-	r.recordUsage(taskID, expID, worker, usage, int(time.Since(start).Milliseconds()), status)
+	r.recordUsage(taskID, expID, intentID, worker, usage, int(time.Since(start).Milliseconds()), status)
 	if recordBodies {
 		r.record(req, session, taskID, worker, reqBody, capt, start, msg.Text(), thinkingText(msg), usage, stopReason, err)
 	}
@@ -264,7 +304,7 @@ func thinkingText(msg llm.Message) string {
 
 // recordUsage appends one lightweight metering row to llm_usage (no bodies). Skips
 // zero-token calls with no model, which carry nothing worth metering.
-func (r *Recorder) recordUsage(taskID string, expID int64, worker string, usage llm.Usage, latencyMs int, status string) {
+func (r *Recorder) recordUsage(taskID string, expID, intentID int64, worker string, usage llm.Usage, latencyMs int, status string) {
 	if r.pg == nil {
 		return
 	}
@@ -275,6 +315,7 @@ func (r *Recorder) recordUsage(taskID string, expID int64, worker string, usage 
 	err := r.pg.InsertLLMUsage(&db.LLMUsage{
 		TaskID:        taskID,
 		ExplorationID: expID,
+		IntentID:      intentID,
 		Worker:        worker,
 		Model:         r.model,
 		ProfileName:   r.prof,

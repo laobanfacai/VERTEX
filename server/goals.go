@@ -15,6 +15,7 @@ import (
 type goalSpec struct {
 	Text      string
 	VulnClass string
+	Criteria  string
 }
 
 // launchTask runs the shared post-creation sequence for a task created via ANY
@@ -391,7 +392,7 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 	s.engine.EndLLMCall(t.ID)
 	for _, g := range decomposed {
 		if strings.TrimSpace(g.Text) != "" {
-			specs = append(specs, goalSpec{Text: g.Text, VulnClass: g.VulnClass})
+			specs = append(specs, goalSpec{Text: g.Text, VulnClass: g.VulnClass, Criteria: g.Criteria})
 		}
 	}
 	if len(specs) == 0 {
@@ -401,11 +402,11 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 		if g := strings.TrimSpace(t.Goal); g != "" {
 			log.Printf("[goals] task %s: LLM 目标拆解无产出，回退为「原始目标作为单目标」", t.ID)
 			origin, _ := t.Store.OriginFactID()
-			id, _ := t.Store.AddNode(db.KindGoal, map[string]any{"text": g}, 0, "open", "system", nil)
+			id, _ := t.Store.AddNode(db.KindGoal, map[string]any{"text": g, "criteria": db.PendingGoalCriteria}, 0, "open", "system", nil)
 			if origin > 0 && id > 0 {
 				_ = t.Store.Link(origin, db.RelSpawns, id) // goal descends from the task root (origin fact)
 			}
-			specs = []goalSpec{{Text: g}}
+			specs = []goalSpec{{Text: g, Criteria: db.PendingGoalCriteria}}
 		}
 	}
 	return specs

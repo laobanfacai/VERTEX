@@ -5,6 +5,7 @@ package server
 // GET /status polls, GET /download serves the finished file. All per-task, in-memory.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -45,7 +46,7 @@ func (s *Server) generateReport(w http.ResponseWriter, r *http.Request) {
 	snap := *job
 	s.reportMu.Unlock()
 
-	in := s.buildReportInput(t, r.URL.Query())
+	in := s.buildReportInput(r.Context(), t, r.URL.Query())
 	taskID := t.ID
 	taskDesc := t.Description
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format"))) // ""/docx | md
@@ -144,7 +145,7 @@ func reportContentType(path string) string {
 
 // buildReportInput flattens the task's confirmed findings + global asset counts
 // into the report input, with optional query overrides for the cover metadata.
-func (s *Server) buildReportInput(t *Task, q map[string][]string) *report.GenInput {
+func (s *Server) buildReportInput(ctx context.Context, t *Task, q map[string][]string) *report.GenInput {
 	get := func(k string) string {
 		if v := q[k]; len(v) > 0 {
 			return strings.TrimSpace(v[0])
@@ -187,10 +188,22 @@ func (s *Server) buildReportInput(t *Task, q map[string][]string) *report.GenInp
 		}
 		_ = json.Unmarshal(n.Payload, &p)
 		fi := report.FindingInput{
+			FindingID: finding.ID,
 			NodeID:    n.ID,
 			VulnClass: p.VulnClass, Severity: p.Severity, Summary: p.Summary,
 			PoC: p.Evidence.PoC, CreatedAt: n.CreatedAt,
 			Reproduction: p.Reproduction, // authoritative test_process — rendered verbatim, AI skips rebuild
+		}
+		if retests, err := s.m.pg.ListFindingRetests(finding.ID); err == nil {
+			// DB history is newest-first for the UI; reports read as a timeline.
+			for i := len(retests) - 1; i >= 0; i-- {
+				retest := retests[i]
+				fi.Retests = append(fi.Retests, report.RetestReportInput{
+					Status: retest.Status, Verdict: retest.Verdict, Summary: retest.Summary,
+					Evidence: retest.Evidence, Error: retest.Error,
+					CreatedAt: retest.CreatedAt, FinishedAt: retest.FinishedAt,
+				})
+			}
 		}
 		// Reuse persisted enrichment (from the findings page "AI 分析") so the report
 		// is consistent with what the user reviewed and skips a redundant LLM call.
@@ -254,6 +267,20 @@ func (s *Server) buildReportInput(t *Task, q map[string][]string) *report.GenInp
 	if strings.TrimSpace(logoRel) != "" {
 		logoPath = filepath.Join(s.dataDir, logoRel) // stored relative → absolute for python
 	}
+	var artifacts []report.ArtifactInput
+	if taskID, err := strconv.ParseInt(t.ID, 10, 64); err == nil && taskID > 0 {
+		if items, err := s.evidenceStore().ListTaskArtifacts(ctx, taskID, 0); err == nil {
+			for _, item := range items {
+				f, verified, err := s.evidenceStore().OpenTaskArtifact(ctx, item.ID)
+				if err != nil {
+					continue
+				}
+				path := f.Name()
+				_ = f.Close()
+				artifacts = append(artifacts, report.ArtifactInput{ID: verified.ID, FindingID: verified.FindingID, Name: verified.Name, Kind: verified.Kind, MediaType: verified.MediaType, SizeBytes: verified.SizeBytes, SHA256: verified.SHA256, SourceURL: verified.SourceURL, Note: verified.Note, Path: path})
+			}
+		}
+	}
 	return &report.GenInput{
 		CompanyName:   defaultStrSrv(get("company"), companyName),
 		CompanyNameEn: companyEn,
@@ -268,6 +295,7 @@ func (s *Server) buildReportInput(t *Task, q map[string][]string) *report.GenInp
 		LogoPath:            logoPath,
 		Personnel:           personnel,
 		Findings:            findings,
+		Artifacts:           artifacts,
 		AssetCounts:         counts,
 		SkillDir:            s.skillDir,
 		DataDir:             s.dataDir, // 用于客户报告脱敏内部 scratch 路径

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -31,6 +32,7 @@ import { api } from "@/lib/api";
 import type {
   AssetInterceptKind,
   AssetInterceptRule,
+  Edge,
   Finding,
   ModelTokenStat,
   Stats,
@@ -104,6 +106,135 @@ function StatCard({
   );
 }
 
+function timelineSummary(node: TaskNode): { title: string; detail: string; confidence?: string; severity?: string } {
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(node.payload || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>;
+  } catch {
+    return { title: node.payload || "（无摘要）", detail: "" };
+  }
+  const text = (...keys: string[]) => {
+    for (const key of keys) if (typeof payload[key] === "string" && payload[key]) return payload[key] as string;
+    return "";
+  };
+  if (node.type === "finding") {
+    return { title: text("name", "vulnclass", "summary") || "漏洞发现", detail: text("summary", "description"), severity: text("severity") || "info" };
+  }
+  if (node.type === "fact") {
+    return { title: text("summary", "title") || "探索事实", detail: text("detail", "evidence"), confidence: text("confidence") };
+  }
+  return { title: text("summary", "intent", "goal", "title") || "探索意图", detail: text("reason", "description") };
+}
+
+function TaskTimeline({ taskId }: { taskId: string }) {
+  const [items, setItems] = React.useState<TaskNode[]>([]);
+  const [edges, setEdges] = React.useState<Edge[]>([]);
+  const [total, setTotal] = React.useState(0);
+  const [page, setPage] = React.useState(0);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const requestSeq = React.useRef(0);
+
+  const load = React.useCallback(async (nextPage: number, append: boolean) => {
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api.explorationNodes(taskId, {
+        page: nextPage, size: 100, kinds: ["intent", "fact", "finding"],
+      });
+      if (seq !== requestSeq.current) return;
+      setItems((prev) => {
+        const merged = new Map((append ? prev : []).map((item) => [item.id, item]));
+        for (const item of result.items) merged.set(item.id, item);
+        return [...merged.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+      });
+      setEdges((prev) => {
+        const merged = new Map((append ? prev : []).map((edge) => [`${edge.src}:${edge.rel}:${edge.dst}`, edge]));
+        for (const edge of result.edges) merged.set(`${edge.src}:${edge.rel}:${edge.dst}`, edge);
+        return [...merged.values()];
+      });
+      setTotal(result.total);
+      setPage(nextPage);
+    } catch {
+      if (seq === requestSeq.current) setError("复盘时间线加载失败，可稍后重试。");
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
+  }, [taskId]);
+
+  React.useEffect(() => {
+    setItems([]); setEdges([]); setPage(0); setTotal(0);
+    void load(1, false);
+  // taskId changes require a fresh timeline; load is intentionally omitted because it tracks busy state.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId]);
+
+  React.useEffect(() => {
+    const timer = setInterval(() => {
+      if (page === 1 && !loading) void load(1, true);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [load, loading, page]);
+
+  const linksFor = (node: TaskNode) => {
+    const related = edges.filter((edge) => edge.src === node.id || edge.dst === node.id);
+    const summaries = related.flatMap((edge) => {
+      if (edge.dst === node.id && edge.rel === "yields") return [`由意图 #${edge.src} 产出`];
+      if (edge.dst === node.id && edge.rel === "derived_from") return [`源自 #${edge.src}`];
+      if (edge.src === node.id && edge.rel === "yields") return [`产出 #${edge.dst}`];
+      return [];
+    });
+    return [...new Set(summaries)].slice(0, 3);
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base"><ActivityIcon className="size-4 text-blue-500" />任务复盘时间线</CardTitle>
+        <CardDescription>按时间串联意图、探索事实和漏洞发现，查看每条发现来自哪个探索方向。</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {items.length === 0 && loading ? <p className="text-sm text-muted-foreground">正在整理任务链路…</p> : null}
+        {items.length === 0 && !loading && !error ? <p className="text-sm text-muted-foreground">暂无意图、事实或漏洞记录。</p> : null}
+        {items.length > 0 ? (
+          <div className="max-h-[640px] overflow-y-auto pr-2">
+            <ol className="relative space-y-0 border-l pl-4 sm:pl-5">
+              {items.map((node) => {
+              const summary = timelineSummary(node);
+              const linked = linksFor(node);
+              const kindLabel = node.type === "intent" ? "意图" : node.type === "fact" ? "事实" : "漏洞";
+              return (
+                <li key={node.id} className="relative pb-5 last:pb-0">
+                  <span className={`absolute -left-[21px] top-1.5 size-2.5 rounded-full ring-4 ring-background ${node.type === "finding" ? "bg-red-500" : node.type === "fact" ? "bg-amber-500" : "bg-blue-500"}`} />
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <span>{new Date(node.ts).toLocaleString("zh-CN")}</span>
+                    <Badge variant="outline">{kindLabel}</Badge>
+                    <span>#{node.id}</span>
+                    {node.type === "intent" && <StatusBadge domain="intent" value={node.state} />}
+                    {node.type === "finding" && <StatusBadge domain="severity" value={summary.severity || "info"} />}
+                    {summary.confidence && <span>{summary.confidence === "observed" ? "直接观察" : summary.confidence === "inferred" ? "推断" : summary.confidence}</span>}
+                  </div>
+                  <p className="mt-1 text-sm font-medium">{summary.title}</p>
+                  {summary.detail && <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-muted-foreground">{summary.detail}</p>}
+                  {linked.length > 0 && <p className="mt-1 text-xs text-blue-600 dark:text-blue-400">{linked.join(" · ")}</p>}
+                </li>
+              );
+              })}
+            </ol>
+          </div>
+        ) : null}
+        {items.length > 0 && <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
+          <span>已载入 {items.length} / {total} 条</span>
+          {items.length < total && <Button size="sm" variant="outline" disabled={loading} onClick={() => void load(page + 1, true)}>{loading ? "加载中…" : "加载更早记录"}</Button>}
+        </div>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function OverviewTab({ taskId }: { taskId: string }) {
   const [task, setTask] = React.useState<Task | null>(null);
   const [stats, setStats] = React.useState<Stats | null>(null);
@@ -131,11 +262,13 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const [goals, setGoals] = React.useState<TaskGoal[]>([]);
   const [goalText, setGoalText] = React.useState("");
   const [goalVuln, setGoalVuln] = React.useState("");
+  const [goalCriteria, setGoalCriteria] = React.useState("");
   const [goalBusy, setGoalBusy] = React.useState(false);
   const [goalErr, setGoalErr] = React.useState("");
   const [editingGoalId, setEditingGoalId] = React.useState<string | null>(null);
   const [editText, setEditText] = React.useState("");
   const [editVuln, setEditVuln] = React.useState("");
+  const [editCriteria, setEditCriteria] = React.useState("");
   // 约束管理：约束列表 + 新增表单 + 行内编辑状态。
   const [constraints, setConstraints] = React.useState<TaskConstraint[]>([]);
   const [conText, setConText] = React.useState("");
@@ -179,9 +312,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     setGoalBusy(true);
     setGoalErr("");
     try {
-      await api.addGoal(taskId, text, goalVuln.trim() || undefined);
+      await api.addGoal(taskId, text, goalVuln.trim() || undefined, goalCriteria.trim() || undefined);
       setGoalText("");
       setGoalVuln("");
+      setGoalCriteria("");
       await loadGoals();
     } catch (e) {
       setGoalErr(e instanceof Error ? e.message : "添加失败");
@@ -194,12 +328,14 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     setEditingGoalId(g.id);
     setEditText(g.text);
     setEditVuln(g.vulnclass ?? "");
+    setEditCriteria(g.criteria ?? "");
   };
 
   const cancelEditGoal = () => {
     setEditingGoalId(null);
     setEditText("");
     setEditVuln("");
+    setEditCriteria("");
   };
 
   const saveEditGoal = async (g: TaskGoal) => {
@@ -208,7 +344,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     setGoalBusy(true);
     setGoalErr("");
     try {
-      await api.updateGoal(taskId, g.id, text, editVuln.trim() || undefined);
+      await api.updateGoal(taskId, g.id, text, editVuln.trim() || undefined, editCriteria.trim() || undefined);
       cancelEditGoal();
       await loadGoals();
     } catch (e) {
@@ -485,6 +621,13 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               }}
               disabled={goalBusy}
             />
+            <Input
+              className="h-7 min-w-64 flex-1 text-sm"
+              placeholder="验收标准：什么证据能证明目标完成？留空将标记为待确认"
+              value={goalCriteria}
+              onChange={(e) => setGoalCriteria(e.target.value)}
+              disabled={goalBusy}
+            />
             <Button size="sm" variant="outline" disabled={goalBusy || !goalText.trim()} onClick={() => void addGoal()}>
               <PlusIcon className="size-3.5" /> 添加
             </Button>
@@ -516,6 +659,13 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                         if (e.key === "Enter") void saveEditGoal(g);
                         if (e.key === "Escape") cancelEditGoal();
                       }}
+                      disabled={goalBusy}
+                    />
+                    <Input
+                      className="h-7 min-w-64 flex-1 text-sm"
+                      placeholder="验收标准；留空将标记为待确认"
+                      value={editCriteria}
+                      onChange={(e) => setEditCriteria(e.target.value)}
                       disabled={goalBusy}
                     />
                     <Button
@@ -564,6 +714,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     >
                       <Trash2Icon className="size-3.5 text-red-500" />
                     </Button>
+                    {g.criteria && (
+                      <span className="text-muted-foreground min-w-0 basis-full pl-7 text-xs leading-relaxed">
+                        <span className="font-medium">验收标准：</span>{g.criteria}
+                      </span>
+                    )}
                   </div>
                 ),
               )}
@@ -937,6 +1092,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           ) : null}
         </CardContent>
       </Card>
+
+      <TaskTimeline taskId={taskId} />
 
       {/* Work set */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

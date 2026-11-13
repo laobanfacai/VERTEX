@@ -13,10 +13,10 @@ import (
 	"sort"
 	"strings"
 
+	"gopkg.in/yaml.v3"
 	"wsartex/norma/llm"
 	"wsartex/norma/permission"
 	"wsartex/norma/tool"
-	"gopkg.in/yaml.v3"
 )
 
 // Skill is one invokable instruction package.
@@ -36,6 +36,8 @@ type Skill struct {
 	// Hosts use this to reveal + unlock those servers' deferred tools on load — see
 	// Registry.OnInvoke.
 	MCPs []string
+	// Tags stores normalized skill metadata such as frontmatter `tags.cwe`.
+	Tags map[string][]string
 	// Dir is the directory that contains this skill's SKILL.md file.
 	// Empty for skills loaded from sources other than the filesystem.
 	Dir string
@@ -246,14 +248,15 @@ func LoadDir(dir string) (*Registry, error) {
 // agentskills.io specification (name, description, license, compatibility);
 // whenToUse / when_to_use and mcps / mcp are accepted for compatibility.
 type frontmatter struct {
-	Name          string       `yaml:"name"`
-	Description   string       `yaml:"description"`
-	License       string       `yaml:"license"`
-	Compatibility string       `yaml:"compatibility"`
-	WhenToUse     string       `yaml:"whenToUse"`
-	WhenToUseUS   string       `yaml:"when_to_use"`
-	MCPs          stringOrList `yaml:"mcps"`
-	MCP           stringOrList `yaml:"mcp"`
+	Name          string                  `yaml:"name"`
+	Description   string                  `yaml:"description"`
+	License       string                  `yaml:"license"`
+	Compatibility string                  `yaml:"compatibility"`
+	WhenToUse     string                  `yaml:"whenToUse"`
+	WhenToUseUS   string                  `yaml:"when_to_use"`
+	MCPs          stringOrList            `yaml:"mcps"`
+	MCP           stringOrList            `yaml:"mcp"`
+	Tags          map[string]stringOrList `yaml:"tags"`
 }
 
 // parse extracts YAML frontmatter and body from a SKILL.md file using a real
@@ -281,6 +284,14 @@ func parse(s string) Skill {
 				sk.MCPs = fm.MCPs
 				if sk.MCPs == nil {
 					sk.MCPs = fm.MCP
+				}
+				if len(fm.Tags) > 0 {
+					sk.Tags = make(map[string][]string, len(fm.Tags))
+					for k, v := range fm.Tags {
+						if len(v) > 0 {
+							sk.Tags[strings.ToLower(strings.TrimSpace(k))] = append([]string(nil), v...)
+						}
+					}
 				}
 			}
 		}

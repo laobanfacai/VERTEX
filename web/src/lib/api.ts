@@ -14,6 +14,7 @@ import type {
   AgentTrigger,
   ArchiveBatchItem,
   Asset,
+  AssetAuthHealth,
   AssetInterceptRule,
   AssetInterceptRuleInput,
   Audit,
@@ -37,6 +38,9 @@ import type {
   ExplorationNodeQuery,
   Finding,
   FindingEnrichment,
+  FindingUpdate,
+  FindingTokenCost,
+  FindingMergeCandidate,
   FindingAssetTree,
   FindingDeepenResponse,
   FindingGroupsPage,
@@ -53,6 +57,7 @@ import type {
   KnowledgeHit,
   KnowledgeConfig,
   KnowledgeLog,
+  VulnIntelStatus,
   FindingEvidence,
   RBACUser,
   RBACRole,
@@ -67,6 +72,7 @@ import type {
   InterceptDetail,
   InterceptPending,
   InterceptRule,
+  InterceptRuleStats,
   JudgeConfig,
   JudgeUsage,
   LLMPoolStatus,
@@ -99,6 +105,8 @@ import type {
   SystemMetrics,
   Task,
   TaskFileListing,
+  TaskArtifact,
+  TCPListener,
   TaskArchive,
   TaskArchivePage,
   TaskAssetMutation,
@@ -272,8 +280,12 @@ export const api = {
   login: (username: string, password: string) => post<{ token: string }>("/auth/login", { username, password }),
   initPassword: (password: string) => post<{ token: string }>("/auth/init", { password }),
   changePassword: (oldPassword: string, newPassword: string) =>
-    post<{ ok: boolean; token?: string }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
-  resetAllData: (password: string) => post<{ id: string; status: "pending" }>("/settings/reset", { password, confirm: true }),
+    post<{ ok: boolean; token?: string }>("/auth/change-password", {
+      old_password: oldPassword,
+      new_password: newPassword,
+    }),
+  resetAllData: (password: string) =>
+    post<{ id: string; status: "pending" }>("/settings/reset", { password, confirm: true }),
 
   // ---- tasks ----
   tasks: () =>
@@ -420,11 +432,11 @@ export const api = {
   taskGoals: (id: string) =>
     get<{ goals: TaskGoal[] | null }>(`/tasks/${id}/goals`).then((response) => ({ goals: arr(response.goals) })),
   // 人工新增目标：写入图谱并通知 planner、复活任务。
-  addGoal: (id: string, text: string, vulnclass?: string) =>
-    post<TaskGoal>(`/tasks/${id}/goals`, { text, vulnclass: vulnclass ?? "" }),
+  addGoal: (id: string, text: string, vulnclass?: string, criteria?: string) =>
+    post<TaskGoal>(`/tasks/${id}/goals`, { text, vulnclass: vulnclass ?? "", criteria: criteria ?? "" }),
   // 人工修改目标文本（及 vulnclass）：通知 planner「由 old 变为 new」、复活任务。
-  updateGoal: (id: string, goalId: string, text: string, vulnclass?: string) =>
-    patch<TaskGoal>(`/tasks/${id}/goals/${goalId}`, { text, vulnclass: vulnclass ?? "" }),
+  updateGoal: (id: string, goalId: string, text: string, vulnclass?: string, criteria?: string) =>
+    patch<TaskGoal>(`/tasks/${id}/goals/${goalId}`, { text, vulnclass: vulnclass ?? "", criteria: criteria ?? "" }),
   // 人工删除目标（硬删除）：通知 planner，删除不复活任务。
   deleteGoal: (id: string, goalId: string) => del<{ ok: boolean }>(`/tasks/${id}/goals/${goalId}`),
 
@@ -466,9 +478,43 @@ export const api = {
   // 某资产在本任务里关联的意图 / 事实 / 发现（覆盖图节点抽屉用）。
   taskAssetRefs: (id: string, assetId: number) => get<CoverageAssetRefs>(`/tasks/${id}/asset-refs?asset_id=${assetId}`),
 
-  taskFiles: (id: string, path = "") =>
-    get<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
+  taskFiles: (id: string, path = "") => get<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   taskFilesAll: (id: string) => get<TaskFileListing>(`/tasks/${id}/files/all`),
+  taskArtifacts: (id: string, findingId = 0) =>
+    get<{ items: TaskArtifact[] }>(`/tasks/${id}/artifacts${findingId ? `?finding_id=${findingId}` : ""}`).then((r) =>
+      arr(r.items),
+    ),
+  autoBindTaskArtifacts: (id: string) =>
+    post<{ bound: number; skipped: number }>(`/tasks/${id}/artifacts/auto-bind`, {}),
+  deleteTaskArtifact: (id: number) => del<{ deleted: number }>(`/artifacts/${id}`),
+  downloadTaskArtifact: async (id: number, filename: string) => {
+    const token = getToken();
+    const response = await fetch(`/api/artifacts/${id}/download`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new Error(response.status === 404 ? "附件不存在或校验失败" : "附件下载失败");
+    const objectURL = URL.createObjectURL(await response.blob());
+    const a = document.createElement("a");
+    a.href = objectURL;
+    a.download = filename || `artifact-${id}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objectURL), 60_000);
+  },
+  previewTaskArtifact: async (id: number) => {
+    const token = getToken();
+    const response = await fetch(`/api/artifacts/${id}/preview`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok)
+      throw new Error(response.status === 413 ? "文本附件超过 2 MiB，无法预览" : "此附件类型暂不支持预览");
+    return response.blob();
+  },
+  listeners: () => get<{ listeners: TCPListener[] }>("/listeners").then((r) => arr(r.listeners)),
+  startListener: (name: string, port: number) => post<TCPListener>("/listeners", { name, port }),
+  stopListener: (name: string) =>
+    post<{ stopped: string; sessions: TCPListener["sessions"] }>(`/listeners/${encodeURIComponent(name)}/stop`, {}),
   taskFileRead: (id: string, path: string) =>
     get<WorkspaceFile>(`/tasks/${id}/files/read?path=${encodeURIComponent(path)}`),
   taskFilePreview: async (id: string, path: string) => {
@@ -549,6 +595,7 @@ export const api = {
     ).then((r) => ({ assets: r?.assets ?? [], total: r?.total ?? r?.count ?? 0 })),
   assetCounts: (taskId = "") =>
     get<Record<string, number>>(`/assets/counts${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ""}`),
+  assetAuthHealth: () => get<{ items: AssetAuthHealth[] }>("/assets/auth-health").then((r) => r?.items ?? []),
   deleteAssets: (ids: number[]) =>
     http<{ deleted: number }>("/assets", { method: "DELETE", body: JSON.stringify({ ids }) }),
   // task-scoped view of the same endpoint — server-side paginated like `assets`
@@ -889,8 +936,7 @@ export const api = {
   // 渠道是多实例资源（同一类型可配多个机器人、各有过滤规则），因此独立成组，
   // 不塞进扁平的 settings 键值里。
   notifyMeta: () => get<NotificationMeta>(`/notify/meta`),
-  notifyChannels: () =>
-    get<{ channels: NotificationChannel[] }>(`/notify/channels`).then((r) => arr(r.channels)),
+  notifyChannels: () => get<{ channels: NotificationChannel[] }>(`/notify/channels`).then((r) => arr(r.channels)),
   notifyCreateChannel: (payload: {
     name: string;
     kind: string;
@@ -936,7 +982,17 @@ export const api = {
     if (!r.ok) throw new Error(`report: ${r.status}`);
     return r.text();
   },
-  reportGenerate: (task: string, opts: { locale?: string; templateId?: number; findingIds?: string[]; title?: string; client?: string; format?: string } = {}) => {
+  reportGenerate: (
+    task: string,
+    opts: {
+      locale?: string;
+      templateId?: number;
+      findingIds?: string[];
+      title?: string;
+      client?: string;
+      format?: string;
+    } = {},
+  ) => {
     const q = new URLSearchParams({ task });
     if (opts.locale) q.set("locale", opts.locale);
     if (opts.templateId) q.set("template_id", String(opts.templateId));
@@ -963,9 +1019,14 @@ export const api = {
   },
   reportSettings: () => get<ReportSettings>("/report-settings"),
   uploadReportLogo: async (file: File) => {
-    const fd = new FormData(); fd.append("file", file);
+    const fd = new FormData();
+    fd.append("file", file);
     const token = getToken();
-    const r = await fetch("/api/report-assets/logo", { method: "POST", body: fd, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const r = await fetch("/api/report-assets/logo", {
+      method: "POST",
+      body: fd,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(body?.error || `上传失败(${r.status})`);
     return body as { logo_path: string; url: string };
@@ -996,45 +1057,88 @@ export const api = {
   },
   deleteGeneratedReport: (id: number) => del<{ ok: boolean }>(`/reports/${id}`),
   findingEnrichment: (id: string) =>
-    get<{ finding: Finding; enrichment: FindingEnrichment | null; reproduction: unknown }>(`/findings/${id}/enrichment`),
+    get<{ finding: Finding; enrichment: FindingEnrichment | null; reproduction: unknown }>(
+      `/findings/${id}/enrichment`,
+    ),
+  findingUpdates: (id: string) => get<{ items: FindingUpdate[] }>(`/findings/${id}/updates`).then((x) => arr(x.items)),
+  findingTokenCosts: (id: string) => get<{ cost: FindingTokenCost; note: string }>(`/findings/${id}/token-costs`),
+  findingMergeCandidates: (id: string) =>
+    get<{ items: FindingMergeCandidate[] }>(`/findings/${id}/merge-candidates`).then((x) => arr(x.items)),
+  mergeFindings: (id: string, sourceFindingIds: string[], reason: string) =>
+    post<Finding>(`/findings/${id}/merge`, { source_finding_ids: sourceFindingIds, reason }),
   enrichFinding: (id: string, locale = "zh-CN") =>
     post<ReportJob>(`/findings/${id}/enrich?locale=${encodeURIComponent(locale)}`),
   findingEnrichmentStatus: (id: string) => get<ReportJob>(`/findings/${id}/enrich/status`),
-  findingEvidence: (id: string) => get<{ items: Array<{ evidence: FindingEvidence; url: string }> }>(`/findings/${id}/evidence`).then((x) => arr(x.items).map((v) => ({ ...v.evidence, url: v.url }))),
-  findingEvidenceImageUrl: (url: string) => `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(getToken() ?? "")}`,
+  findingEvidence: (id: string) =>
+    get<{ items: Array<{ evidence: FindingEvidence; url: string }> }>(`/findings/${id}/evidence`).then((x) =>
+      arr(x.items).map((v) => ({ ...v.evidence, url: v.url })),
+    ),
+  findingEvidenceImageUrl: (url: string) =>
+    `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(getToken() ?? "")}`,
   uploadFindingEvidence: async (id: string, file: File, caption: string, stepIndex: number) => {
-    const fd = new FormData(); fd.append("file", file); fd.append("caption", caption); fd.append("step_index", String(stepIndex));
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("caption", caption);
+    fd.append("step_index", String(stepIndex));
     const token = getToken();
-    const r = await fetch(`/api/findings/${id}/evidence`, { method: "POST", body: fd, headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    const body = await r.json().catch(() => ({})); if (!r.ok) throw new Error(body?.error || `上传失败(${r.status})`); return body;
+    const r = await fetch(`/api/findings/${id}/evidence`, {
+      method: "POST",
+      body: fd,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body?.error || `上传失败(${r.status})`);
+    return body;
   },
-  deleteFindingEvidence: (id: string, evidenceId: number) => del<{ deleted: number }>(`/findings/${id}/evidence/${evidenceId}`),
+  deleteFindingEvidence: (id: string, evidenceId: number) =>
+    del<{ deleted: number }>(`/findings/${id}/evidence/${evidenceId}`),
   rbacUsers: () => get<{ users: RBACUser[] }>("/rbac/users").then((x) => arr(x.users)),
   rbacRoles: () => get<{ roles: RBACRole[] }>("/rbac/roles").then((x) => arr(x.roles)),
   rbacMetadata: () => get<RBACMetadata>("/rbac/metadata"),
   rbacAudit: () => get<{ items: RBACAuditLog[]; total: number }>("/rbac/audit?limit=100").then((x) => x.items ?? []),
-  rbacCreateUser: (body: { username: string; display_name: string; password: string; enabled: boolean; role_ids: string[] }) => post<{ user: RBACUser }>("/rbac/users", body),
-  rbacUpdateUser: (id: string, body: Partial<RBACUser> & { password?: string }) => put<{ ok: boolean }>(`/rbac/users/${id}`, body),
+  rbacCreateUser: (body: {
+    username: string;
+    display_name: string;
+    password: string;
+    enabled: boolean;
+    role_ids: string[];
+  }) => post<{ user: RBACUser }>("/rbac/users", body),
+  rbacUpdateUser: (id: string, body: Partial<RBACUser> & { password?: string }) =>
+    put<{ ok: boolean }>(`/rbac/users/${id}`, body),
   rbacDeleteUser: (id: string) => del<{ ok: boolean }>(`/rbac/users/${id}`),
-  rbacCreateRole: (body: Partial<RBACRole> & { permissions: string[] }) => post<{ role: RBACRole }>("/rbac/roles", body),
-  rbacUpdateRole: (id: string, body: Partial<RBACRole> & { permissions: string[] }) => put<{ role: RBACRole }>(`/rbac/roles/${id}`, body),
+  rbacCreateRole: (body: Partial<RBACRole> & { permissions: string[] }) =>
+    post<{ role: RBACRole }>("/rbac/roles", body),
+  rbacUpdateRole: (id: string, body: Partial<RBACRole> & { permissions: string[] }) =>
+    put<{ role: RBACRole }>(`/rbac/roles/${id}`, body),
   rbacDeleteRole: (id: string) => del<{ ok: boolean }>(`/rbac/roles/${id}`),
-  knowledgeDocs: (scope = "", task = 0) => get<KnowledgeDoc[]>(`/knowledge?scope=${encodeURIComponent(scope)}&task=${task}`).then(arr),
+  knowledgeDocs: (scope = "", task = 0) =>
+    get<KnowledgeDoc[]>(`/knowledge?scope=${encodeURIComponent(scope)}&task=${task}`).then(arr),
   knowledgeDoc: (id: number) => get<KnowledgeDoc>(`/knowledge/${id}`),
   createKnowledgeDoc: (body: Partial<KnowledgeDoc>) => post<KnowledgeDoc>("/knowledge", body),
   updateKnowledgeDoc: (id: number, body: Partial<KnowledgeDoc>) => put<KnowledgeDoc>(`/knowledge/${id}`, body),
   deleteKnowledgeDoc: (id: number) => del<{ ok: boolean }>(`/knowledge/${id}`),
   knowledgeCategories: (task = 0) => get<string[]>(`/knowledge/categories?task=${task}`).then(arr),
-  knowledgeSearch: (query: string, taskId = 0, topK = 5) => post<{ mode: string; hits: KnowledgeHit[] }>("/knowledge/search", { query, task_id: taskId, top_k: topK }),
+  knowledgeSearch: (query: string, taskId = 0, topK = 5) =>
+    post<{ mode: string; hits: KnowledgeHit[] }>("/knowledge/search", { query, task_id: taskId, top_k: topK }),
   knowledgeLogs: () => get<KnowledgeLog[]>("/knowledge/logs").then(arr),
   knowledgeConfig: () => get<KnowledgeConfig>("/knowledge/config"),
+  vulnIntelStatus: () => get<VulnIntelStatus>("/vulnintel/status"),
+  syncVulnIntel: () => post<{ accepted: boolean }>("/vulnintel/sync", {}),
   saveKnowledgeConfig: (body: Partial<KnowledgeConfig>) => put<{ ok: boolean }>("/knowledge/config", body),
   testKnowledgeEmbedder: () => post<{ ok: boolean; dim: number }>("/knowledge/config/test", {}),
   reindexKnowledge: () => post<{ ok: boolean; indexed: number }>("/knowledge/reindex", {}),
   uploadKnowledgeDoc: async (file: File, scope: string, taskId: number, category: string) => {
-    const fd = new FormData(); fd.append("file", file); fd.append("scope", scope); fd.append("task_id", String(taskId)); fd.append("category", category);
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("scope", scope);
+    fd.append("task_id", String(taskId));
+    fd.append("category", category);
     const token = getToken();
-    const r = await fetch("/api/knowledge/upload", { method: "POST", body: fd, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const r = await fetch("/api/knowledge/upload", {
+      method: "POST",
+      body: fd,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(body?.error || `上传失败(${r.status})`);
     return body as KnowledgeDoc;
@@ -1305,8 +1409,7 @@ export const api = {
     }>("/sync/scopesentry/sync", body),
 
   // ---- 资产同步 (FOFA 数据源) ----
-  fofaStatus: () =>
-    get<{ configured: boolean; reachable: boolean; email: string }>("/sync/fofa/status"),
+  fofaStatus: () => get<{ configured: boolean; reachable: boolean; email: string }>("/sync/fofa/status"),
   fofaDatasource: (body: { email?: string; key?: string }) =>
     post<{ configured: boolean; email: string }>("/sync/fofa/datasource", body),
   fofaQuery: (body: { query: string; size?: number }) =>
@@ -1328,12 +1431,7 @@ export const api = {
   // ---- IP.THC.ORG asset discovery ----
   ipThcQuery: (body: { type: "subdomain" | "rdns"; value: string; limit?: number }) =>
     post<{ rows: string[]; total: number }>("/sync/ipthc/query", body).then((r) => ({ ...r, rows: arr(r.rows) })),
-  ipThcSync: (body: {
-    type: "subdomain" | "rdns";
-    value: string;
-    limit?: number;
-    collection_name?: string;
-  }) =>
+  ipThcSync: (body: { type: "subdomain" | "rdns"; value: string; limit?: number; collection_name?: string }) =>
     post<{
       synced: Record<string, number>;
       imported: number;
@@ -1344,8 +1442,7 @@ export const api = {
 
   // ---- Dedicated 711 proxy ----
   proxy711Status: () => get<{ configured: boolean; active: boolean }>("/proxy/711/status"),
-  proxy711Config: (body: { proxy_url: string }) =>
-    put<{ configured: boolean }>("/proxy/711/config", body),
+  proxy711Config: (body: { proxy_url: string }) => put<{ configured: boolean }>("/proxy/711/config", body),
   proxy711Test: () => post<{ ok: boolean; exit_ip: string }>("/proxy/711/test", {}),
   proxy711Activate: () => post<{ active: boolean }>("/proxy/711/activate", {}),
   proxy711Deactivate: () => post<{ active: boolean }>("/proxy/711/deactivate", {}),
@@ -1410,6 +1507,7 @@ export const api = {
 
   // ---- intercept rules ----
   interceptRules: () => get<{ rules: InterceptRule[] }>("/intercept/rules").then((r) => arr(r.rules)),
+  interceptRuleStats: () => get<{ stats: InterceptRuleStats[] }>("/intercept/rules/stats").then((r) => arr(r.stats)),
   createInterceptRule: (rule: Omit<InterceptRule, "id" | "created_at" | "updated_at">) =>
     post<InterceptRule>("/intercept/rules", rule),
   updateInterceptRule: (id: number, rule: Omit<InterceptRule, "id" | "created_at" | "updated_at">) =>
@@ -1520,7 +1618,6 @@ export const api = {
   tokensByModel: (task: string) =>
     get<{ models: ModelTokenStat[] }>(`/llm/records/by-model?task=${encodeURIComponent(task)}`),
 
-
   // ---- WebShell 会话（页面侧）----
   // 会话库与 MCP（webshell_mcp.py）共用同一份 webshells.json；页面直接读写
   // 文件而不经 MCP 子进程，所以点一下就有响应。命令/上传/下载的载荷协议见 server/webshell.go。
@@ -1557,10 +1654,7 @@ export const api = {
     }),
   // 删除会话。opts.remote=true 会先进远端清痕迹（删马文件 + 上传残留 + 复查），
   // 清不干净时后端回 409 并保留登记（除非再传 force）。
-  webshellDeleteSession: (
-    name: string,
-    opts?: { remote?: boolean; force?: boolean; path?: string },
-  ) => {
+  webshellDeleteSession: (name: string, opts?: { remote?: boolean; force?: boolean; path?: string }) => {
     const qs = new URLSearchParams();
     if (opts?.remote) qs.set("remote", "1");
     if (opts?.force) qs.set("force", "1");

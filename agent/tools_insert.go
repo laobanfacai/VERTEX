@@ -643,6 +643,17 @@ func splitLines(s string) []string {
 // WorkerTools returns the tool set for a work agent.
 func (t *ToolSet) WorkerTools() []actool.CoreTool {
 	return append([]actool.CoreTool{
+		t.httpRequest(),
+		t.httpProbeTool(),
+		t.responseDiffTool(),
+		t.apiContractTool(),
+		t.jsAuditTool(),
+		t.saveEvidence(), t.listArtifacts(),
+		t.listenerStart(), t.listenerStop(), t.listenerSessions(),
+		t.sessionLogin(),
+		t.saveScript(), t.runScript(), t.pocScaffold(),
+		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
+		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),
 		// list_findings 保留：报漏洞前先查本任务已确认漏洞，避免重复上报同一漏洞。
 		t.listFindings(),
 		t.addFinding(), t.recordFact(),
@@ -663,6 +674,17 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 // MainAgentTools returns the human-interface tool set.
 func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 	return append([]actool.CoreTool{
+		t.httpRequest(),
+		t.httpProbeTool(),
+		t.responseDiffTool(),
+		t.apiContractTool(),
+		t.jsAuditTool(),
+		t.saveEvidence(), t.listArtifacts(),
+		t.listenerStart(), t.listenerStop(), t.listenerSessions(),
+		t.sessionLogin(),
+		t.saveScript(), t.runScript(), t.pocScaffold(),
+		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
+		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),
 		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
 		t.expandDigest(), // cold-digest §6.1
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.addHint(), t.addIntent(),

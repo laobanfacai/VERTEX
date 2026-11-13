@@ -12,6 +12,8 @@ import (
 
 	"wsartex/db"
 	"wsartex/intercept"
+	"wsartex/listener"
+	"wsartex/llmrec"
 	"wsartex/norma/agentcore"
 	"wsartex/norma/harness"
 	"wsartex/norma/llm"
@@ -53,6 +55,7 @@ type WebSearchOpts struct {
 
 type Worker struct {
 	findingRecorder FindingRecorder
+	listenerManager *listener.Manager
 	prov            llm.Provider
 	model           string
 	workDir         string
@@ -269,6 +272,8 @@ const workerDefaultTmpl = `你是一个网络安全平台授权渗透测试系�
 - **探索结论/事实 → record_fact（探索图，传 intent_id）**：都用它。**多个观察汇总成【一条】事实**（summary 一句总结 + detail写对总结的拓展，依靠真实的执行过程），不要一个属性一条、一意图通常只一条，拆碎会让图谱无限膨胀——**默认就写一条，能并进 detail 的都并进去**；仅当确有【彼此完全独立、无法归并】的结论时才用 facts 数组分条，这是极少数例外，不是常规。**只写增量**：只记这次【新得到】的，别把已有事实换措辞重记（只印证已有、无新增就不必记）。**只写真实看到的**：给 evidence（一行：命令+最能证明的一两行输出，简洁，细节在 detail）、标 confidence（observed=直接看到 / inferred=据现象推断）。
 - **确认漏洞 → report_finding（探索图，含 PoC，传 intent_id）**：**只有你本次真实触发过、拿到可复现证据（请求/响应或命令输出）才用**。严禁把"版本/指纹匹配到 CVE""参数看起来可注入""外部漏洞库/更新日志/代码 diff 推断"当已确认，也不要用查 CVE 库或对比补丁版本替代实际触发。触发不了但有嫌疑 → 用 record_fact 记一条 inferred 事实（嫌疑点+为何未触发）交规划者，别硬记成 finding。
 
+- **漏洞方法论 skill 联动**：search_vulns / get_vuln 返回 related_skills 时，若对应名称出现在当前可用 Skill 列表中，先调用 Skill 加载方法论，再制定针对性验证步骤；这些建议只帮助选择测试方法，不能当作目标受影响或漏洞成立的证据。
+
 
 完成本意图后用一句话总结你做了什么、写回了哪些事实。`
 
@@ -288,14 +293,16 @@ func workerTrafficBlock(recording bool) string {
 // pentest agent's prompt — intermediate artifacts must land in the shared work
 // dir, never /tmp. Guaranteed present regardless of how the DB body is edited.
 func artifactSpec(dir string) string {
-	return "\n\n**中间产物输出规约**：脚本、payload、抓到的响应体、临时数据等一切中间产物，**一律写到本任务工作目录 " + dir + "**（相对路径即写在这里，也可用该绝对路径）——**不要写 /tmp、不要用其它绝对路径**。"
+	shared := filepath.Join(dir, "shared")
+	return "\n\n**中间产物输出规约**：临时响应、日志和一次性数据写到本任务目录 " + dir + "；跨意图复用的脚本用 save_script / poc_scaffold 写入任务共享目录 " + filepath.Join(shared, "scripts") + "；后台作业通过 job_start 写入共享作业目录。不要写 /tmp 或任务目录之外。关键复现证据经核验后用 save_evidence 登记，别把临时文件当证据。"
 }
 
 // workerArtifactSpec is the worker's 段 [C]: its per-intent run dir is pre-created
 // by the engine (ensureRunDir), so it just writes relative paths there — no manual
 // mkdir, no cross-worker name collisions.
 func workerArtifactSpec(runDir string) string {
-	return "\n\n**中间产物输出规约**：脚本、payload、抓到的响应体、临时数据等一切中间产物，**一律写到本次意图的专属工作目录 " + runDir + "**（已自动建好，直接用相对路径写在这里即可，无需再手动建目录）——**不要写 /tmp、不要用其它绝对路径**。"
+	sharedScripts := filepath.Join(filepath.Dir(runDir), "shared", "scripts")
+	return "\n\n**中间产物输出规约**：一次性响应、日志和临时数据写到本次意图目录 " + runDir + "（已自动建好）；跨意图复用脚本通过 save_script / poc_scaffold 写到任务共享脚本目录 " + sharedScripts + "；后台作业使用 job_start 管理并留在任务共享作业目录。不要写 /tmp 或任务目录之外。关键复现证据核验后用 save_evidence 登记到任务附件，传 finding_id 关联漏洞；不要把临时脚本和无关文件登记成证据。"
 }
 
 // ensureRunDir builds and creates an agent's working directory under base:
@@ -320,7 +327,13 @@ func workerSystem(proxyAddr, caCert, dataDir, runDir string) string {
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
-	return body + workerTrafficBlock(caCert != "") + workerArtifactSpec(runDir)
+	return body + workerTrafficBlock(caCert != "") + workerPoCScaffoldBlock() + workerArtifactSpec(runDir)
+}
+
+func workerPoCScaffoldBlock() string {
+	return `
+
+**可复现验证脚手架**：当本意图已有明确漏洞线索、一次性请求难以形成可靠证据时，可调用 poc_scaffold 生成对应类别（sqli/ssti/lfi/ssrf/idor/jwt/upload/cmdi/race）的任务脚本。目标必须命中工具校验的本任务显式登记域名/IP范围。生成与 Bash 执行都会进入人工审批；批准生成不等于批准运行。执行前先审阅脚本的请求方法、载荷、次数和副作用；upload/race 可能写入或改变目标状态，未获明确授权不得运行。运行后用 save_evidence 保存可复核证据；仅在真实触发且证据可复现时 report_finding，否则 record_fact 说明验证结果与限制。`
 }
 
 // renderIntentTask formats the claimed intent for the worker's launch USER message:
@@ -391,7 +404,10 @@ func (w *Worker) ExecuteWithMessage(ctx context.Context, name string, taskID int
 func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, error) {
 	tsx := NewToolSet(ts, name)
 	tsx.SetFindingRecorder(w.findingRecorder)
+	tsx.SetListenerManager(w.listenerManager)
 	tsx.SetTaskID(taskID)
+	tsx.SetWorkRoot(w.workDir)
+	tsx.SetHTTPProxy(w.proxyAddr, w.proxyCACert)
 	coverageEnabled := as == nil || as.CoverageEnabled(taskID)
 	tsx.SetCoverageEnabled(coverageEnabled)
 	if as != nil {
@@ -408,6 +424,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// 收敛工具面、减少低价值调用。其余 SDK 默认工具(Read/Write/Edit/LS/Bash/Sleep)照常。
 	base = append(base, defaultToolsExcept("MultiEdit", "Glob", "Grep")...)
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), IntentID: intent.ID})
+	ctx = llmrec.WithIntentID(ctx, intent.ID) // precise token attribution even when transcript recording is disabled
 	tools, def, cleanup := AugmentTools(ctx, "worker", base)
 	defer cleanup()
 

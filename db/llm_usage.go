@@ -13,9 +13,10 @@ import (
 // only the dimensions needed to slice token spend (model / profile / task / agent),
 // never any prompt or response content.
 type LLMUsage struct {
-	TaskID        string `json:"task_id"`        // task registry id (matches llm_records.task_id)
-	ExplorationID int64  `json:"exploration_id"` // exploration id parsed from the session (0 = unknown/non-task)
-	Worker        string `json:"worker"`         // agent lane: worker / planner / mainagent / goals
+	TaskID        string `json:"task_id"`             // task registry id (matches llm_records.task_id)
+	ExplorationID int64  `json:"exploration_id"`      // exploration id parsed from the session (0 = unknown/non-task)
+	IntentID      int64  `json:"intent_id,omitempty"` // originating worker intent; 0 for planner/chat/legacy rows
+	Worker        string `json:"worker"`              // agent lane: worker / planner / mainagent / goals
 	Model         string `json:"model"`
 	ProfileName   string `json:"profile_name"`
 	LatencyMs     int    `json:"latency_ms"`
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     ts             TIMESTAMPTZ NOT NULL DEFAULT now(),
     task_id        TEXT,
     exploration_id BIGINT,
+    intent_id      BIGINT,
     worker         TEXT,
     model          TEXT,
     profile_name   TEXT,
@@ -45,6 +47,8 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 CREATE INDEX IF NOT EXISTS idx_llm_usage_task  ON llm_usage(task_id);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_model ON llm_usage(task_id, model);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_exp   ON llm_usage(exploration_id);
+ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS intent_id BIGINT;
+CREATE INDEX IF NOT EXISTS idx_llm_usage_task_intent ON llm_usage(task_id, intent_id);
 `
 
 // EnsureLLMUsageTable creates the llm_usage metering table if it does not exist.
@@ -71,11 +75,69 @@ func (d *DB) InsertLLMUsage(u *LLMUsage) error {
 		expID = u.ExplorationID
 	}
 	_, err := d.Exec(`
-INSERT INTO llm_usage(task_id, exploration_id, worker, model, profile_name, latency_ms, input_tokens, output_tokens, cache_read, cache_write, status)
-VALUES (NULLIF($1,''),$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),$6,$7,$8,$9,$10,$11)`,
-		u.TaskID, expID, u.Worker, u.Model, u.ProfileName,
+INSERT INTO llm_usage(task_id, exploration_id, intent_id, worker, model, profile_name, latency_ms, input_tokens, output_tokens, cache_read, cache_write, status)
+VALUES (NULLIF($1,''),$2,NULLIF($3,0),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,$8,$9,$10,$11,$12)`,
+		u.TaskID, expID, u.IntentID, u.Worker, u.Model, u.ProfileName,
 		u.LatencyMs, u.InputTokens, u.OutputTokens, u.CacheRead, u.CacheWrite, u.Status)
 	return err
+}
+
+// FindingTokenCost attributes worker token usage from a finding's producing intent(s).
+// When one intent produced multiple finding nodes, its usage is divided evenly so a
+// single scan is not counted in full against every finding.
+type FindingTokenCost struct {
+	FindingID    int64   `json:"finding_id"`
+	IntentCount  int64   `json:"intent_count"`
+	InputTokens  float64 `json:"input_tokens"`
+	OutputTokens float64 `json:"output_tokens"`
+	CacheRead    float64 `json:"cache_read_tokens"`
+	CacheWrite   float64 `json:"cache_write_tokens"`
+}
+
+func (d *DB) FindingTokenCost(findingID int64) (*FindingTokenCost, error) {
+	var out FindingTokenCost
+	out.FindingID = findingID
+	err := d.QueryRow(`
+WITH target AS (
+  SELECT f.id, f.task_id, f.node_id, t.exploration_id
+  FROM findings f LEFT JOIN tasks t ON t.id=f.task_id WHERE f.id=$1
+), source_intents AS (
+  SELECT DISTINCT e.src_id AS intent_id
+  FROM exploration_edges e JOIN target t ON e.exploration_id=t.exploration_id AND e.dst_id=t.node_id
+  WHERE e.rel=$2 AND t.node_id IS NOT NULL
+  UNION
+  SELECT DISTINCT u.intent_id
+  FROM finding_updates u JOIN target t ON u.finding_id=t.id
+  WHERE u.intent_id IS NOT NULL
+), finding_counts AS (
+  SELECT e.src_id AS intent_id, COUNT(DISTINCT e.dst_id)::numeric AS findings
+  FROM exploration_edges e
+  JOIN target t ON e.exploration_id=t.exploration_id
+  JOIN exploration_nodes n ON n.id=e.dst_id AND n.kind='finding'
+  WHERE e.rel=$2 GROUP BY e.src_id
+), usage AS (
+  SELECT u.intent_id, COUNT(*)::numeric AS calls,
+         SUM(u.input_tokens)::numeric AS input_tokens,
+         SUM(u.output_tokens)::numeric AS output_tokens,
+         SUM(u.cache_read)::numeric AS cache_read,
+         SUM(u.cache_write)::numeric AS cache_write
+  FROM llm_usage u JOIN target t ON u.exploration_id=t.exploration_id AND u.task_id=t.task_id::text
+  WHERE u.intent_id IS NOT NULL
+  GROUP BY u.intent_id
+)
+SELECT COUNT(DISTINCT s.intent_id),
+       COALESCE(SUM(COALESCE(u.input_tokens,0)/GREATEST(COALESCE(fc.findings,1),1)),0)::float8,
+       COALESCE(SUM(COALESCE(u.output_tokens,0)/GREATEST(COALESCE(fc.findings,1),1)),0)::float8,
+       COALESCE(SUM(COALESCE(u.cache_read,0)/GREATEST(COALESCE(fc.findings,1),1)),0)::float8,
+       COALESCE(SUM(COALESCE(u.cache_write,0)/GREATEST(COALESCE(fc.findings,1),1)),0)::float8
+FROM source_intents s
+LEFT JOIN finding_counts fc ON fc.intent_id=s.intent_id
+LEFT JOIN usage u ON u.intent_id=s.intent_id`, findingID, RelYields).
+		Scan(&out.IntentCount, &out.InputTokens, &out.OutputTokens, &out.CacheRead, &out.CacheWrite)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // TokenByModel aggregates a task's LLM token usage grouped by model, most-used

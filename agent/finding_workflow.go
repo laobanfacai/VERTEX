@@ -14,9 +14,14 @@ const findingIDGuidance = "\n\n**漏洞编号约定**：finding_id 是独立漏�
 // Consulted at assembly and again on writes so an already-running session
 // cannot keep binding after the user switches the feature off.
 var FindingTrafficBindingEnabled func() bool
+var CrossTaskFindingNotifyDedupEnabled func() bool
 
 func findingTrafficBindingEnabled() bool {
 	return FindingTrafficBindingEnabled != nil && FindingTrafficBindingEnabled()
+}
+
+func crossTaskFindingNotifyDedupEnabled() bool {
+	return CrossTaskFindingNotifyDedupEnabled != nil && CrossTaskFindingNotifyDedupEnabled()
 }
 
 // Applied after ToolResolve: user descriptions and prompts remain intact, while

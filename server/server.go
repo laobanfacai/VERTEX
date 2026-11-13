@@ -23,6 +23,7 @@ import (
 	"wsartex/db"
 	"wsartex/intercept"
 	"wsartex/knowledge"
+	"wsartex/listener"
 	"wsartex/llmpool"
 	"wsartex/llmrec"
 	"wsartex/norma/llm"
@@ -43,6 +44,7 @@ type Server struct {
 	factoryReset factoryResetControl
 	m            *Manager
 	engine       *Engine
+	listeners    *listener.Manager
 	ctx          context.Context
 	metricsMu    sync.Mutex
 	lastCPUAt    time.Time
@@ -152,11 +154,14 @@ type triggeredRun struct {
 }
 
 func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDir string) *Server {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	key, err := loadOrCreateJWTKey(keyDir, dataDir)
 	if err != nil {
 		log.Fatalf("[auth] JWT key: %v", err)
 	}
-	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, dataDir: dataDir, jwtKey: key, chatBusy: map[string]bool{},
+	s := &Server{m: m, engine: NewEngine(m), listeners: listener.NewManager(), ctx: ctx, skillDir: skillDir, dataDir: dataDir, jwtKey: key, chatBusy: map[string]bool{},
 		chatCancel: map[string]context.CancelCauseFunc{}, triggerQ: map[string][]triggeredRun{},
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
@@ -173,6 +178,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		}
 	}
 	s.initSideQuestions()
+	go func() {
+		<-ctx.Done()
+		s.listeners.CloseAll()
+	}()
 	// 熔断阈值/冷却是失败路径上的热参数，启动时把全局重试策略推给 Registry 一次；
 	// 之后每次保存策略再推一次（saveLLMRetryPolicy）。
 	s.applyRetryPolicy()
@@ -206,6 +215,16 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 				return "", false
 			}
 			return t, true
+		}
+		agent.PromptExtension = func(key string) string {
+			if key != "reporter" {
+				return ""
+			}
+			rs, err := m.pg.GetReportSettings()
+			if err != nil || rs == nil {
+				return agent.ReporterNarrativeStyleInstruction("conversational", true)
+			}
+			return agent.ReporterNarrativeStyleInstruction(rs.NarrativeStyle, rs.RedactInternalPaths)
 		}
 		// Wire DB-stored wrap-up (settlement) prompts. Empty column → built-in default.
 		agent.WrapupOverride = func(key string) (string, bool) {
@@ -254,9 +273,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// 漏洞 IM 推送投递引擎。与 Scheduler 并列但独立：推送的实时性要求(3s)
 		// 与触发器的业务节奏不同，且两者失败互不牵连——推送卡住不该影响 agent 触发。
 		go newNotifier(s).Run(s.ctx)
-		// Fill the tool cache for any enabled MCP that has none yet (notably the
-		// seeded browser MCP on first run). Async so it never blocks startup.
-		go s.discoverEmptyMCPsOnStartup()
+		// Probe every enabled MCP and refresh tool cache asynchronously; startup
+		// does not wait on potentially slow stdio/remote servers.
+		go s.discoverEnabledMCPsOnStartup()
 		logSink.SetDB(ctx, m.pg) // restore last 100 log rows and enable async persistence
 	}
 	// precedence: persisted DB config > env.
@@ -710,6 +729,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/system/metrics", s.systemMetrics)
+	mux.HandleFunc("GET /api/vulnintel/status", s.vulnIntelStatus)
+	mux.HandleFunc("POST /api/vulnintel/sync", s.vulnIntelSync)
 	mux.HandleFunc("GET /api/logs", s.getLogs)
 	mux.HandleFunc("GET /api/logs/history", s.getLogsHistory)
 	mux.HandleFunc("GET /api/logs/stream", s.streamLogs)
@@ -755,6 +776,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)
 	mux.HandleFunc("GET /api/tasks/{id}/intent-assets", s.taskIntentAssets)
+	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.listTaskArtifacts)
+	mux.HandleFunc("POST /api/tasks/{id}/artifacts/auto-bind", s.autoBindTaskArtifacts)
+	mux.HandleFunc("GET /api/listeners", s.listenerList)
+	mux.HandleFunc("POST /api/listeners", s.listenerStart)
+	mux.HandleFunc("GET /api/listeners/{name}", s.listenerSessions)
+	mux.HandleFunc("POST /api/listeners/{name}/stop", s.listenerStop)
+	mux.HandleFunc("GET /api/artifacts/{id}/download", s.downloadTaskArtifact)
+	mux.HandleFunc("GET /api/artifacts/{id}/preview", s.previewTaskArtifact)
+	mux.HandleFunc("DELETE /api/artifacts/{id}", s.deleteTaskArtifact)
 
 	// 工作空间文件管理器（针对 workDir）
 	mux.HandleFunc("GET /api/workspace/list", s.wsList)
@@ -791,6 +821,7 @@ func (s *Server) Handler() http.Handler {
 	// asset system
 	mux.HandleFunc("GET /api/assets", s.listAssets)
 	mux.HandleFunc("GET /api/assets/counts", s.assetCounts)
+	mux.HandleFunc("GET /api/assets/auth-health", s.assetAuthHealth)
 	mux.HandleFunc("POST /api/assets", s.insertAssets)
 	mux.HandleFunc("DELETE /api/assets", s.deleteAssets)
 
@@ -897,6 +928,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/findings/{id}/enrich", s.findingEnrich)
 	mux.HandleFunc("GET /api/findings/{id}/enrich/status", s.findingEnrichStatus)
 	mux.HandleFunc("GET /api/findings/{id}/enrichment", s.findingDetail)
+	mux.HandleFunc("GET /api/findings/{id}/updates", s.findingUpdates)
+	mux.HandleFunc("GET /api/findings/{id}/token-costs", s.findingTokenCosts)
+	mux.HandleFunc("GET /api/findings/{id}/merge-candidates", s.findingMergeCandidates)
+	mux.HandleFunc("POST /api/findings/{id}/merge", s.mergeFindings)
 	mux.HandleFunc("PATCH /api/findings/{id}/enrichment", s.findingUpdate)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
@@ -1010,6 +1045,7 @@ func (s *Server) Handler() http.Handler {
 
 	// 拦截规则管理
 	mux.HandleFunc("GET /api/intercept/rules", s.interceptListRules)
+	mux.HandleFunc("GET /api/intercept/rules/stats", s.interceptRuleStats)
 	mux.HandleFunc("POST /api/intercept/rules", s.interceptCreateRule)
 	mux.HandleFunc("PUT /api/intercept/rules/{id}", s.interceptUpdateRule)
 	mux.HandleFunc("DELETE /api/intercept/rules/{id}", s.interceptDeleteRule)
@@ -2179,6 +2215,32 @@ func (s *Server) findingStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, st)
+}
+
+func (s *Server) findingTokenCosts(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, 400, "bad finding id")
+		return
+	}
+	finding, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if finding == nil {
+		writeErr(w, 404, "finding not found")
+		return
+	}
+	cost, err := s.m.pg.FindingTokenCost(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"cost": cost,
+		"note": "仅统计可关联到产出意图的 worker token；同一意图产出多个漏洞时按漏洞数均分。规划阶段及旧版未记录意图归属的用量不计入；此处不估算货币费用。",
+	})
 }
 
 // getFinding returns one finding by its standalone-table id (DTO finding_id),
@@ -3458,6 +3520,7 @@ func (s *Server) settingsPayload() map[string]any {
 		// 漏洞 IM 推送的全局项。渠道本身是独立资源，走 /api/notify/* 管理；
 		// 这里只放「作用于全部渠道」的三项。
 		"notify_enabled":             s.m.pg.GetBool(settingNotifyEnabled, true),
+		"notify_cross_task_dedup":    s.m.pg.GetBool("notify_cross_task_dedup", true),
 		"notify_public_base_url":     notifyPublicBaseURL(s.m.pg),
 		"notify_digest_interval_min": notifyDigestIntervalMin(s.m.pg),
 	}
@@ -3533,9 +3596,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		XssAutoInjectEnable *bool   `json:"xss_auto_inject_enabled"`
 		// 漏洞 IM 推送的全局项。三者都由投递引擎每轮读一次，改完即时生效，
 		// 不需要重建 agent 或重启。
-		NotifyEnabled    *bool   `json:"notify_enabled"`
-		NotifyBaseURL    *string `json:"notify_public_base_url"`
-		NotifyDigestMins *int    `json:"notify_digest_interval_min"`
+		NotifyEnabled        *bool   `json:"notify_enabled"`
+		NotifyCrossTaskDedup *bool   `json:"notify_cross_task_dedup"`
+		NotifyBaseURL        *string `json:"notify_public_base_url"`
+		NotifyDigestMins     *int    `json:"notify_digest_interval_min"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -3587,6 +3651,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	// 推送全局项:投递引擎每轮重新读取,所以即时生效、无需重启。
 	if req.NotifyEnabled != nil {
 		if err := s.m.pg.SetBool(settingNotifyEnabled, *req.NotifyEnabled); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.NotifyCrossTaskDedup != nil {
+		if err := s.m.pg.SetBool("notify_cross_task_dedup", *req.NotifyCrossTaskDedup); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

@@ -401,8 +401,16 @@ func (s *Server) deleteTaskArchive(job *pgdb.TaskArchive) error {
 	if err != nil {
 		return err
 	}
+	artifactStage, err := stageTaskArtifacts(s.m.dir, strconv.FormatInt(job.TaskID, 10))
+	if err != nil {
+		if moved {
+			_ = os.Rename(staged, job.ArchivePath)
+		}
+		return err
+	}
 	_ = s.m.pg.UpdateTaskArchiveProgress(job.ID, "delete_metadata", 70)
 	if err := s.m.pg.DeleteTaskArchiveStub(job.ID); err != nil {
+		_ = artifactStage.rollback()
 		if moved {
 			_ = os.Rename(staged, job.ArchivePath)
 		}
@@ -412,6 +420,9 @@ func (s *Server) deleteTaskArchive(job *pgdb.TaskArchive) error {
 		if err := os.Remove(staged); err != nil && !os.IsNotExist(err) {
 			log.Printf("[task-archive] archived task %d metadata deleted; stale package cleanup failed: %v", job.TaskID, err)
 		}
+	}
+	if err := artifactStage.commit(); err != nil {
+		log.Printf("[task-archive] archived task %d metadata deleted; stale evidence cleanup failed: %v", job.TaskID, err)
 	}
 	return nil
 }

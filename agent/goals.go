@@ -31,6 +31,8 @@ const goalsDefaultTmpl = `你是渗透测试目标分解器。你的职责是从
 
 **目标 = 最终可交付/可核验的结果**
 
+**验收标准 criteria（每个目标必填）**：为每个目标给出 1-3 条可观察、可复核的完成条件。标准描述证据或状态，不描述攻击步骤；不得把“完成扫描/尝试利用”当成达成。只根据用户目标和已有事实写标准，信息不足时把“需操作者提供/确认的条件”明确写出，不要臆造账号、数量或授权范围。示例：目标“确认登录接口存在未授权访问” → criteria：“匿名请求返回成功状态，响应包含非公开业务字段；保存对应请求与响应证据”。
+
 **不是目标的内容（禁止列为子目标）**：
 - 信息收集、侦察、端点扫描
 - 漏洞分析与验证过程
@@ -70,6 +72,7 @@ const goalsScopeTail = `
 type GoalSpec struct {
 	Text      string `json:"text"`
 	VulnClass string `json:"vulnclass,omitempty"`
+	Criteria  string `json:"criteria,omitempty"`
 }
 
 // DecomposeGoals asks the LLM to break a pentest task goal into discrete,
@@ -172,10 +175,11 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 		var p struct {
 			Text      string `json:"text"`
 			VulnClass string `json:"vulnclass"`
+			Criteria  string `json:"criteria"`
 		}
 		_ = json.Unmarshal(n.Payload, &p)
 		if strings.TrimSpace(p.Text) != "" {
-			out = append(out, GoalSpec{Text: p.Text, VulnClass: p.VulnClass})
+			out = append(out, GoalSpec{Text: p.Text, VulnClass: p.VulnClass, Criteria: p.Criteria})
 		}
 	}
 	return out

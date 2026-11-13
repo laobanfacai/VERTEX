@@ -19,6 +19,7 @@ import type { Settings } from "@/lib/types";
 export default function SystemSettingsPage() {
   const [trafficCapture, setTrafficCapture] = React.useState(false);
   const [agentTrafficBinding, setAgentTrafficBinding] = React.useState(false);
+  const [crossTaskNotifyDedup, setCrossTaskNotifyDedup] = React.useState(true);
   const [webSearch, setWebSearch] = React.useState(false);
   const [backend, setBackend] = React.useState("ddgs");
   const [braveKeySet, setBraveKeySet] = React.useState(false);
@@ -56,6 +57,7 @@ export default function SystemSettingsPage() {
   const apply = React.useCallback((s: Settings) => {
     setTrafficCapture(!!s.traffic_capture);
     setAgentTrafficBinding(!!s.agent_traffic_binding);
+    setCrossTaskNotifyDedup(s.notify_cross_task_dedup !== false);
     setWebSearch(!!s.web_search_enabled);
     setBackend(s.web_search_backend || "ddgs");
     setBraveKeySet(!!s.brave_key_set);
@@ -150,6 +152,16 @@ export default function SystemSettingsPage() {
         toast.error(`保存失败：${(e as Error).message}`);
       })
       .finally(() => setSaving(false));
+  };
+
+  const toggleCrossTaskNotifyDedup = (v: boolean) => {
+    setCrossTaskNotifyDedup(v);
+    api.setSettings({ notify_cross_task_dedup: v }).then(apply).then(() => {
+      toast.success(v ? "已开启跨任务重复推送抑制（漏洞记录仍保留）" : "已关闭跨任务重复推送抑制");
+    }).catch((e) => {
+      setCrossTaskNotifyDedup(!v);
+      toast.error(`保存失败：${(e as Error).message}`);
+    });
   };
 
   const toggleInjectWorker = (v: boolean) => {
@@ -491,6 +503,19 @@ export default function SystemSettingsPage() {
               disabled={!loaded || saving}
               onCheckedChange={toggleAgentTrafficBinding}
             />
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base"><RadioTowerIcon className="size-4" />跨任务重复推送抑制</CardTitle>
+            <CardDescription>不同任务的漏洞记录始终各自保留。开启后，若同一漏洞指纹已在其他未删除任务中出现，只跳过重复的外部通知；不会删除、合并或隐藏当前任务证据。</CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="cross-task-notify-dedup" className="text-sm font-normal text-muted-foreground">
+              {crossTaskNotifyDedup ? "已开启 · 只抑制重复通知" : "已关闭 · 每个任务都正常推送"}
+            </Label>
+            <Switch id="cross-task-notify-dedup" checked={crossTaskNotifyDedup} disabled={!loaded} onCheckedChange={toggleCrossTaskNotifyDedup} />
           </CardContent>
         </Card>
 

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { PlusIcon, RefreshCwIcon, ServerIcon, Trash2Icon } from "lucide-react";
+import { CheckCircle2Icon, CircleAlertIcon, PlusIcon, RefreshCwIcon, ServerIcon, Trash2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +56,8 @@ export default function MCPPage() {
   const [tools, setTools] = React.useState<MCPTool[]>([]);
   const [toolsLoading, setToolsLoading] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [checkingId, setCheckingId] = React.useState<number | null>(null);
+  const [health, setHealth] = React.useState<Record<number, { ok: boolean; note: string }>>({});
 
   const load = React.useCallback(() => {
     api.agents().then(setAgents).catch(() => {});
@@ -194,6 +196,23 @@ export default function MCPPage() {
       toast.error("刷新失败：" + (e as Error).message);
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function checkServer(s: MCPServer) {
+    if (checkingId !== null) return;
+    setCheckingId(s.id);
+    try {
+      const discovered = await api.refreshMcpServer(s.id);
+      setHealth((current) => ({ ...current, [s.id]: { ok: true, note: `连接正常 · 已发现 ${discovered.length} 个工具` } }));
+      toast.success(`${s.name} 可用，发现 ${discovered.length} 个工具`);
+      load();
+    } catch (error) {
+      const message = (error as Error).message;
+      setHealth((current) => ({ ...current, [s.id]: { ok: false, note: `不可用 · ${message}` } }));
+      toast.error(`${s.name} 检查失败：${message}`);
+    } finally {
+      setCheckingId(null);
     }
   }
 
@@ -410,6 +429,28 @@ export default function MCPPage() {
               <p className="text-muted-foreground text-sm">
                 {s.tools && s.tools.length > 0 ? `${s.tools.length} 个工具` : "尚未发现工具"}
               </p>
+              <div className="flex min-w-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                <Button size="sm" variant="outline" disabled={!s.enabled || checkingId !== null} onClick={() => checkServer(s)}>
+                  <RefreshCwIcon className={checkingId === s.id ? "animate-spin" : ""} />
+                  {checkingId === s.id ? "检查中" : "检测实际可用性"}
+                </Button>
+                {health[s.id] ? (
+                  <span className={`flex min-w-0 items-center gap-1 text-xs ${health[s.id].ok ? "text-emerald-600" : "text-destructive"}`} title={health[s.id].note}>
+                    {health[s.id].ok ? <CheckCircle2Icon className="size-3.5 shrink-0" /> : <CircleAlertIcon className="size-3.5 shrink-0" />}
+                    <span className="truncate">{health[s.id].note}</span>
+                  </span>
+                ) : s.health_checked_at ? (
+                  <span className={`flex min-w-0 items-center gap-1 text-xs ${s.health_error ? "text-destructive" : "text-emerald-600"}`} title={s.health_error || "MCP tools/list 握手成功"}>
+                    {s.health_error ? <CircleAlertIcon className="size-3.5 shrink-0" /> : <CheckCircle2Icon className="size-3.5 shrink-0" />}
+                    <span className="truncate">
+                      {s.health_error ? `最近检查不可用 · ${s.health_error}` : `最近检查可用 · ${s.health_tool_count ?? 0} 个工具`}
+                      {` · ${new Date(s.health_checked_at).toLocaleString()}`}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground text-xs">尚未完成实际连接检查</span>
+                )}
+              </div>
               <div className="grid gap-2" onClick={(e) => e.stopPropagation()}>
                 <span className="text-muted-foreground text-xs">可见性（按 Agent 授权）</span>
                 <div className="flex flex-wrap gap-x-4 gap-y-2">

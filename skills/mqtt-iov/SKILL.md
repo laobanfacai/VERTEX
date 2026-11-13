@@ -1,6 +1,8 @@
 ---
 name: mqtt-iov
 description: 测试 MQTT broker 或车联网/IoT 后端（遥测、TSP 云、设备影子、按 VIN/设备 ID 下发指令）时调用。覆盖匿名接入、主题枚举、ACL 越权、弱口令、保留消息敏感信息、TLS 配置与 broker 版本漏洞。
+tags:
+  cwe: [CWE-284, CWE-862, CWE-306, CWE-798, CWE-319]
 ---
 
 # MQTT & 车联网（IoV）后端测试

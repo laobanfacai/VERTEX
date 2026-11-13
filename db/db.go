@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -312,6 +313,12 @@ ON CONFLICT (name) DO NOTHING`,
 	}
 	if err := d.seedDefaultInterceptRulesV4(); err != nil {
 		return fmt.Errorf("seed intercept rules v4: %w", err)
+	}
+	if err := d.seedDefaultInterceptRulesV5(); err != nil {
+		return fmt.Errorf("seed intercept rules v5: %w", err)
+	}
+	if err := d.seedDefaultInterceptRulesV6(); err != nil {
+		return fmt.Errorf("seed intercept rules v6: %w", err)
 	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
@@ -737,4 +744,66 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		}
 	}
 	return d.SetSetting("intercept_default_rules_v4", "done")
+}
+
+// seedDefaultInterceptRulesV5 adds an approval gate before AI agents open or
+// close a TCP callback listener. Existing user rules are never overwritten.
+func (d *DB) seedDefaultInterceptRulesV5() error {
+	const name = "[内置] 启停 TCP 回连接收器"
+	if _, err := d.Exec(`
+INSERT INTO intercept_rules(name,enabled,priority,match_target,match_type,pattern,action,message,timeout_enabled,timeout_seconds,timeout_action)
+SELECT $1,true,120,'tool_name','regex',$2,'ask',$3,true,180,'deny'
+WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name=$1)`,
+		name, `^listener_(?:start|stop)$`, "启停回连接收器会开放或关闭本机 TCP 端口；请确认授权范围、端口和防火墙设置。超时默认拒绝。",
+	); err != nil {
+		return fmt.Errorf("rule %q: %w", name, err)
+	}
+	return d.SetSetting("intercept_default_rules_v5", "done")
+}
+
+// seedDefaultInterceptRulesV6 adds the PoC-generation approval gate and makes
+// the listener/PoC tools enter the intercept system on installations that had
+// already saved a custom enabled-tools list.
+func (d *DB) seedDefaultInterceptRulesV6() error {
+	if v, _, err := d.GetSetting("intercept_default_rules_v6"); err != nil {
+		return err
+	} else if v == "done" {
+		return nil
+	}
+	const name = "[内置] 生成 PoC 脚手架"
+	if _, err := d.Exec(`
+INSERT INTO intercept_rules(name,enabled,priority,match_target,match_type,pattern,action,message,timeout_enabled,timeout_seconds,timeout_action)
+SELECT $1,true,125,'tool_name','regex',$2,'ask',$3,true,180,'deny'
+WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name=$1)`,
+		name, `^poc_scaffold$`, "生成可运行 PoC 脚本会触发主动 HTTP 验证；请核对目标授权、任务范围和脚本类别，超时默认拒绝。"); err != nil {
+		return fmt.Errorf("rule %q: %w", name, err)
+	}
+	if raw, ok, err := d.GetSetting("intercept_enabled_tools"); err != nil {
+		return err
+	} else if ok {
+		var names []string
+		if err := json.Unmarshal([]byte(raw), &names); err != nil {
+			return fmt.Errorf("decode intercept_enabled_tools: %w", err)
+		}
+		for _, required := range []string{"listener_start", "listener_stop", "poc_scaffold"} {
+			found := false
+			for _, existing := range names {
+				if existing == required {
+					found = true
+					break
+				}
+			}
+			if !found {
+				names = append(names, required)
+			}
+		}
+		b, err := json.Marshal(names)
+		if err != nil {
+			return err
+		}
+		if err := d.SetSetting("intercept_enabled_tools", string(b)); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting("intercept_default_rules_v6", "done")
 }

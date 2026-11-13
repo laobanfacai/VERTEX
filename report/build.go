@@ -50,6 +50,7 @@ func redactLines(in []string, dataDir string) []string {
 
 // FindingInput is one confirmed finding, flattened from a graph node.
 type FindingInput struct {
+	FindingID  int64 // standalone finding record id; used to attach task artifacts to the right report section
 	NodeID     int64 // exploration 节点 id：用于加载该漏洞的证据截图(finding_evidence)
 	VulnClass  string
 	Severity   string // high|medium|low|critical|info
@@ -67,8 +68,20 @@ type FindingInput struct {
 	// the AI is told to skip reconstructing it (saves tokens + can't fabricate). Empty =
 	// fall back to AI-reconstructed test_process / PoC.
 	Reproduction json.RawMessage
+	Retests      []RetestReportInput
 	CreatedAt    time.Time
 	Enrichment   *Enrichment // pre-loaded persisted enrichment; when set the AI call is skipped
+}
+
+// RetestReportInput contains user-visible retest results; private notes and source snapshots stay internal.
+type RetestReportInput struct {
+	Status     string
+	Verdict    string
+	Summary    string
+	Evidence   string
+	Error      string
+	CreatedAt  time.Time
+	FinishedAt *time.Time
 }
 
 // Reproduction is the structured 复现过程 captured in-situ by the agent (mirrors the
@@ -114,11 +127,26 @@ type GenInput struct {
 	CVSSVersion         string
 	Personnel           []PersonInput // from report settings; empty → neutral default
 	Findings            []FindingInput
+	Artifacts           []ArtifactInput
 	AssetCounts         map[string]int
 	SkillDir            string // platform skill root; enables editable report-generation skill
 	DataDir             string // platform data dir; used to redact internal scratch paths from client reports
 	NarrativeStyle      string
 	RedactInternalPaths bool
+}
+
+// ArtifactInput is a task attachment included in generated deliverables.
+type ArtifactInput struct {
+	ID        int64
+	FindingID *int64
+	Name      string
+	Kind      string
+	MediaType string
+	SizeBytes int64
+	SHA256    string
+	SourceURL string
+	Note      string
+	Path      string // verified local artifact file, used only while assembling the report
 }
 
 // BuildDoc assembles the report JSON: skeleton defaults + AI-written narrative
@@ -149,6 +177,9 @@ func BuildDoc(ctx context.Context, pg *db.DB, in *GenInput) *reportDoc {
 		Methodology:      toNameDesc(sk.Methodology),
 		Tools:            toNameDesc(sk.Tools),
 		Standards:        sk.Standards,
+	}
+	for _, a := range in.Artifacts {
+		doc.Artifacts = append(doc.Artifacts, reportArtifact{ID: a.ID, FindingID: a.FindingID, Name: a.Name, Kind: a.Kind, MediaType: a.MediaType, SizeBytes: a.SizeBytes, SHA256: a.SHA256, SourceURL: a.SourceURL, Note: a.Note, Path: a.Path})
 	}
 
 	// --- AI: report-level narrative only (背景/服务结果/整改结论；有兜底，永不空白) ---
@@ -227,6 +258,17 @@ func BuildDoc(ctx context.Context, pg *db.DB, in *GenInput) *reportDoc {
 				dataDir = ""
 			}
 			detail := assembleVuln(loc, gf.f, gf.enr, fmt.Sprintf("3.%d.%d", secIdx, vi+1), dataDir, evByStep)
+			for _, artifact := range in.Artifacts {
+				if artifact.FindingID == nil || *artifact.FindingID != gf.f.FindingID {
+					continue
+				}
+				caption := fmt.Sprintf("%s #%d · %s", pick(loc, "任务附件", "任務附件", "Task attachment"), artifact.ID, artifact.Name)
+				if artifact.Kind == "image" && artifact.Path != "" {
+					detail.TestProcess = append(detail.TestProcess, procBlock{Type: "image", Path: artifact.Path, Caption: caption})
+				} else {
+					detail.TestProcess = append(detail.TestProcess, procBlock{Type: "text", Content: caption + "（详见任务证据附件清单）"})
+				}
+			}
 			sd.Vulns = append(sd.Vulns, detail)
 			remItems = append(remItems, remedyRow{
 				Idx: len(remItems) + 1, Object: vulnObject(loc, detail.Title, detail.Target),
@@ -255,6 +297,18 @@ func assembleVuln(loc string, f FindingInput, enr Enrichment, secNo, dataDir str
 		SecNo: secNo, Title: title,
 		Severity: severityName(loc, f.Severity), Target: target, URL: target,
 		FoundDate: f.CreatedAt.Format("2006-01-02"), FixStatus: statusPending(loc),
+	}
+	for _, retest := range f.Retests {
+		date := retest.CreatedAt
+		if retest.FinishedAt != nil {
+			date = *retest.FinishedAt
+		}
+		d.Retests = append(d.Retests, retestDetail{
+			Status: retestStatusLabel(loc, retest.Status), Verdict: retestVerdictLabel(loc, retest.Verdict),
+			Summary:  redactInternalPaths(retest.Summary, dataDir),
+			Evidence: redactInternalPaths(retest.Evidence, dataDir),
+			Error:    redactInternalPaths(retest.Error, dataDir), Date: date.Format("2006-01-02 15:04:05"),
+		})
 	}
 	if len(enr.Description) > 0 {
 		d.Description = enr.Description
@@ -298,6 +352,37 @@ func assembleVuln(loc string, f FindingInput, enr Enrichment, secNo, dataDir str
 		d.CVSSMetrics = m
 	}
 	return d
+}
+
+func retestStatusLabel(loc, status string) string {
+	switch status {
+	case "pending":
+		return pick(loc, "等待执行", "等待執行", "Queued")
+	case "running":
+		return pick(loc, "复测中", "複測中", "In progress")
+	case "completed":
+		return pick(loc, "已完成", "已完成", "Completed")
+	case "failed":
+		return pick(loc, "失败", "失敗", "Failed")
+	default:
+		return status
+	}
+}
+
+func retestVerdictLabel(loc, verdict string) string {
+	switch verdict {
+	case "reproduced":
+		return pick(loc, "仍可复现", "仍可複現", "Still reproducible")
+	case "fixed":
+		return pick(loc, "已修复", "已修復", "Fixed")
+	case "inconclusive":
+		return pick(loc, "无法确认", "無法確認", "Inconclusive")
+	default:
+		if verdict == "" {
+			return pick(loc, "未形成结论", "未形成結論", "No verdict")
+		}
+		return verdict
+	}
 }
 
 // ---- grouping ----

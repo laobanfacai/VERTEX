@@ -7,9 +7,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"wsartex/db"
 	"wsartex/knowledge"
+	"wsartex/listener"
 	acperm "wsartex/norma/permission"
 	actool "wsartex/norma/tool"
 )
@@ -53,12 +55,14 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 // ToolSet exposes the PG-backed dual graph (asset + exploration) to an LLM agent.
 // One ToolSet is created per planner/worker run; per-run signals live here.
 type ToolSet struct {
-	findingRecorder FindingRecorder
-	as              *db.AssetStore   // asset store (optional; nil = asset tools not available)
-	cs              *db.CompanyStore // company store (optional)
-	ts              *db.ExplorationStore
-	worker          string
-	taskID          int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
+	findingRecorder  FindingRecorder
+	artifactRecorder ArtifactRecorder
+	listenerManager  *listener.Manager
+	as               *db.AssetStore   // asset store (optional; nil = asset tools not available)
+	cs               *db.CompanyStore // company store (optional)
+	ts               *db.ExplorationStore
+	worker           string
+	taskID           int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
 	// zero value (all existing ToolSet constructions) means ENABLED — matching the
 	// DB default (true). When true: graphOverviewData drops the coverage block, the
@@ -68,10 +72,15 @@ type ToolSet struct {
 	// ownerNode is the exploration node that writes attach to: assets this run
 	// touches get anchored to it as lineage/provenance (NOT visibility — the asset
 	// graph is global and shared). Worker = its claimed intent; planner = begin root.
-	ownerNode int64
-	GoalMet   bool
-	Reason    string
-	writes    WriteCounts
+	ownerNode       int64
+	GoalMet         bool
+	Reason          string
+	workRoot        string
+	httpProxyAddr   string
+	httpProxyCACert string
+	httpJarsMu      sync.Mutex
+	httpJars        map[string]*persistentCookieJar
+	writes          WriteCounts
 	// killWork, if set, terminates a running work by intent id (engine callback,
 	// wired by the planner). nil = the kill_work tool reports unavailable.
 	killWork func(intentID int64) error
@@ -187,6 +196,15 @@ func sharedKnowledgeStore() *knowledge.Service {
 // SetTaskID sets the PG task id on this ToolSet so that report_finding can
 // dual-write to the standalone findings table (which survives task deletion).
 func (t *ToolSet) SetTaskID(id int64) { t.taskID = id }
+
+// SetWorkRoot scopes persistent task job files under the existing task workspace.
+func (t *ToolSet) SetWorkRoot(root string) { t.workRoot = root }
+
+// SetHTTPProxy routes native HTTP tools through the same recording/egress proxy
+// used by Bash and WebFetch. caCert is the local MITM CA path when capture is on.
+func (t *ToolSet) SetHTTPProxy(addr, caCert string) {
+	t.httpProxyAddr, t.httpProxyCACert = strings.TrimSpace(addr), strings.TrimSpace(caCert)
+}
 
 // SetCoverageEnabled records whether this task has the asset-coverage feature on
 // (default enabled). Passing false makes graphOverviewData omit the coverage block
@@ -379,7 +397,7 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	for _, g := range goals {
 		var p map[string]any
 		_ = json.Unmarshal(g.Payload, &p)
-		gsum = append(gsum, map[string]any{"id": g.ID, "state": g.State, "text": p["text"]})
+		gsum = append(gsum, map[string]any{"id": g.ID, "state": g.State, "text": p["text"], "criteria": p["criteria"]})
 	}
 	out["goals"] = gsum
 	// hints: 人类/主 agent 通过 add_hint 挂上图的战略提示；folded in so the
@@ -725,7 +743,7 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 			var payload map[string]any
 			_ = json.Unmarshal(goal.Payload, &payload)
 			goalSummary = append(goalSummary, inheritedMap(map[string]any{
-				"id": goal.ID, "state": goal.State, "text": budget.take(payload["text"], 400),
+				"id": goal.ID, "state": goal.State, "text": budget.take(payload["text"], 400), "criteria": budget.take(payload["criteria"], 400),
 			}, source.Task.TaskID))
 		}
 		item["goals"] = goalSummary
@@ -1039,10 +1057,54 @@ func (t *ToolSet) nodeDetail() actool.CoreTool {
 
 // intentItem 是 add_intent 批量/单条的一条探索方向。
 type intentItem struct {
-	Summary   string            `json:"summary"`
-	AssetIDs  []json.RawMessage `json:"asset_ids"`
-	ParentIDs []json.RawMessage `json:"parent_ids"`
-	Priority  int               `json:"priority"`
+	Summary              string            `json:"summary"`
+	AssetIDs             []json.RawMessage `json:"asset_ids"`
+	ParentIDs            []json.RawMessage `json:"parent_ids"`
+	Priority             int               `json:"priority"`
+	ChainParentFindingID int64             `json:"chain_parent_finding_id,omitempty"`
+}
+
+// highFindingFollowup returns a bounded verification intent tailored to the
+// finding class. It stays within the same authorized assets and never expands
+// into persistence, bulk data collection, or lateral movement.
+func highFindingFollowup(severity string) string { return highFindingFollowupFor("", severity) }
+
+func highFindingFollowupFor(vulnClass, severity string) string {
+	switch strings.ToLower(strings.TrimSpace(severity)) {
+	case "critical", "high":
+		base := "独立复核该高危发现：仅在已授权资产和原有测试边界内，核对触发条件、对照结果与可观察影响；保留请求数和样本上限，避免扩大范围。"
+		switch strings.ToLower(strings.TrimSpace(vulnClass)) {
+		case "sqli", "sql injection", "sql注入", "sql injection (sqli)":
+			return base + " SQL 注入只用数据库身份/版本函数证明可执行性，不读取业务表数据。"
+		case "idor", "broken access control", "越权", "未授权访问":
+			return base + " 只用操作者提供的测试身份做成对对照，不枚举或读取真实用户数据。"
+		case "ssrf", "server-side request forgery":
+			return base + " SSRF 仅用操作者控制的外部 canary 域名验证；不探测内网、云元数据或本机服务。"
+		case "file upload", "upload", "文件上传":
+			return base + " 上传验证只使用无害标记文件，确认后清理；不执行上传内容或建立 WebShell。"
+		case "rce", "cmdi", "command injection", "命令注入", "命令执行":
+			return base + " 仅运行只读身份类命令证明执行能力；不读敏感文件、不写入、不持久化、不提权、不横向移动。"
+		default:
+			return base + " 采用低影响、只读方式验证；不写入/删除数据、持久化、提权、横向移动或收集业务数据。若无法安全复现，标注待人工确认。"
+		}
+	default:
+		return ""
+	}
+}
+
+func hasFindingFollowup(nodes []*db.Node, findingID int64) bool {
+	for _, n := range nodes {
+		if n.Kind != db.KindIntent {
+			continue
+		}
+		var p struct {
+			ParentID int64 `json:"chain_parent_finding_id"`
+		}
+		if json.Unmarshal(n.Payload, &p) == nil && p.ParentID == findingID {
+			return true
+		}
+	}
+	return false
 }
 
 // addOneIntent 创建一条意图节点并连上游血缘，返回 id。
@@ -1085,6 +1147,9 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		}
 	}
 	payload := map[string]any{"summary": it.Summary}
+	if it.ChainParentFindingID > 0 {
+		payload["chain_parent_finding_id"] = it.ChainParentFindingID
+	}
 	if len(anchors) > 0 {
 		payload["asset_ids"] = anchors
 	}
@@ -1175,12 +1240,12 @@ func (t *ToolSet) listGoals() actool.CoreTool {
 }
 
 func (t *ToolSet) proveGoal() actool.CoreTool {
-	return t.writeExpTool("prove_goal", "当你判断某个发现/事实证明了某个目标达成时调用：把证据节点连到目标节点，并标记目标 met。",
+	return t.writeExpTool("prove_goal", "只有 evidence 明确满足目标 criteria 验收标准时调用：把证据节点连到目标并标记 met。criteria 要求操作者确认而尚未确认时不得调用。reason 必须说明证据如何满足标准。",
 		obj(map[string]any{
 			"goal_id":     idp("目标节点 id"),
 			"evidence_id": idp("证明它的发现/事实节点 id"),
 			"reason":      str("为什么这个证据满足该目标"),
-		}, "goal_id", "evidence_id"),
+		}, "goal_id", "evidence_id", "reason"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				GoalID     json.RawMessage `json:"goal_id"`
@@ -1192,9 +1257,19 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			if goal == 0 || ev == 0 {
 				return actool.Errorf("goal_id 和 evidence_id 必填"), nil
 			}
+			if strings.TrimSpace(a.Reason) == "" {
+				return actool.Errorf("reason 必填：说明证据如何满足目标的验收标准"), nil
+			}
 			goalNode, err := t.ts.GetNode(goal)
 			if err != nil || goalNode == nil || goalNode.Kind != db.KindGoal {
 				return actool.Errorf("goal_id 必须是本任务的目标节点（关联任务目标只读）"), nil
+			}
+			var goalPayload struct {
+				Criteria string `json:"criteria"`
+			}
+			_ = json.Unmarshal(goalNode.Payload, &goalPayload)
+			if goalCriteriaNeedsOperator(goalPayload.Criteria) {
+				return actool.Errorf("该目标的验收标准仍待操作者确认；确认并更新 criteria 后才能标记达成"), nil
 			}
 			evidenceNode, err := t.ts.GetNodeWithSources(ev)
 			if err != nil || evidenceNode == nil || (evidenceNode.Kind != db.KindFact && evidenceNode.Kind != db.KindFinding) {
@@ -1226,6 +1301,10 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 		})
 }
 
+func goalCriteriaNeedsOperator(criteria string) bool {
+	return strings.Contains(strings.TrimSpace(criteria), "待操作者确认")
+}
+
 func (t *ToolSet) goalMet() actool.CoreTool {
 	return writeTool("goal_met", "【立即结束整个任务】——仅当你确认任务的【全部目标都已真正达成、整体收官】时才调（注意是任务【整体】完成；仅仅达成了其中某一个目标/某一个 flag/某一个漏洞【不算】——那种情况用 prove_goal 标记该目标即可）。⚠️它不是用来“结束本轮规划”的：本轮没有新意图要派、或在等 worker 产出，都【直接结束本轮即可，不要调本工具】（0 个意图是完全正常的）。正常判定优先用 prove_goal 逐个证明目标；goal_met 只是绕过逐个证明、直接从全局收官的手段。",
 		obj(map[string]any{"reason": str("达成理由（必须是目标真正达成的证据，不能是“本轮无新方向”这类结束本轮的理由）")}, "reason"),
@@ -1241,20 +1320,32 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 // --- worker write tools ---
 
 func (t *ToolSet) addFinding() actool.CoreTool {
-	return writeTool("report_finding", "记录确认的漏洞，用 evidence 提供命令输出、日志等可验证证据。任务上下文传当前 intent_id。返回的 finding_id 是独立漏洞记录 ID，finding_node_id 是探索节点 ID（第一行保留该节点编号）。", obj(map[string]any{
+	return writeTool("report_finding", "记录确认的漏洞，用 evidence 提供命令输出、日志等可验证证据。任务上下文传当前 intent_id。系统按根因标识、CVE，或端点+HTTP 方法+参数识别同任务重复项；端点的查询值不参与匹配，不同参数或方法会分开。无端点时才使用漏洞名称+类别+资产。重复确认会并入原记录并追加证据；返回 duplicate=true 时复用原 finding_id 和 finding_node_id。merge_candidates 是弱匹配，只供人工复核，不能当作已确认重复。", obj(map[string]any{
 		"vulnclass": str("漏洞类别"), "name": str("漏洞名称"), "severity": str("critical|high|medium|low"), "summary": str("发现摘要"),
 		"intent_id": idp("当前任务的意图 id"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "受影响资产 id"},
+		"root_cause_key":   str("可选：同一根因的稳定标识，例如组件名+缺陷编号；谨慎填写，错误复用会合并记录"),
+		"endpoint":         str("可选：确认漏洞的 URL 或路径，例 /api/item"),
+		"http_method":      str("可选：HTTP 方法，例 GET/POST；未知时省略"),
+		"parameter":        str("可选：相关参数名，多个用逗号分隔；值不参与匹配"),
 		"evidence":         str("证据/PoC 文本"),
 		"evidence_hint_id": idp("可选：本任务中对应此漏洞的提示节点 ID，自动携带其结构化 traffic_refs；不能引用继承提示或其他漏洞的提示"),
 		"traffic_refs": map[string]any{"type": "array", "description": "可选；HTTP/HTTPS 漏洞先检索并逐条核实请求/响应确实支持漏洞结论，再按复现顺序填写真实 ID。TCP 等非 HTTP 漏洞、未采集或找不到确切记录时省略或传 []，不阻止上报；可在 evidence 说明原因并提供其他可验证证据。不要猜测 ID、按域名/时间推定关联或仅为补包重复探测。用途 baseline 正常对照 / proof 漏洞证明 / verification 补充验证 / supporting 辅助证据。",
 			"items": obj(map[string]any{"traffic_id": str("traffic_search 返回的真实流量 ID"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("该流量如何支持漏洞结论")}, "traffic_id")},
 	}, "vulnclass", "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		var a struct {
-			VulnClass, Name, Severity, Summary, Evidence string
-			IntentID                                     json.RawMessage   `json:"intent_id"`
-			AssetIDs                                     []json.RawMessage `json:"asset_ids"`
-			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
-			EvidenceHintID                               json.RawMessage   `json:"evidence_hint_id"`
+			VulnClass      string            `json:"vulnclass"`
+			Name           string            `json:"name"`
+			Severity       string            `json:"severity"`
+			Summary        string            `json:"summary"`
+			Evidence       string            `json:"evidence"`
+			RootCauseKey   string            `json:"root_cause_key"`
+			Endpoint       string            `json:"endpoint"`
+			HTTPMethod     string            `json:"http_method"`
+			Parameter      string            `json:"parameter"`
+			IntentID       json.RawMessage   `json:"intent_id"`
+			AssetIDs       []json.RawMessage `json:"asset_ids"`
+			TrafficRefs    []db.TrafficRef   `json:"traffic_refs"`
+			EvidenceHintID json.RawMessage   `json:"evidence_hint_id"`
 		}
 		if err := json.Unmarshal(in, &a); err != nil {
 			return actool.Errorf(err.Error()), nil
@@ -1277,7 +1368,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if err != nil {
 			return actool.Errorf(err.Error()), nil
 		}
-		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs)}
+		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs), RootCauseKey: a.RootCauseKey, Endpoint: a.Endpoint, HTTPMethod: a.HTTPMethod, Parameter: a.Parameter, CrossTaskNotifyDedup: crossTaskFindingNotifyDedupEnabled()}
 		var recorded *db.RecordedFinding
 		if t.findingRecorder != nil {
 			recorded, err = t.findingRecorder.Record(ctx, input, refs)
@@ -1288,6 +1379,36 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		}
 		if err != nil {
 			return actool.Errorf(err.Error()), nil
+		}
+		followupStatus := "not_required"
+		if followup := highFindingFollowupFor(a.VulnClass, a.Severity); followup != "" && recorded.NodeID > 0 {
+			followupStatus = "skipped_unscoped"
+			assetIDs := pidList(a.AssetIDs)
+			intentID := input.IntentID
+			if intentID <= 0 {
+				intentID = t.ownerNode
+			}
+			if len(assetIDs) == 0 && intentID > 0 {
+				if parent, e := t.ts.GetNodeWithSources(intentID); e == nil && parent != nil {
+					assetIDs = append(assetIDs, parent.Anchors...)
+				}
+			}
+			if len(assetIDs) > 0 {
+				intents, listErr := t.ts.ListByKind(db.KindIntent, 0)
+				if listErr == nil && !hasFindingFollowup(intents, recorded.NodeID) {
+					parents, _ := json.Marshal([]int64{recorded.NodeID})
+					assets, _ := json.Marshal(assetIDs)
+					if _, e := t.addOneIntent(intentItem{Summary: followup, Priority: 9, ParentIDs: []json.RawMessage{parents}, AssetIDs: []json.RawMessage{assets}, ChainParentFindingID: recorded.NodeID}); e == nil {
+						followupStatus = "created"
+					} else {
+						followupStatus = "failed"
+					}
+				} else if listErr == nil {
+					followupStatus = "already_exists"
+				} else {
+					followupStatus = "failed"
+				}
+			}
 		}
 		if t.notifyFinding != nil {
 			iid := input.IntentID
@@ -1308,13 +1429,23 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			*db.RecordedFinding
 			EvidenceStatus string `json:"evidence_status"`
 			EvidenceNote   string `json:"evidence_note,omitempty"`
-		}{RecordedFinding: recorded, EvidenceStatus: "bound"}
+			FollowupStatus string `json:"followup_status"`
+		}{RecordedFinding: recorded, EvidenceStatus: "bound", FollowupStatus: followupStatus}
 		if len(recorded.Traffic.Bindings) == 0 {
 			result.EvidenceStatus = "not_bound"
 			result.EvidenceNote = "漏洞已保存，未绑定流量。TCP/无包情形可正常继续；若已有核实的 HTTP 流量，请用可用的 bind_finding_traffic 或漏洞页面补绑，再完成证据交接。不要重复创建漏洞。"
 			if !findingTrafficBindingEnabled() {
 				result.EvidenceNote = "漏洞已保存。Agent 自动绑定流量已关闭，可在页面人工关联流量。"
 			}
+		}
+		if recorded.Duplicate {
+			result.EvidenceNote += "本次结果与同任务已有漏洞匹配，证据已追加到原记录和时间线；请继续下一项工作，不要重复创建该漏洞。"
+		}
+		if len(recorded.MergeCandidates) > 0 {
+			result.EvidenceNote += fmt.Sprintf("另有疑似重复记录待人工复核（finding_id: %v）；这些只是弱匹配候选，不代表确认重复，请勿自动合并。", recorded.MergeCandidates)
+		}
+		if len(recorded.CrossTaskDupTasks) > 0 {
+			result.EvidenceNote += fmt.Sprintf("该漏洞指纹在其他任务（task_id: %v）已有记录，本次只抑制重复推送，当前任务记录和证据仍完整保留。", recorded.CrossTaskDupTasks)
 		}
 		raw, _ := json.Marshal(result)
 		return actool.Text(fmt.Sprintf("finding recorded: %d\n%s", recorded.NodeID, raw)), nil
@@ -1339,8 +1470,13 @@ type factItem struct {
 // recordOneFact 写一条 fact 节点并连到意图（intent→yields→fact）。defaultIntent 为
 // 批量时的默认意图（本条未给 intent_id 时用）。
 func (t *ToolSet) recordOneFact(it factItem, defaultIntent int64) (int64, error) {
+	id, _, _, err := t.recordOneFactWithNovelty(it, defaultIntent)
+	return id, err
+}
+
+func (t *ToolSet) recordOneFactWithNovelty(it factItem, defaultIntent int64) (int64, bool, string, error) {
 	if strings.TrimSpace(it.Summary) == "" {
-		return 0, fmt.Errorf("summary 不能为空")
+		return 0, false, "", fmt.Errorf("summary 不能为空")
 	}
 	payload := map[string]any{"summary": it.Summary}
 	if it.Detail != "" {
@@ -1359,23 +1495,90 @@ func (t *ToolSet) recordOneFact(it factItem, defaultIntent int64) (int64, error)
 	if intent > 0 {
 		node, err := t.ts.GetNode(intent)
 		if err != nil || node == nil || node.Kind != db.KindIntent {
-			return 0, fmt.Errorf("intent_id 必须是本任务的意图（关联任务意图只读）")
+			return 0, false, "", fmt.Errorf("intent_id 必须是本任务的意图（关联任务意图只读）")
 		}
+	}
+	lowNovelty, noveltyReason := false, ""
+	if strings.TrimSpace(it.Evidence) == "" {
+		lowNovelty = true
+		noveltyReason = "missing_evidence"
+	}
+	if recent, err := t.ts.ListByKind(db.KindFact, 200); err == nil {
+		bestID, bestScore := int64(0), 0.0
+		for _, old := range recent {
+			var previous struct {
+				Summary string `json:"summary"`
+			}
+			if json.Unmarshal(old.Payload, &previous) != nil {
+				continue
+			}
+			score := factSummarySimilarity(it.Summary, previous.Summary)
+			if score > bestScore {
+				bestID, bestScore = old.ID, score
+			}
+		}
+		if bestScore >= 0.85 {
+			lowNovelty = true
+			if noveltyReason != "" {
+				noveltyReason += ","
+			}
+			noveltyReason += "similar_summary"
+			payload["similar_fact_id"] = bestID
+			payload["similarity"] = bestScore
+		}
+	}
+	if lowNovelty {
+		payload["low_novelty"] = true
+		payload["low_novelty_reason"] = noveltyReason
 	}
 	// a fact is its OWN node kind (distinct from a vuln finding).
 	id, err := t.ts.AddNode(db.KindFact, payload, 5, "confirmed", t.worker, pidList(it.AssetIDs))
 	if err != nil {
-		return 0, err
+		return 0, false, "", err
 	}
 	if intent > 0 {
 		_ = t.ts.Link(intent, db.RelYields, id) // chain: intent -> fact
 	}
-	t.writes.Facts++
-	return id, nil
+	if !lowNovelty {
+		t.writes.Facts++
+	}
+	return id, lowNovelty, noveltyReason, nil
+}
+
+func factSummarySimilarity(a, b string) float64 {
+	grams := func(s string) map[string]struct{} {
+		runes := make([]rune, 0, len(s))
+		for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+			if !unicode.IsSpace(r) {
+				runes = append(runes, r)
+			}
+		}
+		set := make(map[string]struct{}, len(runes))
+		if len(runes) == 1 {
+			set[string(runes)] = struct{}{}
+		}
+		for i := 0; i+1 < len(runes); i++ {
+			set[string(runes[i:i+2])] = struct{}{}
+		}
+		return set
+	}
+	left, right := grams(a), grams(b)
+	if len(left) == 0 || len(right) == 0 {
+		return 0
+	}
+	intersection := 0
+	for gram := range left {
+		if _, ok := right[gram]; ok {
+			intersection++
+		}
+	}
+	union := len(left) + len(right) - intersection
+	return float64(intersection) / float64(union)
 }
 
 func (t *ToolSet) recordFact() actool.CoreTool {
 	return t.writeExpTool("record_fact", "把探索【事实/结论】写入探索图，连到产生它的意图（intent_id）。用于记录探索结果——包括指纹/枚举等【正向结论】，和'端口关闭'/'参数不可注入'/'未发现登录入口'等【否定结论】。\n"+
+		"系统会把 summary 与近期事实比较：字符二元组 Jaccard 相似度 ≥0.85，或缺少 evidence，会标记 low_novelty；事实仍保存供追溯，但不会计入本次任务的有效产出。请优先写入有新信息且带关键证据的事实。\n"+
 		"⚠️一次探索的多个观察要【汇总成一条事实】，不要拆成多条，可以合并成一条事实的就尽量用一条事实表示：summary=对本次结论的总结性一句话，detail=相关细节（可含多个具体项）。例：指纹意图→一条事实 {summary:'识别了 X 站点的技术栈与响应特征', detail:'nginx 1.25 / Vue3 / 200 / title=.. / body_len=..'}，而不是状态码、指纹、标题各记一条。一条意图通常只产出一条事实，拆太碎会让图谱无限膨胀。\n"+
 		"★facts 数组用于一次写多条【彼此不同】的结论（每条可省略 intent_id，默认用顶层 intent_id）。返回 ids 数组，与 facts 等长同序。\n"+
 		"⚠️只写你在工具输出里【真实看到】的结论，不要脑补。evidence 与 confidence 用来防止不准确的结论污染图谱：\n"+
@@ -1406,24 +1609,34 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 
 			ids := make([]int64, len(items))
 			errs := map[string]string{}
+			lowNovelty := map[string]map[string]any{}
 			for i, it := range items {
-				id, err := t.recordOneFact(it, defaultIntent)
+				id, low, reason, err := t.recordOneFactWithNovelty(it, defaultIntent)
 				if err != nil {
 					errs[strconv.Itoa(i)] = err.Error()
 					continue
 				}
 				ids[i] = id
+				if low {
+					lowNovelty[strconv.Itoa(i)] = map[string]any{"id": id, "reason": reason, "counted_as_output": false}
+				}
 			}
 
 			if !batch { // 单条：保持原返回
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
+				if info, low := lowNovelty["0"]; low {
+					return actool.Text(fmt.Sprintf("fact recorded: %d; low_novelty=%v; persisted but not counted as task output", ids[0], info["reason"])), nil
+				}
 				return actool.Text(fmt.Sprintf("fact recorded: %d", ids[0])), nil
 			}
 			out := map[string]any{"ids": ids}
 			if len(errs) > 0 {
 				out["errors"] = errs
+			}
+			if len(lowNovelty) > 0 {
+				out["low_novelty"] = lowNovelty
 			}
 			return jsonResult(out)
 		})
@@ -1465,6 +1678,7 @@ func (t *ToolSet) addOneHint(it hintItem) (int64, error) {
 type goalItem struct {
 	Text      string `json:"text"`
 	VulnClass string `json:"vulnclass"`
+	Criteria  string `json:"criteria"`
 }
 
 // addOneGoal 挂一条 goal 节点(open)到探索图:连到任务根(origin fact,rel spawns)。
@@ -1476,6 +1690,11 @@ func (t *ToolSet) addOneGoal(it goalItem) (int64, error) {
 		return 0, fmt.Errorf("text 不能为空")
 	}
 	payload := map[string]any{"text": text}
+	if criteria := strings.TrimSpace(it.Criteria); criteria != "" {
+		payload["criteria"] = criteria
+	} else {
+		payload["criteria"] = db.PendingGoalCriteria
+	}
 	if vc := strings.TrimSpace(it.VulnClass); vc != "" {
 		payload["vulnclass"] = vc
 	}
@@ -1501,9 +1720,10 @@ func (t *ToolSet) setGoals() actool.CoreTool {
 			"★优先批量:多个目标放进 goals 数组一次提交,返回 ids 与之等长同序(失败项 id=0,详情见 errors)。单条则省略 goals 直接给顶层 text。\n"+
 			"vulnclass 可选:对应漏洞类(如 SQLi/IDOR),业务逻辑类目标留空。目标是否达成由系统判定标记 met,本工具只负责新增。",
 		obj(map[string]any{
-			"goals":     map[string]any{"type": "array", "description": "【优先用这个】要新增的目标数组,按顺序处理。每个元素:text(必填,一个独立可验证的最终目标)+ vulnclass(可选)。返回 ids 与本数组等长、同序。", "items": map[string]any{"type": "object"}},
+			"goals":     map[string]any{"type": "array", "description": "目标数组。每项包含 text(最终结果)、criteria(可观察且可复核的验收证据，信息不足时标出待确认条件，不要臆造)、vulnclass(可选)。", "items": map[string]any{"type": "object"}},
 			"text":      str("[单条] 一个独立可验证的最终目标"),
 			"vulnclass": str("[单条] 对应漏洞类(若明确),如 SQLi/IDOR;业务逻辑目标可留空"),
+			"criteria":  str("[单条] 可观察且可复核的验收条件；未知条件明确标为待操作者确认"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.ts == nil {
@@ -2056,6 +2276,11 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 // PlannerTools is the read + intent-generation + goal-judgement tool set.
 func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	return append([]actool.CoreTool{
+		t.httpRequest(),
+		t.sessionLogin(),
+		t.saveScript(), t.runScript(),
+		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
+		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),
 		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
 		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
 		t.expandDigest(),

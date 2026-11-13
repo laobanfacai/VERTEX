@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"wsartex/agent"
@@ -19,8 +21,9 @@ import (
 	"wsartex/enrich"
 	"wsartex/guard"
 	"wsartex/intercept"
-	"wsartex/traffic"
 	actool "wsartex/norma/tool"
+	"wsartex/traffic"
+	"wsartex/vulnintel"
 )
 
 // Task is one engagement: a description + goal + its own exploration store,
@@ -216,12 +219,18 @@ type DeleteTaskResult struct {
 // Manager owns the PostgreSQL data source (asset graph + every task's exploration
 // graph + config) and the in-memory set of task handles.
 type Manager struct {
-	dir         string
-	pg          *pgdb.DB
-	assets      *pgdb.AssetStore
-	traffic     *traffic.Traffic       // process-wide recording proxy (may be nil)
-	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
-	interceptor *intercept.Interceptor // user-configured tool-call interception rules
+	dir             string
+	pg              *pgdb.DB
+	assets          *pgdb.AssetStore
+	traffic         *traffic.Traffic // process-wide recording proxy (may be nil)
+	enrich          *enrich.Engine   // engine-side asset auto-completion (DNS/HTTP)
+	vulnIntel       *vulnintel.Store
+	vulnCancel      context.CancelFunc
+	vulnWG          sync.WaitGroup
+	vulnSyncMu      sync.Mutex
+	vulnFastSyncing atomic.Bool
+	vulnSyncing     atomic.Bool
+	interceptor     *intercept.Interceptor // user-configured tool-call interception rules
 
 	companyMu sync.Mutex // serializes task/company-scope commits with live handle registration
 	// taskStateMu preserves commit order between PostgreSQL lifecycle writes and
@@ -374,6 +383,8 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		log.Printf("[llmusage] create table: %v", err)
 	}
 	m := &Manager{dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg)}
+	m.vulnIntel = vulnintel.New(pg)
+	agent.SetVulnIntelStore(m.vulnIntel)
 	if proxyAddr != "" {
 		tr, err := traffic.Open(filepath.Join(dir, "traffic"), proxyAddr)
 		if err != nil {
@@ -443,6 +454,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// egress value so a session's "actual exit" label matches reality.
 	setWebshellPlatformEgress(m.globalProxy)
 	m.enrich = enrich.New(m.assets, m.ProxyAddr, 4)
+	m.startVulnIntelSync()
 	// Reconcile the seeded browser MCP with the persisted capture state, so a
 	// restart with capture already on keeps Playwright routed through the proxy.
 	m.syncBrowserMCPProxy()
@@ -807,10 +819,20 @@ func (m *Manager) SetGlobalProxy(raw string) error {
 func (m *Manager) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.vulnCancel != nil {
+		m.vulnCancel()
+	}
+	m.vulnWG.Wait()
+	var shutdownErr error
+	for _, task := range m.tasks {
+		if id, err := strconv.ParseInt(task.ID, 10, 64); err == nil {
+			shutdownErr = errors.Join(shutdownErr, agent.StopTaskJobs(m.dir, id))
+		}
+	}
 	if m.traffic != nil {
 		m.traffic.Close()
 	}
-	return m.pg.Close()
+	return errors.Join(shutdownErr, m.pg.Close())
 }
 
 // isTerminalStatus reports whether a task status is terminal (done/failed/timeout).
@@ -1457,12 +1479,19 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 		m.forgetTask(id, n)
 		return result, nil
 	}
+	if err := agent.StopTaskJobs(m.dir, n); err != nil {
+		return result, fmt.Errorf("stop task background jobs before deletion: %w", err)
+	}
 
 	var fileStage *taskFileDeleteStage
+	artifactStage, err := stageTaskArtifacts(m.dir, id)
+	if err != nil {
+		return result, err
+	}
 	if opts.DeleteFiles {
 		fileStage, err = stageTaskFiles(m.dir, id, registered.ExplorationID)
 		if err != nil {
-			return result, err
+			return result, rollbackTaskDelete(err, nil, fileStage, artifactStage)
 		}
 		result.FilesDeleted = fileStage.deleted
 	}
@@ -1487,7 +1516,7 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 		n, opts.DeleteAssets, opts.DeleteFindings, opts.DeleteLLMRecords, prepare,
 	)
 	if err != nil {
-		return result, rollbackTaskDelete(err, trafficStage, fileStage)
+		return result, rollbackTaskDelete(err, trafficStage, fileStage, artifactStage)
 	}
 	result.AssetsDeleted = dbResult.AssetsDeleted
 	result.AssetsDetached = dbResult.AssetsDetached
@@ -1509,6 +1538,11 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 			finalizeErrs = append(finalizeErrs, fmt.Errorf("finalize task file deletion: %w", err))
 		}
 	}
+	if artifactStage != nil {
+		if err := artifactStage.commit(); err != nil {
+			finalizeErrs = append(finalizeErrs, fmt.Errorf("finalize task artifact deletion: %w", err))
+		}
+	}
 	m.forgetTask(id, n)
 	if err := errors.Join(finalizeErrs...); err != nil {
 		return result, &taskDeleteCommittedError{err: err}
@@ -1526,7 +1560,7 @@ func (e *taskDeleteCommittedError) Error() string {
 
 func (e *taskDeleteCommittedError) Unwrap() error { return e.err }
 
-func rollbackTaskDelete(cause error, trafficStage *traffic.HostDeleteStage, fileStage *taskFileDeleteStage) error {
+func rollbackTaskDelete(cause error, trafficStage *traffic.HostDeleteStage, fileStage *taskFileDeleteStage, artifactStage *taskArtifactDeleteStage) error {
 	errs := []error{cause}
 	// Reverse the preparation order. Both restorations are attempted even if the
 	// first one fails, and errors.Join preserves the original PostgreSQL error.
@@ -1540,7 +1574,63 @@ func rollbackTaskDelete(cause error, trafficStage *traffic.HostDeleteStage, file
 			errs = append(errs, fmt.Errorf("restore task files after task delete failure: %w", err))
 		}
 	}
+	if artifactStage != nil {
+		if err := artifactStage.rollback(); err != nil {
+			errs = append(errs, fmt.Errorf("restore task artifacts after task delete failure: %w", err))
+		}
+	}
 	return errors.Join(errs...)
+}
+
+type taskArtifactDeleteStage struct {
+	original string
+	staged   string
+}
+
+func stageTaskArtifacts(dataDir, taskID string) (*taskArtifactDeleteStage, error) {
+	root := filepath.Join(dataDir, "evidence", "task-artifacts")
+	original := filepath.Join(root, taskID)
+	info, err := os.Lstat(original)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("task artifact directory is not a regular directory")
+	}
+	tmp, err := os.MkdirTemp(root, ".delete-")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Remove(tmp); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(original, tmp); err != nil {
+		return nil, err
+	}
+	return &taskArtifactDeleteStage{original: original, staged: tmp}, nil
+}
+
+func (s *taskArtifactDeleteStage) rollback() error {
+	if s == nil {
+		return nil
+	}
+	if err := os.Rename(s.staged, s.original); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *taskArtifactDeleteStage) commit() error {
+	if s == nil {
+		return nil
+	}
+	if err := os.RemoveAll(s.staged); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) forgetTask(id string, numericID int64) {
@@ -1830,12 +1920,17 @@ func (t *Task) NotifyGoalDeleted(text string) {
 // the planner so the next round spells out the old→new change. The event survives an
 // early-returning terminal round (drain happens after the gate).
 func (t *Task) NotifyGoalEdited(oldText, newText string) {
+	t.NotifyGoalEditedWithCriteria(oldText, newText, "", "")
+}
+
+func (t *Task) NotifyGoalEditedWithCriteria(oldText, newText, oldCriteria, newCriteria string) {
 	oldText, newText = strings.TrimSpace(oldText), strings.TrimSpace(newText)
+	oldCriteria, newCriteria = strings.TrimSpace(oldCriteria), strings.TrimSpace(newCriteria)
 	if newText == "" {
 		return
 	}
 	t.trigMu.Lock()
-	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "goal_edited", OldGoal: oldText, NewGoal: newText})
+	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "goal_edited", OldGoal: oldText, NewGoal: newText, OldCriteria: oldCriteria, NewCriteria: newCriteria})
 	t.trigMu.Unlock()
 	t.Notify()
 }

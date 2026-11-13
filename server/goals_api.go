@@ -46,6 +46,7 @@ func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text      string `json:"text"`
 		VulnClass string `json:"vulnclass"`
+		Criteria  string `json:"criteria"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, 400, "invalid JSON")
@@ -56,7 +57,11 @@ func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "目标内容不能为空")
 		return
 	}
-	payload := map[string]any{"text": text}
+	criteria := strings.TrimSpace(body.Criteria)
+	if criteria == "" {
+		criteria = db.PendingGoalCriteria
+	}
+	payload := map[string]any{"text": text, "criteria": criteria}
 	if vc := strings.TrimSpace(body.VulnClass); vc != "" {
 		payload["vulnclass"] = vc
 	}
@@ -100,6 +105,7 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text      string `json:"text"`
 		VulnClass string `json:"vulnclass"`
+		Criteria  string `json:"criteria"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, 400, "invalid JSON")
@@ -119,13 +125,17 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "目标不存在")
 		return
 	}
-	oldText := goalDTO(node).Text
-	if err := t.Store.UpdateGoalPayload(gid, text, strings.TrimSpace(body.VulnClass)); err != nil {
+	oldGoal := goalDTO(node)
+	if err := t.Store.UpdateGoalPayload(gid, text, strings.TrimSpace(body.VulnClass), strings.TrimSpace(body.Criteria)); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	t.NotifyGoalEdited(oldText, text) // 记「人修改了目标由 old 变为 new」触发并唤醒 planner
-	s.reviveTask(t)                   // 与新增一致:复活任务据新目标重判
+	newCriteria := strings.TrimSpace(body.Criteria)
+	if newCriteria == "" {
+		newCriteria = db.PendingGoalCriteria
+	}
+	t.NotifyGoalEditedWithCriteria(oldGoal.Text, text, oldGoal.Criteria, newCriteria)
+	s.reviveTask(t) // 与新增一致:复活任务据新目标重判
 	updated, _ := t.Store.GetNode(gid)
 	if updated == nil {
 		writeErr(w, 500, "目标更新后读取失败")

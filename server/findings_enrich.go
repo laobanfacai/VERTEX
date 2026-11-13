@@ -7,11 +7,13 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"wsartex/db"
 	"wsartex/report"
@@ -142,6 +144,123 @@ func (s *Server) findingDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	repro := s.findingReproduction(f)
 	writeJSON(w, 200, map[string]any{"finding": findingFromDB(f, s.resolveAssetIDs(f.AssetIDs)), "enrichment": dtoFromEnrichment(enr), "reproduction": repro})
+}
+
+// GET /api/findings/{id}/updates — append-only discovery/evidence timeline.
+func (s *Server) findingUpdates(w http.ResponseWriter, r *http.Request) {
+	id, ok := nodeIDFromPath(r)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "无效的 finding id")
+		return
+	}
+	f, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if f == nil {
+		writeErr(w, http.StatusNotFound, "未找到漏洞")
+		return
+	}
+	updates, err := s.m.pg.ListFindingUpdates(id, 200)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": updates})
+}
+
+func (s *Server) findingMergeCandidates(w http.ResponseWriter, r *http.Request) {
+	id, ok := nodeIDFromPath(r)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "无效的 finding id")
+		return
+	}
+	f, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if f == nil {
+		writeErr(w, http.StatusNotFound, "未找到漏洞")
+		return
+	}
+	items, err := s.m.pg.ListFindingMergeCandidates(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		out = append(out, map[string]any{"finding": findingFromDB(item.Finding, s.resolveAssetIDs(item.Finding.AssetIDs)), "reason": item.Reason})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (s *Server) mergeFindings(w http.ResponseWriter, r *http.Request) {
+	targetID, ok := nodeIDFromPath(r)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "无效的 finding id")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	var req struct {
+		SourceIDs []string `json:"source_finding_ids"`
+		Reason    string   `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+		} else {
+			writeErr(w, http.StatusBadRequest, "bad json: "+err.Error())
+		}
+		return
+	}
+	if len(req.SourceIDs) == 0 || len(req.SourceIDs) > 20 {
+		writeErr(w, http.StatusBadRequest, "请选择 1 至 20 条待合并记录")
+		return
+	}
+	sourceIDs := make([]int64, 0, len(req.SourceIDs))
+	for _, raw := range req.SourceIDs {
+		parsed, parseErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if parseErr != nil || parsed <= 0 {
+			writeErr(w, http.StatusBadRequest, "source_finding_ids 包含无效 ID")
+			return
+		}
+		sourceIDs = append(sourceIDs, parsed)
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(req.Reason)) > 4000 {
+		writeErr(w, http.StatusBadRequest, "合并说明最多 4000 字")
+		return
+	}
+	target, err := s.m.pg.GetFinding(targetID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if target == nil {
+		writeErr(w, http.StatusNotFound, "未找到目标漏洞")
+		return
+	}
+	if target.TaskID == nil || *target.TaskID <= 0 {
+		writeErr(w, http.StatusConflict, "没有所属任务的漏洞不能合并")
+		return
+	}
+	merged, err := s.m.pg.MergeFindingsInto(r.Context(), *target.TaskID, targetID, sourceIDs, req.Reason)
+	if err != nil {
+		if errors.Is(err, db.ErrFindingNotFound) {
+			writeErr(w, http.StatusNotFound, "目标漏洞已不存在")
+			return
+		}
+		if errors.Is(err, db.ErrFindingMergeConflict) {
+			writeErr(w, http.StatusConflict, err.Error())
+		} else {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, findingFromDB(merged, s.resolveAssetIDs(merged.AssetIDs)))
 }
 
 // resolveFindingTraffic resolves a finding's reproduction steps to real recorded

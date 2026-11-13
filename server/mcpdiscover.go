@@ -49,11 +49,13 @@ func connectMCP(ctx context.Context, m *db.MCPServer) (mcpClient, error) {
 func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error {
 	cl, err := connectMCP(ctx, m)
 	if err != nil {
+		_ = s.m.pg.SaveMCPHealth(m.ID, "连接失败", 0)
 		return err
 	}
 	defer cl.Close()
 	ts, err := cl.Tools(ctx)
 	if err != nil {
+		_ = s.m.pg.SaveMCPHealth(m.ID, "tools/list 失败", 0)
 		return err
 	}
 	tools := make([]db.MCPTool, 0, len(ts))
@@ -61,24 +63,28 @@ func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error
 		tools = append(tools, db.MCPTool{Name: t.Name(), Description: t.Description()})
 	}
 	if err := s.m.pg.SaveMCPTools(m.ID, tools); err != nil {
+		_ = s.m.pg.SaveMCPHealth(m.ID, "工具列表缓存失败", 0)
+		return err
+	}
+	if err := s.m.pg.SaveMCPHealth(m.ID, "", len(tools)); err != nil {
 		return err
 	}
 	log.Printf("[mcp] %s 发现 %d 个工具并已缓存", m.Name, len(tools))
 	return nil
 }
 
-// discoverEmptyMCPsOnStartup fills the tool cache for any enabled MCP that has none
-// yet (notably the seeded browser MCP on first run). Runs sequentially in one
-// goroutine so we never spawn many stdio servers (npx) at once, and never blocks
-// startup. Best-effort: a failure leaves the cache empty to retry next start.
-func (s *Server) discoverEmptyMCPsOnStartup() {
+// discoverEnabledMCPsOnStartup checks every enabled MCP so stale cached tools
+// aren't mistaken for a live service after a restart/configuration change. Runs
+// sequentially in one goroutine to avoid spawning many stdio servers (npx) at once
+// and never blocks startup.
+func (s *Server) discoverEnabledMCPsOnStartup() {
 	servers, err := s.m.pg.ListMCP()
 	if err != nil {
 		log.Printf("[mcp] 启动自动发现: 读取列表失败: %v", err)
 		return
 	}
 	for _, m := range servers {
-		if !m.Enabled || len(m.Tools) > 0 {
+		if !m.Enabled {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
