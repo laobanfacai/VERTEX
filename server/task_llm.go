@@ -562,6 +562,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	tx := transcript.NewStore(filepath.Join(s.m.dir, "transcripts"))
 	window := workerRuntime.CompactionWindow()
 	wk := agent.NewWorker(workerRuntime, "task-router", s.m.dir, tx, window, s.agentMaxTurns("worker"))
+	wk.SetAssetInserted(s.m.QueueVulnIntelAssetLink)
 	wk.SetFindingRecorder(s.evidenceStore())
 	wk.SetListenerManager(s.listeners)
 	wk.SetCompactionWindowResolver(workerRuntime.CompactionWindow)

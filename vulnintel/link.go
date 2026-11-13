@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -26,6 +27,17 @@ type AssetVulnMatch struct {
 	KEV      bool     `json:"kev"`
 	Score    *float64 `json:"cvss_score,omitempty"`
 	Product  string   `json:"product"`
+	Version  string   `json:"version,omitempty"`
+}
+
+var assetVersionPattern = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])v?(\d+(?:\.\d+){1,3}(?:[-+][a-z0-9.]+)?)`)
+
+func versionFromTechnology(s string) string {
+	m := assetVersionPattern.FindStringSubmatch(s)
+	if len(m) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(m[1])
 }
 
 // AssetLinkResult 是一次联动的统计。
@@ -105,23 +117,23 @@ func isVersionish(s string) bool {
 // 缩写映射是必须的:真实世界的资产指纹写 "httpd",而 CPE product 是
 // "http_server"——纯 token 交集永远空。积累自真实资产清单,增量维护。
 var techAliases = map[string][]string{
-	"httpd":     {"http_server"},
-	"http":      {"http_server"},
-	"iis":       {"internet_information_services"},
-	"exchange":  {"exchange_server"},
-	"sqlserver": {"sql_server"},
+	"httpd":           {"http_server"},
+	"http":            {"http_server"},
+	"iis":             {"internet_information_services"},
+	"exchange":        {"exchange_server"},
+	"sqlserver":       {"sql_server"},
 	"activedirectory": {"active_directory"},
-	"win":    {"windows"},
-	"winserver": {"windows"},
-	"cent":   {"centos"},
-	"ubuntu": {"ubuntu_linux"},
-	"debian": {"debian_linux"},
-	"vmwareesxi": {"esxi"},
-	"tomcat": {"apache_tomcat"},
-	"struts": {"apache_struts"},
-	"log4j":  {"apache_log4j"},
-	"spring": {"vmware_Spring", "pivotal_Spring", "spring_framework"},
-	"nginx":  {"nginx"},
+	"win":             {"windows"},
+	"winserver":       {"windows"},
+	"cent":            {"centos"},
+	"ubuntu":          {"ubuntu_linux"},
+	"debian":          {"debian_linux"},
+	"vmwareesxi":      {"esxi"},
+	"tomcat":          {"apache_tomcat"},
+	"struts":          {"apache_struts"},
+	"log4j":           {"apache_log4j"},
+	"spring":          {"vmware_Spring", "pivotal_Spring", "spring_framework"},
+	"nginx":           {"nginx"},
 }
 
 // cpeTokens:product 段 + 下划线合并形态 + 常见缩写别名。
@@ -160,14 +172,65 @@ func cpeTokens(product string) []string {
 // returns per-task matches. The caller (server) owns hint creation via its own
 // exploration stores.
 func (s *Store) LinkAssetsToVulns(ctx context.Context, since time.Time) (*AssetLinkResult, error) {
-	// 候选 CVE:新同步的;KEV 优先、分数次之。数量锚在可跑完的量级。
-	cveRows, err := s.db.QueryContext(ctx, `
+	// 先读取资产，再按资产实际指纹检索 CPE product。若只查最近修改/KEV，
+	// 全量情报同步过的旧 CVE 永远不会和稍后发现的资产关联。
+	type assetRow struct {
+		ID    int64
+		Techs []string
+		Tasks []int64
+	}
+	aRows, err := s.db.QueryContext(ctx, `
+SELECT a.id, COALESCE(array_to_json(a.technologies)::text, '[]'),
+       COALESCE((SELECT array_to_json(array_agg(DISTINCT l.task_id)) FROM task_asset_links l WHERE l.asset_id = a.id), '[]')
+FROM assets a WHERE a.type='service'`)
+	if err != nil {
+		return nil, fmt.Errorf("query assets: %w", err)
+	}
+	assets := []assetRow{}
+	productTokens := map[string]bool{}
+	for aRows.Next() {
+		var r assetRow
+		var techs, tasks []byte
+		if err := aRows.Scan(&r.ID, &techs, &tasks); err == nil {
+			_ = json.Unmarshal(techs, &r.Techs)
+			_ = json.Unmarshal(tasks, &r.Tasks)
+			assets = append(assets, r)
+			for _, tech := range r.Techs {
+				for _, token := range techTokens(tech) {
+					if usableProductLookupToken(token) {
+						productTokens[token] = true
+					}
+				}
+			}
+		}
+	}
+	if err := aRows.Err(); err != nil {
+		_ = aRows.Close()
+		return nil, fmt.Errorf("iterate assets: %w", err)
+	}
+	_ = aRows.Close()
+	if len(productTokens) == 0 {
+		return &AssetLinkResult{ScannedAssets: len(assets), Matches: []AssetVulnMatch{}}, nil
+	}
+	products := make([]string, 0, len(productTokens))
+	for token := range productTokens {
+		products = append(products, token)
+	}
+
+	// 按组件名找已同步的所有 CVE。since 仍支持调用方做增量筛选；server
+	// 传 zero time 做资产识别时的全量历史匹配。
+	candidateQuery := `
 SELECT c.cve_id, c.severity, c.cvss_score, c.kev, p.product
 FROM vuln_cves c
 JOIN vuln_cpe_products p ON p.cve_id = c.cve_id
-WHERE c.kev = true OR c.modified_at > $1 OR c.kev_date_added > $1
-ORDER BY c.kev DESC, COALESCE(c.cvss_score, 0) DESC
-LIMIT 500`, since)
+WHERE p.product = ANY($1::text[])`
+	args := []any{products}
+	if !since.IsZero() {
+		candidateQuery += ` AND (c.kev = true OR c.modified_at > $2 OR c.kev_date_added > $2)`
+		args = append(args, since)
+	}
+	candidateQuery += ` ORDER BY c.kev DESC, COALESCE(c.cvss_score, 0) DESC LIMIT 5000`
+	cveRows, err := s.db.QueryContext(ctx, candidateQuery, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query candidate cves: %w", err)
 	}
@@ -189,31 +252,6 @@ LIMIT 500`, since)
 		return &AssetLinkResult{Matches: []AssetVulnMatch{}}, nil
 	}
 
-	// assets 一次拉齐(全库 service 行数有限,fingerprint match 在 Go 做)。
-	type assetRow struct {
-		ID    int64
-		Techs []string
-		Tasks []int64
-	}
-	aRows, err := s.db.QueryContext(ctx, `
-SELECT a.id, COALESCE(array_to_json(a.technologies)::text, '[]'),
-       COALESCE((SELECT array_to_json(array_agg(DISTINCT l.task_id)) FROM task_asset_links l WHERE l.asset_id = a.id), '[]')
-FROM assets a WHERE a.type='service'`)
-	if err != nil {
-		return nil, fmt.Errorf("query assets: %w", err)
-	}
-	assets := []assetRow{}
-	for aRows.Next() {
-		var r assetRow
-		var techs, tasks []byte
-		if err := aRows.Scan(&r.ID, &techs, &tasks); err == nil {
-			_ = json.Unmarshal(techs, &r.Techs)
-			_ = json.Unmarshal(tasks, &r.Tasks)
-			assets = append(assets, r)
-		}
-	}
-	aRows.Close()
-
 	res := &AssetLinkResult{ScannedAssets: len(assets), Matches: []AssetVulnMatch{}}
 	// token → 命中该 token 的 CVE 行。一次建索引,资产匹配时 O(1) 查表。
 	//
@@ -234,14 +272,17 @@ FROM assets a WHERE a.type='service'`)
 	for _, a := range assets {
 		var hitCVEs []cveRow
 		seenCVE := map[string]bool{}
+		versions := map[string]string{}
 		for _, tech := range a.Techs {
 			for _, tok := range techTokens(tech) {
 				for _, c := range tokIndex[tok] {
-					if seenCVE[c.CVEID] {
-						continue
+					if !seenCVE[c.CVEID] {
+						seenCVE[c.CVEID] = true
+						hitCVEs = append(hitCVEs, c)
+						versions[c.CVEID] = versionFromTechnology(tech)
+					} else if versions[c.CVEID] == "" {
+						versions[c.CVEID] = versionFromTechnology(tech)
 					}
-					seenCVE[c.CVEID] = true
-					hitCVEs = append(hitCVEs, c)
 				}
 			}
 		}
@@ -254,6 +295,7 @@ FROM assets a WHERE a.type='service'`)
 				res.Matches = append(res.Matches, AssetVulnMatch{
 					CVEID: c.CVEID, AssetID: a.ID, TaskID: taskID,
 					Severity: c.Severity, KEV: c.KEV, Score: c.Score, Product: c.Product,
+					Version: versions[c.CVEID],
 				})
 			}
 		}
@@ -261,6 +303,18 @@ FROM assets a WHERE a.type='service'`)
 	log.Printf("[vulnintel] asset link: scanned=%d matched=%d matches=%d cve=%d",
 		res.ScannedAssets, res.MatchedAssets, len(res.Matches), len(cves))
 	return res, nil
+}
+
+func usableProductLookupToken(token string) bool {
+	if len(token) < 3 {
+		return false
+	}
+	switch token {
+	case "apache", "microsoft", "server", "http", "https", "web", "service", "linux":
+		return false
+	default:
+		return true
+	}
 }
 
 // FormatHint 组装一条 hint 文本(同一资产多个 CVE 聚合为一条,kev 在前)。
@@ -285,6 +339,9 @@ func FormatHint(m []AssetVulnMatch, assetID int64) string {
 			b.WriteString("; ")
 		}
 		fmt.Fprintf(&b, "%s(%s", x.CVEID, x.Severity)
+		if x.Version != "" {
+			fmt.Fprintf(&b, ", 指纹版本 %s", x.Version)
+		}
 		if x.Score != nil {
 			fmt.Fprintf(&b, " %.1f", *x.Score)
 		}
@@ -293,6 +350,6 @@ func FormatHint(m []AssetVulnMatch, assetID int64) string {
 		}
 		fmt.Fprintf(&b, ")")
 	}
-	b.WriteString("。用 get_vuln(cve_id) 看影响区间、get_poc(cve_id) 找现成利用,再决定是否值得派意图验证。")
+	b.WriteString("。系统会对高危/KEV 候选做只读版本区间与 HTTP HEAD 校验；需要确认漏洞影响时，再在任务授权范围内派发专项验证。")
 	return b.String()
 }

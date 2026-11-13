@@ -230,6 +230,11 @@ type Manager struct {
 	vulnSyncMu      sync.Mutex
 	vulnFastSyncing atomic.Bool
 	vulnSyncing     atomic.Bool
+	vulnLinkMu      sync.Mutex
+	vulnLinkQueued  bool
+	vulnLinkAgain   bool
+	vulnVerifyMu    sync.Mutex
+	vulnVerifySeen  map[string]time.Time
 	interceptor     *intercept.Interceptor // user-configured tool-call interception rules
 
 	companyMu sync.Mutex // serializes task/company-scope commits with live handle registration

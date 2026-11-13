@@ -91,7 +91,8 @@ type Worker struct {
 	noaEnabledFn func() bool
 	// maxTokensFn resolves the per-reply output cap in tokens, on the same
 	// per-run basis. nil or 0 = send no cap and let the endpoint decide.
-	maxTokensFn func() int
+	maxTokensFn   func() int
+	assetInserted func(taskID, assetID int64)
 }
 
 // WorkerSessionID returns the stable transcript key used by a worker intent.
@@ -133,6 +134,9 @@ func (w *Worker) SetNoaEnabled(fn func() bool) { w.noaEnabledFn = fn }
 // SetMaxTokens wires a resolver for the per-reply output cap. nil/unset or 0 =
 // send no cap and let the endpoint decide. Read per run, like nonStreaming.
 func (w *Worker) SetMaxTokens(fn func() int) { w.maxTokensFn = fn }
+
+// SetAssetInserted wires the task-scoped asset callback onto each worker ToolSet.
+func (w *Worker) SetAssetInserted(fn func(taskID, assetID int64)) { w.assetInserted = fn }
 
 func (w *Worker) maxTokens() int {
 	if w.maxTokensFn == nil {
@@ -413,6 +417,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	if as != nil {
 		tsx.SetAssetStore(as, as.Companies())
 	}
+	tsx.SetAssetInserted(w.assetInserted)
 	tsx.SetOwnerNode(intent.ID)         // assets this worker discovers anchor to its intent → visible to the task
 	tsx.SetEnrich(enr)                  // async DNS/HTTP auto-completion for assets this worker writes
 	tsx.SetNotifyFinding(notifyFinding) // report_finding 落库时当场唤醒 planner，带上「哪个意图+finding」

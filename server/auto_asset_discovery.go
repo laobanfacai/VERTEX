@@ -226,6 +226,7 @@ func (s *Server) runAutoDiscovery(t *Task, job discoveryJob, dedupeKey string) {
 				thcImported++
 				if id > 0 {
 					_ = as.SetTaskAssetSource(job.taskID, id, "auto", "IP.THC 自动发现："+job.anchor, nil)
+					s.m.QueueVulnIntelAssetLink(job.taskID, id)
 				}
 				if domain == job.anchor && job.kind == "root_domain" {
 					continue
@@ -286,6 +287,7 @@ func (s *Server) runAutoDiscovery(t *Task, job discoveryJob, dedupeKey string) {
 				if inScope {
 					for _, id := range ids {
 						_ = as.SetTaskAssetSource(job.taskID, id, "auto", "FOFA 自动发现："+job.anchor, nil)
+						s.m.QueueVulnIntelAssetLink(job.taskID, id)
 					}
 					if (job.kind == "root_domain" || job.kind == "subdomain") &&
 						hostname != job.anchor && domainWithin(hostname, job.anchor) {

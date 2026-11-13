@@ -363,6 +363,11 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 					}
 					_ = t.as.AddAutoScope(taskID, typ, item.Domain, item.URL, svcIP)
 				}
+				if taskID > 0 && typ == "service" && t.assetInserted != nil {
+					// Don't block asset insertion on a potentially slow intel query/network check.
+					// The host callback coalesces bursts from one discovery batch.
+					go t.assetInserted(taskID, id)
+				}
 			}
 
 			return jsonResult(map[string]any{

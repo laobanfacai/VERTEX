@@ -560,6 +560,9 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.TaskID > 0 {
 			_ = as.SetTaskAssetSource(req.TaskID, id, "api", "通过资产 API 登记", nil)
+			if a.Type == "service" {
+				s.m.QueueVulnIntelAssetLink(req.TaskID, id)
+			}
 		}
 		results = append(results, result{Index: i, ID: id, Type: a.Type})
 	}

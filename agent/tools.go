@@ -119,7 +119,14 @@ type ToolSet struct {
 	// the planner having to spot it folded into the graph overview. Wired for the main
 	// agent + cross-task orchestration; nil elsewhere → falls back to the bare notify.
 	notifyHint func(texts []string)
+	// assetInserted is called after a task-scoped asset has been persisted and
+	// added to the task scope. It is used by the host to trigger immediate
+	// vulnerability-intelligence correlation without coupling agent to server.
+	assetInserted func(taskID, assetID int64)
 }
+
+// SetAssetInserted wires a host callback for newly persisted task assets.
+func (t *ToolSet) SetAssetInserted(fn func(taskID, assetID int64)) { t.assetInserted = fn }
 
 // SetNotifyGoal wires the goal-add trigger callback (see ToolSet.notifyGoal). Set only
 // by the main-agent chat, so runtime-added goals are announced to the planner by name.
