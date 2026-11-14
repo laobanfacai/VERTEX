@@ -1,0 +1,317 @@
+/* ==========================================================================
+   Palette discipline
+   ----------------------------------------------------------------------------
+   ~40 legacy pages colour state with stock Tailwind hues (emerald, blue,
+   violet, amber, rose...). Tailwind 4 utilities read `var(--color-*)`, so we
+   re-point those hues at the dossier palette once, instead of editing every
+   page. Meaning is preserved:
+     green family  -> signal (ok / live / enabled)
+     blue family   -> cool info (sev-low hue)
+     violet family -> muted lavender (secondary category, low chroma)
+     amber/yellow  -> alert
+     orange        -> high
+     red/rose      -> critical
+   ========================================================================== */
+
+html.od-shell {
+  /* signal — green family */
+  --vx-p-sig-50: oklch(0.97 0.05 123);
+  --vx-p-sig-100: oklch(0.95 0.08 123);
+  --vx-p-sig-200: oklch(0.94 0.13 123);
+  --vx-p-sig-300: oklch(0.935 0.18 123);
+  --vx-p-sig-400: var(--vx-signal);
+  --vx-p-sig-500: var(--vx-signal);
+  --vx-p-sig-600: var(--vx-signal-2);
+  --vx-p-sig-700: oklch(0.74 0.17 126);
+  --vx-p-sig-800: oklch(0.5 0.12 126);
+  --vx-p-sig-900: oklch(0.36 0.08 126);
+  --vx-p-sig-950: oklch(0.24 0.05 126);
+
+  /* cool info — blue family */
+  --vx-p-info-50: oklch(0.96 0.02 235);
+  --vx-p-info-100: oklch(0.93 0.035 235);
+  --vx-p-info-200: oklch(0.88 0.055 235);
+  --vx-p-info-300: oklch(0.82 0.08 235);
+  --vx-p-info-400: var(--vx-sev-low);
+  --vx-p-info-500: oklch(0.7 0.1 235);
+  --vx-p-info-600: oklch(0.64 0.1 236);
+  --vx-p-info-700: oklch(0.56 0.09 238);
+  --vx-p-info-800: oklch(0.44 0.07 240);
+  --vx-p-info-900: oklch(0.33 0.05 240);
+  --vx-p-info-950: oklch(0.24 0.035 240);
+
+  /* lavender — violet family, deliberately low chroma */
+  --vx-p-lav-50: oklch(0.96 0.015 285);
+  --vx-p-lav-100: oklch(0.93 0.025 285);
+  --vx-p-lav-200: oklch(0.88 0.04 285);
+  --vx-p-lav-300: oklch(0.82 0.055 285);
+  --vx-p-lav-400: oklch(0.77 0.065 285);
+  --vx-p-lav-500: oklch(0.7 0.07 285);
+  --vx-p-lav-600: oklch(0.63 0.07 285);
+  --vx-p-lav-700: oklch(0.55 0.065 285);
+  --vx-p-lav-800: oklch(0.43 0.05 285);
+  --vx-p-lav-900: oklch(0.32 0.035 285);
+  --vx-p-lav-950: oklch(0.23 0.025 285);
+
+  /* alert — amber family */
+  --vx-p-alert-50: oklch(0.97 0.03 85);
+  --vx-p-alert-100: oklch(0.94 0.06 85);
+  --vx-p-alert-200: oklch(0.91 0.09 84);
+  --vx-p-alert-300: oklch(0.88 0.12 83);
+  --vx-p-alert-400: var(--vx-alert);
+  --vx-p-alert-500: oklch(0.8 0.15 80);
+  --vx-p-alert-600: oklch(0.74 0.14 76);
+  --vx-p-alert-700: oklch(0.64 0.12 72);
+  --vx-p-alert-800: oklch(0.5 0.1 70);
+  --vx-p-alert-900: oklch(0.38 0.07 70);
+  --vx-p-alert-950: oklch(0.27 0.05 70);
+
+  /* high — orange */
+  --vx-p-high-300: oklch(0.82 0.12 45);
+  --vx-p-high-400: oklch(0.76 0.16 40);
+  --vx-p-high-500: var(--vx-sev-high);
+  --vx-p-high-600: oklch(0.66 0.17 36);
+  --vx-p-high-700: oklch(0.58 0.15 35);
+
+  /* critical — red family */
+  --vx-p-crit-50: oklch(0.96 0.025 17);
+  --vx-p-crit-100: oklch(0.93 0.045 17);
+  --vx-p-crit-200: oklch(0.87 0.08 17);
+  --vx-p-crit-300: oklch(0.8 0.13 17);
+  --vx-p-crit-400: oklch(0.72 0.19 17);
+  --vx-p-crit-500: var(--vx-sev-critical);
+  --vx-p-crit-600: oklch(0.6 0.22 18);
+  --vx-p-crit-700: oklch(0.52 0.19 19);
+  --vx-p-crit-800: oklch(0.42 0.14 20);
+  --vx-p-crit-900: oklch(0.32 0.09 20);
+  --vx-p-crit-950: oklch(0.23 0.06 20);
+}
+
+html.od-shell {
+  --color-emerald-50: var(--vx-p-sig-50);
+  --color-emerald-100: var(--vx-p-sig-100);
+  --color-emerald-200: var(--vx-p-sig-200);
+  --color-emerald-300: var(--vx-p-sig-300);
+  --color-emerald-400: var(--vx-p-sig-400);
+  --color-emerald-500: var(--vx-p-sig-500);
+  --color-emerald-600: var(--vx-p-sig-600);
+  --color-emerald-700: var(--vx-p-sig-700);
+  --color-emerald-800: var(--vx-p-sig-800);
+  --color-emerald-900: var(--vx-p-sig-900);
+  --color-emerald-950: var(--vx-p-sig-950);
+  --color-green-50: var(--vx-p-sig-50);
+  --color-green-100: var(--vx-p-sig-100);
+  --color-green-200: var(--vx-p-sig-200);
+  --color-green-300: var(--vx-p-sig-300);
+  --color-green-400: var(--vx-p-sig-400);
+  --color-green-500: var(--vx-p-sig-500);
+  --color-green-600: var(--vx-p-sig-600);
+  --color-green-700: var(--vx-p-sig-700);
+  --color-green-800: var(--vx-p-sig-800);
+  --color-green-900: var(--vx-p-sig-900);
+  --color-green-950: var(--vx-p-sig-950);
+  --color-teal-50: var(--vx-p-sig-50);
+  --color-teal-100: var(--vx-p-sig-100);
+  --color-teal-200: var(--vx-p-sig-200);
+  --color-teal-300: var(--vx-p-sig-300);
+  --color-teal-400: var(--vx-p-sig-400);
+  --color-teal-500: var(--vx-p-sig-500);
+  --color-teal-600: var(--vx-p-sig-600);
+  --color-teal-700: var(--vx-p-sig-700);
+  --color-teal-800: var(--vx-p-sig-800);
+  --color-teal-900: var(--vx-p-sig-900);
+  --color-teal-950: var(--vx-p-sig-950);
+  --color-lime-300: var(--vx-p-sig-300);
+  --color-lime-400: var(--vx-p-sig-400);
+  --color-lime-500: var(--vx-p-sig-500);
+  --color-lime-600: var(--vx-p-sig-600);
+
+  --color-blue-50: var(--vx-p-info-50);
+  --color-blue-100: var(--vx-p-info-100);
+  --color-blue-200: var(--vx-p-info-200);
+  --color-blue-300: var(--vx-p-info-300);
+  --color-blue-400: var(--vx-p-info-400);
+  --color-blue-500: var(--vx-p-info-500);
+  --color-blue-600: var(--vx-p-info-600);
+  --color-blue-700: var(--vx-p-info-700);
+  --color-blue-800: var(--vx-p-info-800);
+  --color-blue-900: var(--vx-p-info-900);
+  --color-blue-950: var(--vx-p-info-950);
+  --color-sky-50: var(--vx-p-info-50);
+  --color-sky-100: var(--vx-p-info-100);
+  --color-sky-200: var(--vx-p-info-200);
+  --color-sky-300: var(--vx-p-info-300);
+  --color-sky-400: var(--vx-p-info-400);
+  --color-sky-500: var(--vx-p-info-500);
+  --color-sky-600: var(--vx-p-info-600);
+  --color-sky-700: var(--vx-p-info-700);
+  --color-sky-800: var(--vx-p-info-800);
+  --color-sky-900: var(--vx-p-info-900);
+  --color-cyan-300: var(--vx-p-info-300);
+  --color-cyan-400: var(--vx-p-info-400);
+  --color-cyan-500: var(--vx-p-info-500);
+  --color-cyan-600: var(--vx-p-info-600);
+  --color-cyan-700: var(--vx-p-info-700);
+  --color-indigo-300: var(--vx-p-info-300);
+  --color-indigo-400: var(--vx-p-info-400);
+  --color-indigo-500: var(--vx-p-info-500);
+  --color-indigo-600: var(--vx-p-info-600);
+  --color-indigo-700: var(--vx-p-info-700);
+
+  --color-violet-50: var(--vx-p-lav-50);
+  --color-violet-100: var(--vx-p-lav-100);
+  --color-violet-200: var(--vx-p-lav-200);
+  --color-violet-300: var(--vx-p-lav-300);
+  --color-violet-400: var(--vx-p-lav-400);
+  --color-violet-500: var(--vx-p-lav-500);
+  --color-violet-600: var(--vx-p-lav-600);
+  --color-violet-700: var(--vx-p-lav-700);
+  --color-violet-800: var(--vx-p-lav-800);
+  --color-violet-900: var(--vx-p-lav-900);
+  --color-violet-950: var(--vx-p-lav-950);
+  --color-purple-50: var(--vx-p-lav-50);
+  --color-purple-100: var(--vx-p-lav-100);
+  --color-purple-200: var(--vx-p-lav-200);
+  --color-purple-300: var(--vx-p-lav-300);
+  --color-purple-400: var(--vx-p-lav-400);
+  --color-purple-500: var(--vx-p-lav-500);
+  --color-purple-600: var(--vx-p-lav-600);
+  --color-purple-700: var(--vx-p-lav-700);
+  --color-purple-800: var(--vx-p-lav-800);
+  --color-purple-900: var(--vx-p-lav-900);
+  --color-fuchsia-400: var(--vx-p-lav-400);
+  --color-fuchsia-500: var(--vx-p-lav-500);
+  --color-fuchsia-600: var(--vx-p-lav-600);
+  --color-pink-400: var(--vx-p-lav-400);
+  --color-pink-500: var(--vx-p-lav-500);
+  --color-pink-600: var(--vx-p-lav-600);
+
+  --color-amber-50: var(--vx-p-alert-50);
+  --color-amber-100: var(--vx-p-alert-100);
+  --color-amber-200: var(--vx-p-alert-200);
+  --color-amber-300: var(--vx-p-alert-300);
+  --color-amber-400: var(--vx-p-alert-400);
+  --color-amber-500: var(--vx-p-alert-500);
+  --color-amber-600: var(--vx-p-alert-600);
+  --color-amber-700: var(--vx-p-alert-700);
+  --color-amber-800: var(--vx-p-alert-800);
+  --color-amber-900: var(--vx-p-alert-900);
+  --color-amber-950: var(--vx-p-alert-950);
+  --color-yellow-300: var(--vx-p-alert-300);
+  --color-yellow-400: var(--vx-p-alert-400);
+  --color-yellow-500: var(--vx-p-alert-500);
+  --color-yellow-600: var(--vx-p-alert-600);
+  --color-yellow-700: var(--vx-p-alert-700);
+
+  --color-orange-300: var(--vx-p-high-300);
+  --color-orange-400: var(--vx-p-high-400);
+  --color-orange-500: var(--vx-p-high-500);
+  --color-orange-600: var(--vx-p-high-600);
+  --color-orange-700: var(--vx-p-high-700);
+
+  --color-red-50: var(--vx-p-crit-50);
+  --color-red-100: var(--vx-p-crit-100);
+  --color-red-200: var(--vx-p-crit-200);
+  --color-red-300: var(--vx-p-crit-300);
+  --color-red-400: var(--vx-p-crit-400);
+  --color-red-500: var(--vx-p-crit-500);
+  --color-red-600: var(--vx-p-crit-600);
+  --color-red-700: var(--vx-p-crit-700);
+  --color-red-800: var(--vx-p-crit-800);
+  --color-red-900: var(--vx-p-crit-900);
+  --color-red-950: var(--vx-p-crit-950);
+  --color-rose-50: var(--vx-p-crit-50);
+  --color-rose-100: var(--vx-p-crit-100);
+  --color-rose-200: var(--vx-p-crit-200);
+  --color-rose-300: var(--vx-p-crit-300);
+  --color-rose-400: var(--vx-p-crit-400);
+  --color-rose-500: var(--vx-p-crit-500);
+  --color-rose-600: var(--vx-p-crit-600);
+  --color-rose-700: var(--vx-p-crit-700);
+  --color-rose-800: var(--vx-p-crit-800);
+  --color-rose-900: var(--vx-p-crit-900);
+  --color-rose-950: var(--vx-p-crit-950);
+}
+
+/* ==========================================================================
+   Page-level consistency for the long tail of system pages
+   ========================================================================== */
+
+/* Section titles inside cards read as quiet small-caps labels, matching the
+   dashboard panels, instead of competing with the page title. */
+html.od-shell .vx-main [data-slot="card-title"] {
+  color: var(--vx-bone);
+}
+html.od-shell .vx-main [data-slot="card-description"] {
+  color: var(--vx-steel);
+}
+
+/* Tabs: the active pill gets the signal rail used across navigation. */
+html.od-shell .vx-main [data-slot="tabs-list"] {
+  border: 1px solid var(--vx-line);
+  background: oklch(1 0 0 / 0.025);
+}
+html.od-shell .vx-main [data-slot="tabs-trigger"] {
+  position: relative;
+  transition:
+    color var(--vx-dur-1),
+    background-color var(--vx-dur-2) var(--vx-ease-out);
+}
+html.od-shell .vx-main [data-slot="tabs-trigger"][data-active],
+html.od-shell .vx-main [data-slot="tabs-trigger"][data-state="active"] {
+  color: var(--vx-bone);
+  background: oklch(1 0 0 / 0.07);
+}
+/* the shadcn trigger paints its own underline via ::after on [data-active];
+   tint it signal rather than the default foreground. */
+html.od-shell .vx-main [data-slot="tabs-trigger"]::after {
+  background: var(--vx-signal) !important;
+}
+
+/* Table rows: a signal tick on hover gives every list the same scan cue. */
+html.od-shell .vx-main [data-slot="table-row"] {
+  transition: background-color var(--vx-dur-1);
+}
+html.od-shell .vx-main [data-slot="table-body"] [data-slot="table-row"]:hover {
+  background: oklch(1 0 0 / 0.035);
+  box-shadow: inset 2px 0 0 var(--vx-signal);
+}
+
+/* Dashed "add" tiles (notify channels, MCP, skills): breathe on hover. */
+html.od-shell .vx-main .border-dashed {
+  border-color: var(--vx-line-3);
+  transition:
+    border-color var(--vx-dur-2),
+    background-color var(--vx-dur-2),
+    color var(--vx-dur-2);
+}
+html.od-shell .vx-main button.border-dashed:hover,
+html.od-shell .vx-main .border-dashed:has(> button):hover {
+  border-color: oklch(0.925 0.205 123 / 0.55);
+  background: var(--vx-signal-wash);
+  color: var(--vx-bone);
+}
+
+/* Smaller page titles that the display-scale rule in shell.css does not
+   cover (h1.text-lg on intercept pages). */
+html.od-shell .vx-main h1.text-lg {
+  color: var(--vx-bone);
+  font-size: var(--vx-text-2xl);
+  font-weight: 650;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+}
+html.od-shell .vx-main h1.text-lg + p {
+  margin-top: 8px;
+  color: var(--vx-steel);
+  font-size: var(--vx-text-base);
+}
+
+/* Default (primary-filled) badges are everywhere in the legacy pages: HTTP
+   methods, counts, tags. A wall of solid signal dilutes it, so inside pages
+   they become a tinted chip; solid signal stays for buttons and live state. */
+html.od-shell .vx-main [data-slot="badge"].bg-primary {
+  border-color: oklch(0.925 0.205 123 / 0.28);
+  background: var(--vx-signal-wash);
+  color: var(--vx-signal);
+}
