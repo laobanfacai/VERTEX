@@ -15,6 +15,7 @@
 @import "../styles/vertex/metrics.css";
 @import "../styles/vertex/dashboard.css";
 @import "../styles/vertex/auth.css";
+@import "../styles/vertex/palette.css";
 @import "../styles/vertex/fx.css";
 
 @custom-variant dark (&:is(.dark *));

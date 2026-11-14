@@ -21,6 +21,7 @@ import type {
   FindingTraffic,
   FindingTrafficBinding,
   IntentAsset,
+  KnowledgeDoc,
   ScopeRow,
   Task,
   TaskArchive,
@@ -36,6 +37,51 @@ import type {
 import * as D from "./data";
 
 const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms));
+
+// 知识库演示文档：只供 mock 模式渲染列表与检索结果。
+const MOCK_KNOWLEDGE_DOCS: KnowledgeDoc[] = [
+  {
+    id: 1,
+    scope: "global",
+    category: "测试方法",
+    title: "授权测试边界与留痕规范",
+    content: "所有主动探测必须落在任务授权范围内；高危操作前先走拦截审批，并保留请求与响应快照作为证据。",
+    source: "manual",
+    bytes: 2140,
+    indexed: true,
+    chunks: 3,
+    created_at: "2026-07-20T02:10:00Z",
+    updated_at: "2026-07-22T08:30:00Z",
+  },
+  {
+    id: 2,
+    scope: "global",
+    category: "漏洞知识",
+    title: "Fastjson 反序列化识别要点",
+    content: "关注 @type 字段回显、JNDI 回连与版本指纹；确认版本后再选择 payload，避免对生产造成影响。",
+    source: "upload",
+    file_name: "fastjson-notes.md",
+    bytes: 5630,
+    indexed: true,
+    chunks: 7,
+    created_at: "2026-07-21T06:00:00Z",
+    updated_at: "2026-07-21T06:00:00Z",
+  },
+  {
+    id: 3,
+    scope: "task",
+    task_id: 1,
+    category: "目标情报",
+    title: "Acme 后台登录流程与会话机制",
+    content: "后台使用 JWT + 刷新令牌，登录接口有 5 次失败锁定；订单接口按 id 直接查询，需验证越权。",
+    source: "agent",
+    bytes: 1380,
+    indexed: true,
+    chunks: 2,
+    created_at: "2026-07-24T09:12:00Z",
+    updated_at: "2026-07-25T03:40:00Z",
+  },
+];
 
 // Requests mutate a runtime copy, never the exported fixtures. This keeps module
 // initialization deterministic for tests/HMR while preserving state across mock calls.
@@ -2484,6 +2530,68 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   // 页面读到的 r.entries 就成了 Array.prototype.entries。
   if (path === "/webshell/sessions" && m === "GET") return { sessions: [], store: "" };
   if (path === "/webshell/payloads" && m === "GET") return { entries: [], dir: "" };
+
+  // ── 知识库：/knowledge 不以 s 结尾，读兜底会给 {}，页面 docs.map 直接崩。──
+  if (path === "/knowledge" && m === "GET") {
+    const scope = q.get("scope") ?? "";
+    return MOCK_KNOWLEDGE_DOCS.filter((doc) => !scope || doc.scope === scope);
+  }
+  if (path === "/knowledge/categories" && m === "GET") {
+    return [...new Set(MOCK_KNOWLEDGE_DOCS.map((doc) => doc.category))];
+  }
+  if (path === "/knowledge/config" && m === "GET") {
+    return {
+      enabled: true,
+      base_url: "https://api.example.com/v1",
+      model: "bge-m3",
+      dim: 1024,
+      has_key: true,
+      vector_available: true,
+      semantic_ready: true,
+      docs_global: MOCK_KNOWLEDGE_DOCS.filter((doc) => doc.scope === "global").length,
+      docs_task: MOCK_KNOWLEDGE_DOCS.filter((doc) => doc.scope === "task").length,
+    };
+  }
+  if (path === "/knowledge/search" && m === "POST") {
+    const needle = String(b.query ?? "")
+      .trim()
+      .toLowerCase();
+    const hits = MOCK_KNOWLEDGE_DOCS.filter(
+      (doc) => !needle || `${doc.title} ${doc.category} ${doc.content}`.toLowerCase().includes(needle),
+    )
+      .slice(0, Number(b.top_k) || 5)
+      .map((doc, index) => ({
+        doc_id: doc.id,
+        title: doc.title,
+        category: doc.category,
+        scope: doc.scope,
+        content: doc.content ?? "",
+        score: Math.max(0.42, 0.91 - index * 0.11),
+      }));
+    return { mode: "semantic", hits };
+  }
+  if (seg[0] === "knowledge" && seg.length === 2 && /^\d+$/.test(seg[1]) && m === "GET") {
+    return MOCK_KNOWLEDGE_DOCS.find((doc) => doc.id === Number(seg[1])) ?? {};
+  }
+
+  // ── 通知推送：meta 是对象（含 kinds 数组），读兜底的 {} 会让 kinds.find 崩。──
+  if (path === "/notify/meta" && m === "GET") {
+    return {
+      kinds: [
+        { kind: "dingtalk", default_rate_per_min: 20, secret_keys: ["secret"] },
+        { kind: "feishu", default_rate_per_min: 20, secret_keys: ["secret"] },
+        { kind: "wecom", default_rate_per_min: 20, secret_keys: [] },
+        { kind: "webhook", default_rate_per_min: 60, secret_keys: ["token"] },
+      ],
+      enabled: true,
+      public_base_url: "",
+      digest_interval_min: "30",
+      defaults: { digest_interval_min: 30 },
+      stats: { channels: 0, channels_on: 0, pending: 0, failed: 0, sent_today: 0, backlog_age_ms: 0 },
+    };
+  }
+  if (path === "/notify/channels" && m === "GET") return { channels: [] };
+  if (path === "/notify/deliveries" && m === "GET") return { items: [], total: 0, page: 1, page_size: 20 };
 
   // ── 写操作兜底：成功但不落库 ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };

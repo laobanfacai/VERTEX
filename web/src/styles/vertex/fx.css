@@ -447,5 +447,7 @@ html.od-shell [data-slot="command-item"][data-selected="true"] {
 /* Long data cards should hug their content instead of stretching to fill
    the viewport with an empty glass slab. */
 html.od-shell .vx-main [data-slot="card"]:has(table) {
-  flex-grow: 0;
+  /* basis auto, not 0: with flex-1's 0% basis a non-growing card collapses
+     to zero height and hides its table. */
+  flex: 0 1 auto;
 }
