@@ -99,7 +99,7 @@ export function LayoutControls() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="icon">
+        <Button size="icon" variant="ghost" aria-label="布局设置">
           <Settings />
         </Button>
       </PopoverTrigger>

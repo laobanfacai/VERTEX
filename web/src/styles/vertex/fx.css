@@ -1,0 +1,451 @@
+/* =========================================================================
+   VERTEX — fx: ambient light, frosted glass, breathing, pointer light.
+   Everything here is decorative; reduced-motion users get a still frame.
+   ========================================================================= */
+
+:root {
+  --vx-glass: oklch(0.17 0.006 255 / 0.58);
+  --vx-glass-strong: oklch(0.16 0.006 255 / 0.78);
+  --vx-glass-edge: oklch(1 0 0 / 0.085);
+  --vx-glass-hi: oklch(1 0 0 / 0.07);
+  --vx-blur: 22px;
+  --vx-breath: 5.6s;
+}
+
+/* ---------- ambient light: two slow fields drifting behind everything ---- */
+html.od-shell body::before,
+html.od-shell body::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: blur(90px);
+  will-change: transform, opacity;
+}
+html.od-shell body::before {
+  top: -18vh;
+  right: -12vw;
+  width: 62vw;
+  height: 62vh;
+  background: radial-gradient(closest-side, oklch(0.925 0.205 123 / 0.11), transparent 72%);
+}
+html.od-shell body::after {
+  bottom: -26vh;
+  left: 8vw;
+  width: 56vw;
+  height: 58vh;
+  background: radial-gradient(closest-side, oklch(0.62 0.12 230 / 0.1), transparent 72%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.od-shell body::before {
+    animation: vx-drift-a 26s var(--vx-ease-in-out) infinite alternate;
+  }
+  html.od-shell body::after {
+    animation: vx-drift-b 32s var(--vx-ease-in-out) infinite alternate;
+  }
+}
+@keyframes vx-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(-6vw, 8vh, 0) scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-12vw, 2vh, 0) scale(0.94);
+    opacity: 0.75;
+  }
+}
+@keyframes vx-drift-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translate3d(10vw, -6vh, 0) scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(4vw, -12vh, 0) scale(0.96);
+    opacity: 0.8;
+  }
+}
+
+/* ---------- frosted glass surfaces ---------------------------------------- */
+html.od-shell .vx-topbar {
+  background: linear-gradient(180deg, oklch(0.15 0.005 255 / 0.72), oklch(0.15 0.005 255 / 0.52));
+  backdrop-filter: saturate(160%) blur(var(--vx-blur));
+  -webkit-backdrop-filter: saturate(160%) blur(var(--vx-blur));
+  box-shadow: inset 0 -1px 0 var(--vx-glass-edge);
+}
+
+html.od-shell .wsa-sidebar [data-slot="sidebar-container"],
+html.od-shell .wsa-sidebar [data-sidebar="sidebar"] {
+  background: oklch(0.135 0.005 255 / 0.66);
+  backdrop-filter: saturate(150%) blur(28px);
+  -webkit-backdrop-filter: saturate(150%) blur(28px);
+}
+
+/* content surfaces: translucent so the ambient field reads through */
+html.od-shell .vx-panel,
+html.od-shell .vx-main [data-slot="card"],
+html.od-shell .grid:has(> .wsa-metric) {
+  position: relative;
+  background: linear-gradient(180deg, var(--vx-glass-hi), oklch(1 0 0 / 0.012) 38%), var(--vx-glass);
+  border-color: var(--vx-glass-edge);
+  backdrop-filter: saturate(140%) blur(var(--vx-blur));
+  -webkit-backdrop-filter: saturate(140%) blur(var(--vx-blur));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.06),
+    0 1px 0 oklch(0 0 0 / 0.4),
+    0 24px 60px -36px oklch(0 0 0 / 0.75);
+}
+html.od-shell .vx-instrument {
+  background:
+    radial-gradient(520px 420px at 78% 46%, oklch(0.925 0.205 123 / 0.07), transparent 70%),
+    linear-gradient(180deg, oklch(1 0 0 / 0.05), oklch(1 0 0 / 0.008) 40%), oklch(0.15 0.006 255 / 0.55);
+  backdrop-filter: saturate(150%) blur(26px);
+  -webkit-backdrop-filter: saturate(150%) blur(26px);
+}
+
+/* overlays: dialogs, menus, popovers, selects, command palette */
+html.od-shell [data-slot="dialog-content"],
+html.od-shell [data-slot="alert-dialog-content"],
+html.od-shell [data-slot="sheet-content"],
+html.od-shell [data-slot="popover-content"],
+html.od-shell [data-slot="dropdown-menu-content"],
+html.od-shell [data-slot="select-content"],
+html.od-shell [data-slot="hover-card-content"] {
+  background: var(--vx-glass-strong);
+  border-color: var(--vx-glass-edge);
+  backdrop-filter: saturate(170%) blur(30px);
+  -webkit-backdrop-filter: saturate(170%) blur(30px);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.08),
+    0 40px 90px -30px oklch(0 0 0 / 0.85);
+}
+html.od-shell [data-slot="dialog-overlay"],
+html.od-shell [data-slot="alert-dialog-overlay"],
+html.od-shell [data-slot="sheet-overlay"] {
+  background: oklch(0.1 0.004 255 / 0.48);
+  backdrop-filter: blur(6px) saturate(120%);
+  -webkit-backdrop-filter: blur(6px) saturate(120%);
+}
+
+/* auth card */
+html.od-shell .od-auth__panel {
+  background: oklch(0.14 0.005 255 / 0.55);
+  backdrop-filter: saturate(150%) blur(26px);
+  -webkit-backdrop-filter: saturate(150%) blur(26px);
+}
+
+/* ---------- pointer light: a soft spot follows the cursor on surfaces ----- */
+html.od-shell .vx-panel::after,
+html.od-shell .vx-main [data-slot="card"]::after,
+html.od-shell .vx-instrument::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 0%),
+    oklch(0.925 0.205 123 / 0.075),
+    transparent 60%
+  );
+  transition: opacity var(--vx-dur-3) var(--vx-ease-out);
+}
+html.od-shell .vx-panel:hover::after,
+html.od-shell .vx-main [data-slot="card"]:hover::after,
+html.od-shell .vx-instrument:hover::after {
+  opacity: 1;
+}
+/* rim light along the border, same coordinates */
+html.od-shell .vx-panel::before,
+html.od-shell .vx-main [data-slot="card"]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    240px circle at var(--mx, 50%) var(--my, 0%),
+    oklch(0.925 0.205 123 / 0.55),
+    transparent 70%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: opacity var(--vx-dur-3) var(--vx-ease-out);
+}
+html.od-shell .vx-panel:hover::before,
+html.od-shell .vx-main [data-slot="card"]:hover::before {
+  opacity: 1;
+}
+html.od-shell .vx-panel > *,
+html.od-shell .vx-main [data-slot="card"] > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- breathing ------------------------------------------------------ */
+@media (prefers-reduced-motion: no-preference) {
+  /* the primary action breathes, slowly, like an instrument on standby */
+  html.od-shell .vx-cta,
+  html.od-shell .vx-main [data-slot="button"][data-variant="default"]:not(:disabled) {
+    animation: vx-breathe-glow var(--vx-breath) var(--vx-ease-in-out) infinite;
+  }
+  /* awaiting-decision surfaces breathe amber */
+  html.od-shell .vx-review.has-pending {
+    animation:
+      vx-rise var(--vx-dur-4) var(--vx-ease-out) both,
+      vx-breathe-amber var(--vx-breath) var(--vx-ease-in-out) 1s infinite;
+    animation-delay: calc(var(--i, 0) * 70ms), 1s;
+  }
+  /* radar core */
+  html.od-shell .vx-scope__core {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: vx-breathe-scale 3.2s var(--vx-ease-in-out) infinite;
+  }
+  /* brand apex */
+  html.od-shell .vx-brand .vx-mark__apex {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: vx-breathe-scale var(--vx-breath) var(--vx-ease-in-out) infinite;
+  }
+}
+@keyframes vx-breathe-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 oklch(0.925 0.205 123 / 0),
+      0 6px 18px -10px oklch(0.925 0.205 123 / 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px oklch(0.925 0.205 123 / 0.08),
+      0 10px 32px -8px oklch(0.925 0.205 123 / 0.45);
+  }
+}
+@keyframes vx-breathe-amber {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.06),
+      0 0 0 0 oklch(0.8 0.15 75 / 0);
+    border-color: oklch(0.8 0.15 75 / 0.28);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.06),
+      0 0 42px -6px oklch(0.8 0.15 75 / 0.22);
+    border-color: oklch(0.8 0.15 75 / 0.55);
+  }
+}
+@keyframes vx-breathe-scale {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.7;
+  }
+}
+
+/* ---------- motion: lift, press, and smoother state changes -------------- */
+html.od-shell .vx-panel,
+html.od-shell .vx-main [data-slot="card"] {
+  transition:
+    transform var(--vx-dur-3) var(--vx-ease-out),
+    box-shadow var(--vx-dur-3) var(--vx-ease-out),
+    border-color var(--vx-dur-2) var(--vx-ease-out);
+}
+html.od-shell .vx-panel:hover,
+html.od-shell .vx-main [data-slot="card"]:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.08),
+    0 1px 0 oklch(0 0 0 / 0.4),
+    0 36px 80px -40px oklch(0 0 0 / 0.9);
+}
+/* tables and long lists should not jump */
+html.od-shell .vx-main [data-slot="card"]:has(table):hover {
+  transform: none;
+}
+html.od-shell [data-slot="button"] {
+  transition:
+    transform var(--vx-dur-1) var(--vx-ease-out),
+    background-color var(--vx-dur-2) var(--vx-ease-out),
+    border-color var(--vx-dur-2) var(--vx-ease-out),
+    color var(--vx-dur-2) var(--vx-ease-out),
+    box-shadow var(--vx-dur-3) var(--vx-ease-out);
+}
+
+/* overlays open with a soft scale + blur settle */
+@media (prefers-reduced-motion: no-preference) {
+  html.od-shell [data-slot="dialog-content"][data-state="open"],
+  html.od-shell [data-slot="alert-dialog-content"][data-state="open"] {
+    animation: vx-pop 380ms var(--vx-ease-out) both;
+  }
+  html.od-shell [data-slot="popover-content"][data-state="open"],
+  html.od-shell [data-slot="dropdown-menu-content"][data-state="open"],
+  html.od-shell [data-slot="select-content"][data-state="open"] {
+    animation: vx-drop 260ms var(--vx-ease-out) both;
+  }
+}
+@keyframes vx-pop {
+  from {
+    opacity: 0;
+    scale: 0.965;
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: blur(0);
+  }
+}
+@keyframes vx-drop {
+  from {
+    opacity: 0;
+    scale: 0.98;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: blur(0);
+  }
+}
+
+/* ---------- breathing room ------------------------------------------------ */
+@media (min-width: 1024px) {
+  html.od-shell .vx-main {
+    padding-left: clamp(32px, 3.2vw, 56px);
+    padding-right: clamp(32px, 3.2vw, 56px);
+    padding-top: 36px;
+    padding-bottom: 56px;
+  }
+}
+
+/* graceful fallback where backdrop-filter is missing */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.od-shell .vx-panel,
+  html.od-shell .vx-main [data-slot="card"],
+  html.od-shell [data-slot="dialog-content"],
+  html.od-shell [data-slot="popover-content"],
+  html.od-shell [data-slot="dropdown-menu-content"],
+  html.od-shell [data-slot="select-content"] {
+    background: var(--vx-graphite-2);
+  }
+}
+
+/* Command palette: one focus signal (the input group), not two. */
+html.od-shell [data-slot="command-input"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+html.od-shell [data-slot="command-input-wrapper"] > * {
+  border-color: var(--vx-glass-edge);
+  background: oklch(1 0 0 / 0.03);
+  transition:
+    border-color var(--vx-dur-2) var(--vx-ease-out),
+    box-shadow var(--vx-dur-2) var(--vx-ease-out);
+}
+html.od-shell [data-slot="command-input-wrapper"] > *:focus-within {
+  border-color: oklch(0.925 0.205 123 / 0.45);
+  box-shadow: 0 0 0 3px oklch(0.925 0.205 123 / 0.08);
+}
+html.od-shell [data-slot="command-item"][data-selected="true"] {
+  background: oklch(1 0 0 / 0.06);
+  box-shadow: inset 2px 0 0 var(--vx-signal);
+}
+
+/* Chat landing: a breathing beacon instead of a lone icon chip */
+.vx-chat-empty {
+  gap: 0;
+}
+.vx-chat-empty__orb {
+  position: relative;
+  display: grid;
+  width: 120px;
+  height: 120px;
+  place-items: center;
+  margin-bottom: 28px;
+  color: var(--vx-signal);
+}
+.vx-chat-empty__orb > span {
+  position: absolute;
+  inset: 0;
+  border: 1px solid oklch(0.925 0.205 123 / 0.22);
+  border-radius: 50%;
+}
+.vx-chat-empty__orb > span:nth-child(2) {
+  inset: 18px;
+  border-color: oklch(0.925 0.205 123 / 0.32);
+}
+.vx-chat-empty__orb > span:nth-child(3) {
+  inset: 36px;
+  border-color: oklch(0.925 0.205 123 / 0.5);
+  background: radial-gradient(closest-side, oklch(0.925 0.205 123 / 0.16), oklch(0.925 0.205 123 / 0.02));
+  backdrop-filter: blur(8px);
+}
+.vx-chat-empty__orb > svg {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vx-chat-empty__orb > span:nth-child(1) {
+    animation: vx-ring 4.8s var(--vx-ease-out) infinite;
+  }
+  .vx-chat-empty__orb > span:nth-child(2) {
+    animation: vx-ring 4.8s var(--vx-ease-out) 1.6s infinite;
+  }
+  .vx-chat-empty__orb > span:nth-child(3) {
+    animation: vx-breathe-glow var(--vx-breath) var(--vx-ease-in-out) infinite;
+  }
+}
+@keyframes vx-ring {
+  0% {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+.vx-chat-empty__title {
+  color: var(--vx-bone);
+  font-size: clamp(1.375rem, 1.6vw, 1.75rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.vx-chat-empty__sub {
+  max-width: 30rem;
+  margin-top: 10px;
+  color: var(--vx-steel);
+  font-size: var(--vx-text-sm, 0.875rem);
+  line-height: 1.65;
+}
+
+/* Long data cards should hug their content instead of stretching to fill
+   the viewport with an empty glass slab. */
+html.od-shell .vx-main [data-slot="card"]:has(table) {
+  flex-grow: 0;
+}

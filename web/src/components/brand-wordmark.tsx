@@ -5,10 +5,10 @@ import { cn } from "@/lib/utils";
 export function BrandWordmark({ className }: { className?: string }) {
   return (
     <Image
-      src="/brand/wordmark.svg"
-      alt="WSARTEX"
-      width={880}
-      height={160}
+      src="/brand/lockup-dark.png"
+      alt="黑帽互联"
+      width={1174}
+      height={380}
       unoptimized
       className={cn("h-auto w-40 dark:invert", className)}
     />

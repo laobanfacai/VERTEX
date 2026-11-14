@@ -1,0 +1,162 @@
+/* =========================================================================
+   VERTEX — tokens
+   One instrument, one signal. Graphite surfaces, bone type, a single
+   chartreuse "signal" that only ever means the machine is acting / the
+   primary action. Severity has its own fixed scale and never decorates.
+   ========================================================================= */
+
+:root {
+  /* fluid type scale (1.25 minor third, clamped) */
+  --vx-text-2xs: 0.6875rem; /* 11 */
+  --vx-text-xs: 0.75rem; /* 12 */
+  --vx-text-sm: 0.8125rem; /* 13 */
+  --vx-text-base: 0.875rem; /* 14 */
+  --vx-text-md: 1rem; /* 16 */
+  --vx-text-lg: 1.25rem; /* 20 */
+  --vx-text-xl: clamp(1.5rem, 1.2rem + 0.9vw, 1.875rem);
+  --vx-text-2xl: clamp(1.875rem, 1.4rem + 1.5vw, 2.5rem);
+  --vx-text-3xl: clamp(2.25rem, 1.5rem + 2.6vw, 3.5rem);
+  --vx-text-num: clamp(2.5rem, 1.8rem + 2.4vw, 3.75rem);
+
+  /* spacing rhythm (4px base) */
+  --vx-gap-1: 4px;
+  --vx-gap-2: 8px;
+  --vx-gap-3: 12px;
+  --vx-gap-4: 16px;
+  --vx-gap-5: 24px;
+  --vx-gap-6: 32px;
+  --vx-gap-7: 48px;
+  --vx-gap-8: 72px;
+
+  /* shape */
+  --vx-r-xs: 4px;
+  --vx-r-sm: 6px;
+  --vx-r-md: 10px;
+  --vx-r-lg: 14px;
+
+  /* motion */
+  --vx-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --vx-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --vx-dur-1: 120ms;
+  --vx-dur-2: 220ms;
+  --vx-dur-3: 420ms;
+  --vx-dur-4: 900ms;
+
+  /* palette — fixed, theme independent primitives */
+  --vx-graphite-0: oklch(0.118 0.004 255);
+  --vx-graphite-1: oklch(0.145 0.005 255);
+  --vx-graphite-2: oklch(0.172 0.006 255);
+  --vx-graphite-3: oklch(0.205 0.007 255);
+  --vx-graphite-4: oklch(0.255 0.008 255);
+  --vx-graphite-5: oklch(0.33 0.01 255);
+  --vx-bone: oklch(0.955 0.008 95);
+  --vx-bone-2: oklch(0.8 0.008 95);
+  --vx-steel: oklch(0.66 0.012 255);
+  --vx-steel-2: oklch(0.52 0.012 255);
+
+  --vx-signal: oklch(0.925 0.205 123);
+  --vx-signal-2: oklch(0.86 0.2 125);
+  --vx-signal-ink: oklch(0.2 0.06 125);
+  --vx-signal-wash: oklch(0.925 0.205 123 / 0.1);
+
+  --vx-sev-critical: oklch(0.66 0.23 17);
+  --vx-sev-high: oklch(0.72 0.18 38);
+  --vx-sev-medium: oklch(0.86 0.15 90);
+  --vx-sev-low: oklch(0.74 0.1 235);
+  --vx-sev-info: oklch(0.66 0.012 255);
+
+  --vx-alert: oklch(0.84 0.15 82);
+
+  --vx-line: oklch(1 0 0 / 0.075);
+  --vx-line-2: oklch(1 0 0 / 0.12);
+  --vx-line-3: oklch(1 0 0 / 0.2);
+
+  --vx-shadow-float:
+    0 1px 0 oklch(1 0 0 / 0.04) inset, 0 24px 60px -24px oklch(0 0 0 / 0.75), 0 0 0 1px oklch(1 0 0 / 0.08);
+}
+
+/* Font stacks must be resolved where next/font defines its variables (body),
+   not on :root, or the whole stack becomes invalid and falls back to serif. */
+body,
+.vx-font-scope {
+  --vx-font-sans:
+    var(--font-geist), "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --vx-font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+/* The operate shell is always the graphite instrument. `(main)/layout` mounts
+   `.od-shell` + `.dark` on <html>; both bind the same semantic tokens so
+   portaled surfaces (dialogs, menus, toasts) inherit them. */
+html.od-shell,
+.dark {
+  color-scheme: dark;
+
+  --background: var(--vx-graphite-1);
+  --foreground: var(--vx-bone);
+  --card: var(--vx-graphite-2);
+  --card-foreground: var(--vx-bone);
+  --popover: var(--vx-graphite-2);
+  --popover-foreground: var(--vx-bone);
+  --primary: var(--vx-signal);
+  --primary-foreground: var(--vx-signal-ink);
+  --secondary: var(--vx-graphite-3);
+  --secondary-foreground: var(--vx-bone);
+  --muted: var(--vx-graphite-3);
+  --muted-foreground: var(--vx-steel);
+  --accent: var(--vx-graphite-3);
+  --accent-foreground: var(--vx-bone);
+  --destructive: var(--vx-sev-critical);
+  --border: oklch(1 0 0 / 0.09);
+  --input: oklch(1 0 0 / 0.12);
+  --ring: var(--vx-signal);
+  --chart-1: var(--vx-signal);
+  --chart-2: var(--vx-sev-medium);
+  --chart-3: var(--vx-sev-low);
+  --chart-4: var(--vx-sev-critical);
+  --chart-5: var(--vx-steel);
+  --sidebar: var(--vx-graphite-0);
+  --sidebar-foreground: var(--vx-bone-2);
+  --sidebar-primary: var(--vx-signal);
+  --sidebar-primary-foreground: var(--vx-signal-ink);
+  --sidebar-accent: oklch(1 0 0 / 0.05);
+  --sidebar-accent-foreground: var(--vx-bone);
+  --sidebar-border: oklch(1 0 0 / 0.07);
+  --sidebar-ring: var(--vx-signal);
+  --radius: 0.625rem;
+
+  /* legacy dossier aliases still referenced by a few pages */
+  --signal: var(--vx-signal);
+  --signal-deep: var(--vx-signal);
+  --signal-ink: var(--vx-bone);
+  --alert: var(--vx-alert);
+  --alert-deep: var(--vx-alert);
+  --critical: var(--vx-sev-critical);
+  --steel: var(--vx-steel);
+  --dossier-ink: var(--vx-graphite-0);
+  --dossier-ink-2: var(--vx-graphite-2);
+  --dossier-line: var(--vx-line-2);
+  --dossier-line-soft: var(--vx-line);
+}
+
+/* Light paper — used by surfaces that honour the light preference
+   (outside the operate shell). Same hues, inverted luminance. */
+:root:not(.dark):not(.od-shell) {
+  --background: oklch(0.975 0.004 95);
+  --foreground: oklch(0.18 0.006 255);
+  --card: oklch(0.99 0.003 95);
+  --card-foreground: oklch(0.18 0.006 255);
+  --popover: oklch(0.99 0.003 95);
+  --popover-foreground: oklch(0.18 0.006 255);
+  --primary: oklch(0.2 0.008 255);
+  --primary-foreground: var(--vx-signal);
+  --secondary: oklch(0.94 0.005 95);
+  --secondary-foreground: oklch(0.2 0.008 255);
+  --muted: oklch(0.945 0.005 95);
+  --muted-foreground: oklch(0.47 0.01 255);
+  --accent: oklch(0.94 0.005 95);
+  --accent-foreground: oklch(0.2 0.008 255);
+  --destructive: oklch(0.55 0.21 22);
+  --border: oklch(0.2 0.01 255 / 0.1);
+  --input: oklch(0.2 0.01 255 / 0.16);
+  --ring: oklch(0.62 0.18 128);
+}

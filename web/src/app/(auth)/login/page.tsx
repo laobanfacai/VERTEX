@@ -6,12 +6,11 @@ import { useRouter } from "next/navigation";
 
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 
-import { BrandWordmark } from "@/components/brand-wordmark";
+import { CoverScope } from "@/components/cover-scope";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { VertexBrand } from "@/components/vertex-mark";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
 
@@ -90,11 +89,11 @@ export default function LoginPage() {
 
   return (
     <div className="od-auth">
-      {/* Dossier cover */}
+      {/* Cover */}
       <div className="od-auth__cover">
+        <CoverScope />
         <div className="od-cover__brand od-rise od-rise-1">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/wordmark-white.svg" alt="WSARTEX" width={180} height={33} className="h-7 w-auto opacity-95" />
+          <VertexBrand />
           <span className="od-stamp od-stamp--signal">Operation</span>
         </div>
 
@@ -105,7 +104,8 @@ export default function LoginPage() {
             <em>行动档案</em>
           </h1>
           <p className="od-cover__lede">
-            一个 LLM 驱动的自主系统在授权攻击面上推理、行动，并留下可验证的证据。每一次决策、每一条命令、每一份流量，都被写入这份档案。
+            一个 LLM
+            驱动的自主系统在授权攻击面上推理、行动，并留下可验证的证据。每一次决策、每一条命令、每一份流量，都被写入这份档案。
           </p>
 
           <dl className="od-cover__meta">
@@ -124,17 +124,36 @@ export default function LoginPage() {
           </dl>
 
           <div className="od-cover__log" aria-hidden="true">
-            <div className="ln"><span className="t">[00:00:04]</span><span>planner: 分解目标，生成 3 条探索意图</span></div>
-            <div className="ln"><span className="t">[00:00:11]</span><span>worker-02: 子域枚举命中 <span className="c">api.internal</span></span></div>
-            <div className="ln"><span className="t">[00:00:29]</span><span>worker-01: 端点响应异常，标记待复核</span></div>
-            <div className="ln"><span className="t">[00:00:47]</span><span>guard: 高危操作已拦截，等待人工批准</span></div>
-            <div className="ln"><span className="t">[00:01:12]</span><span>evidence: 流量记录归档 <span className="od-redact">凭据已脱敏</span></span></div>
+            <div className="ln">
+              <span className="t">[00:00:04]</span>
+              <span>planner: 分解目标，生成 3 条探索意图</span>
+            </div>
+            <div className="ln">
+              <span className="t">[00:00:11]</span>
+              <span>
+                worker-02: 子域枚举命中 <span className="c">api.internal</span>
+              </span>
+            </div>
+            <div className="ln">
+              <span className="t">[00:00:29]</span>
+              <span>worker-01: 端点响应异常，标记待复核</span>
+            </div>
+            <div className="ln">
+              <span className="t">[00:00:47]</span>
+              <span>guard: 高危操作已拦截，等待人工批准</span>
+            </div>
+            <div className="ln">
+              <span className="t">[00:01:12]</span>
+              <span>
+                evidence: 流量记录归档 <span className="od-redact">凭据已脱敏</span>
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="od-rise od-rise-3 flex items-center justify-between border-t border-[oklch(0.3_0.03_220)] pt-4">
-          <span className="od-mono text-[0.6rem] uppercase tracking-[0.22em] text-[oklch(0.55_0.03_220)]">Authorized use only</span>
-          <span className="od-mono text-[0.6rem] tracking-[0.22em] text-[oklch(0.55_0.03_220)]">v1.1 · AGPL-3.0</span>
+        <div className="od-cover__foot od-rise od-rise-3">
+          <span>仅限授权使用</span>
+          <span className="od-mono">v1.1 · AGPL-3.0</span>
         </div>
       </div>
 
@@ -143,6 +162,7 @@ export default function LoginPage() {
         <div className="od-auth__card">
           <div className="od-auth__cardhead od-rise od-rise-2">
             <div>
+              <VertexBrand className="od-auth__mbrand lg:hidden" />
               <span className="od-stamp od-stamp--signal mb-5 lg:hidden">Operation</span>
               <h2 className="od-auth__title">接入控制台</h2>
               <p className="od-auth__sub">输入操作员凭据以建立安全会话。</p>
@@ -152,15 +172,33 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-5">
             <div className="od-field od-rise od-rise-3">
-              <label htmlFor="username">Operator</label>
-              <input id="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+              <label htmlFor="username">操作员</label>
+              <input
+                id="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+              />
             </div>
             <div className="od-field od-rise od-rise-3">
-              <label htmlFor="password">Passphrase</label>
-              <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="输入访问口令" autoFocus autoComplete="current-password" />
+              <label htmlFor="password">访问口令</label>
+              <input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="输入访问口令"
+                autoFocus
+                autoComplete="current-password"
+              />
             </div>
             <div className="od-check od-rise od-rise-4">
-              <Checkbox id="agree-terms" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" />
+              <Checkbox
+                id="agree-terms"
+                checked={agreed}
+                onCheckedChange={(v) => setAgreed(v === true)}
+                className="mt-0.5"
+              />
               <label htmlFor="agree-terms" className="cursor-pointer">
                 我已阅读并了解
                 <button type="button" onClick={() => setTermsOpen(true)} className="link mx-0.5">
@@ -190,7 +228,7 @@ export default function LoginPage() {
               <ShieldCheck className="size-5" />
             </div>
             <div className="space-y-0.5">
-              <DialogTitle className="text-base">WSARTEX 使用须知与免责声明</DialogTitle>
+              <DialogTitle className="text-base">黑帽互联使用须知与免责声明</DialogTitle>
               <p className="text-xs text-muted-foreground">
                 版本 v1.1 · 更新日期 2026-10-18 · 请在登录前阅读以下许可与使用提示
               </p>
@@ -203,7 +241,7 @@ export default function LoginPage() {
             className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-muted-foreground"
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
-              本声明介绍 WSARTEX 的开源许可、使用建议及风险。软件许可权利义务以随附的 LICENSE
+              本声明介绍黑帽互联（基于 WSARTEX）的开源许可、使用建议及风险。软件许可权利义务以随附的 LICENSE
               及第三方许可证为准；使用建议不构成对开源许可证所授予权利的额外限制。
             </p>
 

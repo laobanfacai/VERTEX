@@ -1,0 +1,391 @@
+/* =========================================================================
+   VERTEX — shell (sidebar index + topbar)
+   ========================================================================= */
+
+/* ---- Brand ------------------------------------------------------------- */
+.vx-mark {
+  --vx-mark-cut: var(--vx-graphite-0);
+  display: block;
+  color: var(--vx-bone);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vx-mark__apex {
+    transform-origin: 16px 15.9px;
+    animation: vx-apex 3.2s var(--vx-ease-in-out) infinite;
+  }
+}
+@keyframes vx-apex {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.vx-brand {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.vx-brand__mark {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+.vx-brand__text {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+.vx-brand__name {
+  color: var(--vx-bone);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+.vx-brand__meta {
+  color: var(--vx-steel-2);
+  font-family: var(--vx-font-mono);
+  font-size: 10.5px;
+}
+
+/* ---- Sidebar ----------------------------------------------------------- */
+html.od-shell .wsa-sidebar [data-sidebar="sidebar"] {
+  background: var(--vx-graphite-0);
+  border-color: var(--sidebar-border);
+}
+html.od-shell .wsa-sidebar[data-side="left"] [data-slot="sidebar-container"],
+html.od-shell .wsa-sidebar [data-slot="sidebar-container"] {
+  border-color: var(--sidebar-border);
+}
+html.od-shell .wsa-sidebar [data-sidebar="header"] {
+  padding: 14px 12px 6px;
+}
+html.od-shell .wsa-sidebar .vx-brand-link {
+  height: 44px;
+  padding: 0 8px;
+}
+html.od-shell .wsa-sidebar .vx-brand-link:hover {
+  background: transparent;
+}
+html.od-shell .wsa-sidebar [data-sidebar="content"] {
+  padding-top: 6px;
+}
+html.od-shell .wsa-sidebar [data-sidebar="group"] {
+  padding: 10px 12px;
+}
+html.od-shell .wsa-sidebar [data-sidebar="group-label"] {
+  height: 28px;
+  padding: 0 10px;
+  color: var(--vx-steel-2);
+  font-size: var(--vx-text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu"] {
+  gap: 1px;
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-button"] {
+  position: relative;
+  height: 36px;
+  gap: 11px;
+  padding: 0 10px;
+  border-radius: var(--vx-r-sm);
+  color: var(--vx-steel);
+  font-size: var(--vx-text-base);
+  font-weight: 500;
+  transition:
+    background-color var(--vx-dur-1) var(--vx-ease-out),
+    color var(--vx-dur-1) var(--vx-ease-out);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-button"] svg {
+  width: 17px;
+  height: 17px;
+  color: var(--vx-steel-2);
+  transition:
+    color var(--vx-dur-1) var(--vx-ease-out),
+    transform var(--vx-dur-2) var(--vx-ease-out);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-button"]:hover {
+  background: oklch(1 0 0 / 0.04);
+  color: var(--vx-bone);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-button"]:hover svg {
+  color: var(--vx-bone-2);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-button"][data-active="true"] {
+  background: oklch(1 0 0 / 0.065);
+  color: var(--vx-bone);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.05);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-button"][data-active="true"] > svg:first-child {
+  color: var(--vx-signal);
+}
+/* the active row carries a tiny signal vertex at its right edge */
+html.od-shell .wsa-sidebar
+  [data-sidebar="menu-item"]
+  > [data-sidebar="menu-button"][data-active="true"]:not([data-state])::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 5px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--vx-signal);
+  transform: translateY(-50%);
+  box-shadow: 0 0 10px oklch(0.925 0.205 123 / 0.8);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-sub"] {
+  margin: 2px 0 6px 19px;
+  padding: 2px 0 2px 12px;
+  border-color: var(--vx-line);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-sub-button"] {
+  height: 30px;
+  border-radius: var(--vx-r-xs);
+  color: var(--vx-steel);
+  font-size: var(--vx-text-sm);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-sub-button"]:hover {
+  background: oklch(1 0 0 / 0.04);
+  color: var(--vx-bone);
+}
+html.od-shell .wsa-sidebar [data-sidebar="menu-sub-button"][data-active="true"] {
+  background: transparent;
+  color: var(--vx-signal);
+  font-weight: 600;
+}
+html.od-shell .wsa-sidebar [data-sidebar="footer"] {
+  padding: 10px 12px 14px;
+  border-top: 1px solid var(--sidebar-border);
+}
+html.od-shell .wsa-sidebar [data-sidebar="footer"] [data-slot="avatar"] {
+  border-radius: 99px;
+  filter: none;
+  box-shadow: inset 0 0 0 1px var(--vx-line-2);
+}
+html.od-shell .wsa-sidebar [data-sidebar="footer"] [data-slot="avatar-fallback"] {
+  border-radius: 99px;
+  background: var(--vx-graphite-3);
+  color: var(--vx-bone);
+  font-weight: 600;
+}
+
+/* collapsed rail: only the glyph survives */
+html.od-shell [data-collapsible="icon"] .vx-brand__text {
+  display: none;
+}
+html.od-shell [data-collapsible="icon"] .vx-brand-link {
+  padding: 0 !important;
+  justify-content: center;
+}
+
+/* ---- Inset surface ----------------------------------------------------- */
+html.od-shell [data-slot="sidebar-inset"] {
+  background: transparent;
+}
+
+/* ---- Topbar ------------------------------------------------------------ */
+html.od-shell .vx-topbar {
+  height: 56px;
+  border-bottom: 1px solid var(--vx-line);
+  background: oklch(0.145 0.005 255 / 0.82);
+  backdrop-filter: saturate(140%) blur(14px);
+}
+html.od-shell .vx-topbar [data-sidebar="trigger"] {
+  color: var(--vx-steel);
+}
+html.od-shell .vx-topbar__rule {
+  height: 18px !important;
+  margin: 0 6px;
+  align-self: center;
+  background: var(--vx-line-2);
+}
+.vx-trail {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--vx-text-sm);
+  white-space: nowrap;
+}
+.vx-trail__parent {
+  color: var(--vx-steel-2);
+}
+.vx-trail__sep {
+  color: var(--vx-graphite-5);
+}
+.vx-trail__current {
+  overflow: hidden;
+  color: var(--vx-bone);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+html.od-shell .vx-search {
+  height: 34px;
+  min-width: 232px;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-right: 6px;
+  padding: 0 6px 0 11px;
+  border: 1px solid var(--vx-line-2);
+  border-radius: var(--vx-r-sm);
+  background: oklch(0 0 0 / 0.2);
+  color: var(--vx-steel-2);
+  font-weight: 450;
+}
+html.od-shell .vx-search:hover {
+  border-color: var(--vx-line-3);
+  background: oklch(0 0 0 / 0.28) !important;
+  color: var(--vx-steel) !important;
+}
+.vx-search__label {
+  flex: 1;
+  text-align: left;
+}
+.vx-search__kbd {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: oklch(1 0 0 / 0.06);
+  box-shadow:
+    inset 0 -1px 0 oklch(0 0 0 / 0.4),
+    inset 0 0 0 1px var(--vx-line);
+  color: var(--vx-steel);
+  font-family: var(--vx-font-mono);
+  font-size: 10.5px;
+}
+
+.vx-version {
+  margin: 0 6px;
+  color: var(--vx-steel-2);
+  font-family: var(--vx-font-mono);
+  font-size: var(--vx-text-2xs);
+}
+.vx-topbar__tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 6px;
+  padding-right: 8px;
+  border-right: 1px solid var(--vx-line);
+}
+html.od-shell .vx-topbar__tools [data-slot="button"] {
+  width: 34px;
+  height: 34px;
+  color: var(--vx-steel);
+}
+html.od-shell .vx-topbar__tools [data-slot="button"] svg {
+  width: 17px;
+  height: 17px;
+}
+html.od-shell .vx-topbar [data-slot="avatar"] {
+  border-radius: 99px;
+  box-shadow: 0 0 0 1px var(--vx-line-2);
+}
+
+@media (max-width: 1023px) {
+  html.od-shell .vx-search {
+    min-width: 0;
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+    margin-right: 0;
+  }
+  .vx-search__label,
+  .vx-search__kbd,
+  .vx-version {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .vx-trail__parent,
+  .vx-trail__sep {
+    display: none;
+  }
+  .vx-topbar__tools {
+    border-right: 0;
+    margin-right: 0;
+    padding-right: 0;
+  }
+  html.od-shell .vx-topbar__tools [data-slot="button"] {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ---- Page heading pattern (shared by list pages) ------------------------ */
+.vx-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--vx-gap-5);
+  margin-bottom: var(--vx-gap-6);
+}
+.vx-page-head h1 {
+  margin: 0;
+  color: var(--vx-bone);
+  font-size: var(--vx-text-2xl);
+  font-weight: 650;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+.vx-page-head p {
+  margin-top: 10px;
+  max-width: 60ch;
+  color: var(--vx-steel);
+  font-size: var(--vx-text-base);
+}
+.vx-page-head__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--vx-gap-3);
+}
+
+/* Existing page titles (h1.text-xl across ~15 pages) adopt the display scale
+   without touching each page. */
+html.od-shell .vx-main h1.text-xl,
+html.od-shell .vx-main h1.text-2xl {
+  color: var(--vx-bone);
+  font-size: var(--vx-text-2xl);
+  font-weight: 650;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+}
+html.od-shell .vx-main h1.text-xl + p,
+html.od-shell .vx-main h1.text-2xl + p {
+  margin-top: 8px;
+  color: var(--vx-steel);
+  font-size: var(--vx-text-base);
+}
+html.od-shell .vx-main div:has(> div > h1.text-xl) {
+  margin-bottom: 6px;
+}
+
+/* Inline links use bone with a quiet rule; signal is reserved for state. */
+html.od-shell .vx-main a.text-primary,
+html.od-shell .vx-main button.text-primary:not([data-slot="button"]) {
+  color: var(--vx-bone);
+  text-decoration-line: underline;
+  text-decoration-color: oklch(1 0 0 / 0.18);
+  text-underline-offset: 4px;
+  transition:
+    color var(--vx-dur-1),
+    text-decoration-color var(--vx-dur-1);
+}
+html.od-shell .vx-main a.text-primary:hover,
+html.od-shell .vx-main button.text-primary:not([data-slot="button"]):hover {
+  color: var(--vx-signal);
+  text-decoration-color: currentColor;
+}

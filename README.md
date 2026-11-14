@@ -2,9 +2,9 @@
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="web/public/brand/wordmark-white.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="web/public/brand/wordmark.svg" />
-    <img src="web/public/brand/wordmark.svg" alt="WSARTEX" width="360" />
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/brand/lockup-light.png" />
+    <source media="(prefers-color-scheme: light)" srcset="web/public/brand/lockup-dark.png" />
+    <img src="web/public/brand/lockup-dark.png" alt="黑帽互联" width="360" />
   </picture>
 </h1>
 

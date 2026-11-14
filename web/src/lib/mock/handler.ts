@@ -1054,7 +1054,6 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     };
   }
 
-
   // ── auth：让 demo 直接进主界面 ──
   if (path === "/auth/status") return { initialized: true };
   if (path === "/auth/login" || path === "/auth/init") return { token: "mock-demo" };
@@ -2480,6 +2479,11 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (m === "GET") return { items: [], current: null, next_cursor: 0, snapshot: null };
     if (m === "POST") throw new Error("演示模式不支持旁路提问");
   }
+
+  // ── WebShell：响应是对象而非集合，必须显式命中，否则读兜底会返回 []，
+  // 页面读到的 r.entries 就成了 Array.prototype.entries。
+  if (path === "/webshell/sessions" && m === "GET") return { sessions: [], store: "" };
+  if (path === "/webshell/payloads" && m === "GET") return { entries: [], dir: "" };
 
   // ── 写操作兜底：成功但不落库 ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };

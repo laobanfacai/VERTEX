@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
+import { CoverScope } from "@/components/cover-scope";
 import { Button } from "@/components/ui/button";
+import { VertexBrand } from "@/components/vertex-mark";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
 
@@ -59,11 +61,11 @@ export default function SetupPage() {
 
   return (
     <div className="od-auth">
-      {/* Dossier cover */}
+      {/* Cover */}
       <div className="od-auth__cover">
+        <CoverScope />
         <div className="od-cover__brand od-rise od-rise-1">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/wordmark-white.svg" alt="WSARTEX" width={180} height={33} className="h-7 w-auto opacity-95" />
+          <VertexBrand />
           <span className="od-stamp od-stamp--alert">Initialize</span>
         </div>
 
@@ -74,7 +76,7 @@ export default function SetupPage() {
             <em>行动授权</em>
           </h1>
           <p className="od-cover__lede">
-            这是 WSARTEX 的第一次部署。为这台控制台设定一道只有你知道的口令——
+            这是黑帽互联的第一次部署。为这台控制台设定一道只有你知道的口令——
             它守护的是能自主在攻击面上行动的系统，口令强度即授权边界。
           </p>
 
@@ -94,15 +96,26 @@ export default function SetupPage() {
           </dl>
 
           <div className="od-cover__log" aria-hidden="true">
-            <div className="ln"><span className="t">[init]</span><span>检测部署环境：本地实例 · 未初始化</span></div>
-            <div className="ln"><span className="t">[init]</span><span>生成登录签名密钥 <span className="od-redact">jwt.key</span></span></div>
-            <div className="ln"><span className="t">[init]</span><span>等待操作员设定访问口令</span></div>
+            <div className="ln">
+              <span className="t">[init]</span>
+              <span>检测部署环境：本地实例 · 未初始化</span>
+            </div>
+            <div className="ln">
+              <span className="t">[init]</span>
+              <span>
+                生成登录签名密钥 <span className="od-redact">jwt.key</span>
+              </span>
+            </div>
+            <div className="ln">
+              <span className="t">[init]</span>
+              <span>等待操作员设定访问口令</span>
+            </div>
           </div>
         </div>
 
-        <div className="od-rise od-rise-3 flex items-center justify-between border-t border-[oklch(0.3_0.03_220)] pt-4">
-          <span className="od-mono text-[0.6rem] uppercase tracking-[0.22em] text-[oklch(0.55_0.03_220)]">Authorized use only</span>
-          <span className="od-mono text-[0.6rem] tracking-[0.22em] text-[oklch(0.55_0.03_220)]">v1.1 · AGPL-3.0</span>
+        <div className="od-cover__foot od-rise od-rise-3">
+          <span>仅限授权使用</span>
+          <span className="od-mono">v1.1 · AGPL-3.0</span>
         </div>
       </div>
 
@@ -111,6 +124,7 @@ export default function SetupPage() {
         <div className="od-auth__card">
           <div className="od-auth__cardhead od-rise od-rise-2">
             <div>
+              <VertexBrand className="od-auth__mbrand lg:hidden" />
               <span className="od-stamp od-stamp--alert mb-5 lg:hidden">Initialize</span>
               <h2 className="od-auth__title">{unavailable ? "无法确认状态" : "设定访问口令"}</h2>
               <p className="od-auth__sub">
@@ -136,7 +150,7 @@ export default function SetupPage() {
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-5">
               <div className="od-field od-rise od-rise-3">
-                <label htmlFor="password">New passphrase</label>
+                <label htmlFor="password">新口令</label>
                 <input
                   id="password"
                   type="password"
@@ -148,7 +162,7 @@ export default function SetupPage() {
                 />
               </div>
               <div className="od-field od-rise od-rise-3">
-                <label htmlFor="confirm">Confirm passphrase</label>
+                <label htmlFor="confirm">确认口令</label>
                 <input
                   id="confirm"
                   type="password"

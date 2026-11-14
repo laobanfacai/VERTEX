@@ -12,7 +12,7 @@ export default function Home() {
   return (
     <main className="grid min-h-svh place-items-center px-6 text-center">
       <div>
-        <p className="font-mono text-muted-foreground text-xs tracking-[0.2em]">WSARTEX FIELD DESK</p>
+        <p className="font-mono text-muted-foreground text-xs tracking-[0.2em]">黑帽互联 · FIELD DESK</p>
         <h1 className="mt-3 font-medium text-2xl tracking-tight">正在打开安全测试工作台</h1>
         <Link
           className="mt-5 inline-flex min-h-11 items-center font-medium text-primary text-sm underline-offset-4 hover:underline"

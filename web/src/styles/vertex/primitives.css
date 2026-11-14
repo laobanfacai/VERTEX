@@ -1,0 +1,357 @@
+/* =========================================================================
+   VERTEX — primitives
+   Skins the shadcn slots once so every page (30+) inherits the instrument
+   without touching its markup or behaviour. Unlayered on purpose: it wins
+   over Tailwind's utility layer only for the properties set here.
+   ========================================================================= */
+
+/* ---- Buttons ----------------------------------------------------------- */
+html.od-shell [data-slot="button"] {
+  font-weight: 550;
+  letter-spacing: -0.005em;
+  transition:
+    background-color var(--vx-dur-1) var(--vx-ease-out),
+    border-color var(--vx-dur-1) var(--vx-ease-out),
+    color var(--vx-dur-1) var(--vx-ease-out),
+    box-shadow var(--vx-dur-2) var(--vx-ease-out),
+    transform var(--vx-dur-1) var(--vx-ease-out);
+}
+html.od-shell [data-slot="button"]:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.985);
+}
+html.od-shell [data-slot="button"][data-variant="default"] {
+  background: var(--vx-signal);
+  color: var(--vx-signal-ink);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.35),
+    0 0 0 1px oklch(0.7 0.18 123 / 0.6);
+}
+html.od-shell [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+  background: oklch(0.96 0.19 122);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.4),
+    0 0 0 1px oklch(0.75 0.18 123 / 0.7),
+    0 6px 22px -6px oklch(0.925 0.205 123 / 0.55);
+}
+html.od-shell [data-slot="button"][data-variant="outline"] {
+  background: oklch(1 0 0 / 0.025);
+  border-color: var(--vx-line-2);
+  color: var(--vx-bone);
+}
+html.od-shell [data-slot="button"][data-variant="outline"]:hover:not(:disabled),
+html.od-shell [data-slot="button"][data-variant="outline"][aria-expanded="true"] {
+  background: oklch(1 0 0 / 0.06);
+  border-color: var(--vx-line-3);
+}
+html.od-shell [data-slot="button"][data-variant="secondary"] {
+  background: var(--vx-graphite-3);
+  color: var(--vx-bone);
+}
+html.od-shell [data-slot="button"][data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--vx-graphite-4);
+}
+html.od-shell [data-slot="button"][data-variant="ghost"] {
+  color: var(--vx-bone-2);
+}
+html.od-shell [data-slot="button"][data-variant="ghost"]:hover:not(:disabled) {
+  background: oklch(1 0 0 / 0.06);
+  color: var(--vx-bone);
+}
+html.od-shell [data-slot="button"][data-variant="destructive"] {
+  background: oklch(0.66 0.23 17 / 0.12);
+  color: oklch(0.78 0.16 17);
+  box-shadow: inset 0 0 0 1px oklch(0.66 0.23 17 / 0.28);
+}
+html.od-shell [data-slot="button"][data-variant="destructive"]:hover:not(:disabled) {
+  background: oklch(0.66 0.23 17 / 0.2);
+}
+html.od-shell [data-slot="button"]:disabled {
+  opacity: 0.42;
+}
+
+/* ---- Fields ------------------------------------------------------------ */
+html.od-shell [data-slot="input"],
+html.od-shell textarea[data-slot="textarea"],
+html.od-shell [data-slot="select-trigger"],
+html.od-shell [data-slot="input-group"],
+html.od-shell [data-slot="combobox-trigger"] {
+  background: oklch(0 0 0 / 0.22);
+  border-color: var(--vx-line-2);
+  border-radius: var(--vx-r-sm);
+  transition:
+    border-color var(--vx-dur-1) var(--vx-ease-out),
+    box-shadow var(--vx-dur-2) var(--vx-ease-out),
+    background-color var(--vx-dur-1) var(--vx-ease-out);
+}
+html.od-shell [data-slot="input-group"] [data-slot="input"],
+html.od-shell [data-slot="input-group"] textarea {
+  background: transparent;
+}
+html.od-shell [data-slot="input"]::placeholder,
+html.od-shell textarea[data-slot="textarea"]::placeholder {
+  color: var(--vx-steel-2);
+}
+html.od-shell [data-slot="input"]:hover,
+html.od-shell textarea[data-slot="textarea"]:hover,
+html.od-shell [data-slot="select-trigger"]:hover {
+  border-color: var(--vx-line-3);
+}
+html.od-shell [data-slot="input"]:focus-visible,
+html.od-shell textarea[data-slot="textarea"]:focus-visible,
+html.od-shell [data-slot="select-trigger"]:focus-visible,
+html.od-shell [data-slot="input-group"]:focus-within {
+  outline: none;
+  border-color: oklch(0.925 0.205 123 / 0.7);
+  box-shadow: 0 0 0 3px oklch(0.925 0.205 123 / 0.14);
+  background: oklch(0 0 0 / 0.3);
+}
+
+/* checkbox / switch carry the signal when on */
+html.od-shell [data-slot="checkbox"] {
+  border-color: var(--vx-line-3);
+  border-radius: 4px;
+}
+html.od-shell [data-slot="checkbox"][data-state="checked"],
+html.od-shell [data-slot="checkbox"][data-checked] {
+  background: var(--vx-signal);
+  border-color: var(--vx-signal);
+  color: var(--vx-signal-ink);
+}
+html.od-shell [data-slot="switch"][data-state="checked"],
+html.od-shell [data-slot="switch"][data-checked] {
+  background: var(--vx-signal);
+}
+
+/* ---- Cards ------------------------------------------------------------- */
+html.od-shell [data-slot="card"] {
+  border-radius: var(--vx-r-md);
+  background: linear-gradient(180deg, oklch(1 0 0 / 0.028), oklch(1 0 0 / 0.012)), var(--vx-graphite-1);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.04);
+  --tw-ring-color: var(--vx-line);
+}
+html.od-shell [data-slot="card-title"] {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+/* ---- Badges ------------------------------------------------------------ */
+html.od-shell [data-slot="badge"] {
+  border-radius: var(--vx-r-xs);
+  font-weight: 550;
+  letter-spacing: 0;
+}
+html.od-shell [data-slot="badge"][data-variant="secondary"] {
+  background: oklch(1 0 0 / 0.06);
+  color: var(--vx-bone-2);
+}
+html.od-shell [data-slot="badge"][data-variant="outline"] {
+  border-color: var(--vx-line-2);
+  color: var(--vx-bone-2);
+}
+
+/* ---- Tables: ruled, quiet header, the row is the affordance ------------ */
+html.od-shell [data-slot="table-header"] {
+  background: transparent;
+}
+html.od-shell [data-slot="table-head"],
+html.od-shell table th {
+  height: 38px;
+  color: var(--vx-steel-2);
+  font-size: var(--vx-text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+html.od-shell [data-slot="table-row"],
+html.od-shell table tr {
+  border-color: var(--vx-line);
+  transition: background-color var(--vx-dur-1) var(--vx-ease-out);
+}
+html.od-shell [data-slot="table-body"] [data-slot="table-row"]:hover,
+html.od-shell tbody tr:hover {
+  background: oklch(1 0 0 / 0.028);
+}
+html.od-shell [data-slot="table-row"][data-state="selected"] {
+  background: oklch(0.925 0.205 123 / 0.05);
+}
+html.od-shell [data-slot="table-cell"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Tabs -------------------------------------------------------------- */
+html.od-shell [data-slot="tabs-list"] {
+  border-radius: var(--vx-r-sm);
+  background: oklch(1 0 0 / 0.04);
+  box-shadow: inset 0 0 0 1px var(--vx-line);
+}
+html.od-shell [data-slot="tabs-trigger"] {
+  border-radius: calc(var(--vx-r-sm) - 2px);
+  color: var(--vx-steel);
+  font-weight: 550;
+  transition:
+    color var(--vx-dur-1) var(--vx-ease-out),
+    background-color var(--vx-dur-2) var(--vx-ease-out);
+}
+html.od-shell [data-slot="tabs-trigger"]:hover {
+  color: var(--vx-bone);
+}
+html.od-shell [data-slot="tabs-trigger"][data-state="active"],
+html.od-shell [data-slot="tabs-trigger"][data-active] {
+  background: var(--vx-graphite-4);
+  color: var(--vx-bone);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.06),
+    0 1px 2px oklch(0 0 0 / 0.4);
+}
+html.od-shell [data-slot="tabs-list"][data-variant="line"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ---- Toggle groups (segmented filters) --------------------------------- */
+html.od-shell [data-slot="toggle-group"] {
+  border-radius: var(--vx-r-sm);
+}
+html.od-shell [data-slot="toggle-group-item"][data-state="on"],
+html.od-shell [data-slot="toggle"][data-state="on"] {
+  background: var(--vx-graphite-4);
+  color: var(--vx-bone);
+}
+
+/* ---- Floating surfaces ------------------------------------------------- */
+html.od-shell [data-slot="popover-content"],
+html.od-shell [data-slot="dropdown-menu-content"],
+html.od-shell [data-slot="dropdown-menu-sub-content"],
+html.od-shell [data-slot="select-content"],
+html.od-shell [data-slot="menubar-content"],
+html.od-shell [data-slot="context-menu-content"],
+html.od-shell [data-slot="context-menu-sub-content"],
+html.od-shell [data-slot="hover-card-content"],
+html.od-shell [data-slot="combobox-content"],
+html.od-shell [data-slot="command"] {
+  border-radius: var(--vx-r-md);
+  border-color: transparent;
+  background: oklch(0.19 0.006 255 / 0.98);
+  color: var(--vx-bone);
+  box-shadow: var(--vx-shadow-float);
+}
+html.od-shell [data-slot="dialog-content"],
+html.od-shell [data-slot="alert-dialog-content"],
+html.od-shell [data-slot="sheet-content"],
+html.od-shell [data-slot="drawer-content"] {
+  background: var(--vx-graphite-2);
+  color: var(--vx-bone);
+  box-shadow: var(--vx-shadow-float);
+}
+html.od-shell [data-slot="dialog-content"],
+html.od-shell [data-slot="alert-dialog-content"] {
+  border-radius: var(--vx-r-lg);
+}
+html.od-shell [data-slot="dialog-overlay"],
+html.od-shell [data-slot="alert-dialog-overlay"],
+html.od-shell [data-slot="sheet-overlay"] {
+  background: oklch(0.08 0.004 255 / 0.72);
+}
+html.od-shell [data-slot="tooltip-content"] {
+  border-radius: var(--vx-r-xs);
+  background: var(--vx-bone);
+  color: var(--vx-graphite-1);
+  font-weight: 550;
+}
+html.od-shell [data-slot="dropdown-menu-item"],
+html.od-shell [data-slot="dropdown-menu-sub-trigger"],
+html.od-shell [data-slot="dropdown-menu-checkbox-item"],
+html.od-shell [data-slot="dropdown-menu-radio-item"],
+html.od-shell [data-slot="select-item"],
+html.od-shell [data-slot="context-menu-item"],
+html.od-shell [data-slot="command-item"],
+html.od-shell [data-slot="combobox-item"] {
+  border-radius: var(--vx-r-xs);
+}
+html.od-shell [data-slot="dropdown-menu-item"]:focus,
+html.od-shell [data-slot="select-item"]:focus,
+html.od-shell [data-slot="context-menu-item"]:focus,
+html.od-shell [data-slot="command-item"][data-selected="true"],
+html.od-shell [data-slot="combobox-item"][data-highlighted] {
+  background: oklch(1 0 0 / 0.07);
+  color: var(--vx-bone);
+}
+html.od-shell [data-slot="dropdown-menu-separator"],
+html.od-shell [data-slot="select-separator"],
+html.od-shell [data-slot="separator"] {
+  background: var(--vx-line);
+}
+
+/* ---- Progress / skeleton ------------------------------------------------ */
+html.od-shell [data-slot="progress"] {
+  background: oklch(1 0 0 / 0.07);
+}
+html.od-shell [data-slot="progress-indicator"] {
+  background: var(--vx-signal);
+}
+html.od-shell [data-slot="skeleton"] {
+  background: linear-gradient(90deg, oklch(1 0 0 / 0.04), oklch(1 0 0 / 0.08), oklch(1 0 0 / 0.04));
+  background-size: 200% 100%;
+  animation: vx-shimmer 1.4s linear infinite;
+}
+@keyframes vx-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ---- Status tones (lib/status) re-tuned to the severity scale ---------- */
+html.od-shell .bg-emerald-500\/15 {
+  background-color: oklch(0.925 0.205 123 / 0.1);
+}
+html.od-shell .dark\:text-emerald-400 {
+  color: var(--vx-signal);
+}
+html.od-shell .border-emerald-500\/20 {
+  border-color: oklch(0.925 0.205 123 / 0.22);
+}
+html.od-shell .bg-emerald-500 {
+  background-color: var(--vx-signal);
+}
+html.od-shell .bg-blue-500\/15 {
+  background-color: oklch(0.74 0.1 235 / 0.12);
+}
+html.od-shell .dark\:text-blue-400 {
+  color: oklch(0.8 0.09 235);
+}
+html.od-shell .border-blue-500\/20 {
+  border-color: oklch(0.74 0.1 235 / 0.24);
+}
+html.od-shell .bg-blue-500 {
+  background-color: var(--vx-sev-low);
+}
+html.od-shell .bg-amber-500\/15 {
+  background-color: oklch(0.86 0.15 90 / 0.1);
+}
+html.od-shell .dark\:text-amber-400 {
+  color: var(--vx-sev-medium);
+}
+html.od-shell .border-amber-500\/20 {
+  border-color: oklch(0.86 0.15 90 / 0.24);
+}
+html.od-shell .bg-amber-500 {
+  background-color: var(--vx-sev-medium);
+}
+html.od-shell .bg-red-500\/15 {
+  background-color: oklch(0.72 0.18 38 / 0.12);
+}
+html.od-shell .dark\:text-red-400 {
+  color: var(--vx-sev-high);
+}
+html.od-shell .border-red-500\/20 {
+  border-color: oklch(0.72 0.18 38 / 0.26);
+}
+html.od-shell .bg-red-500 {
+  background-color: var(--vx-sev-high);
+}
+html.od-shell .bg-rose-600 {
+  background-color: var(--vx-sev-critical);
+}
+html.od-shell .border-rose-600 {
+  border-color: var(--vx-sev-critical);
+}

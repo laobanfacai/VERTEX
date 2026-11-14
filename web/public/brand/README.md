@@ -1,17 +1,11 @@
-# WSARTEX wordmark
+# 黑帽互联 品牌资源
 
-The wordmark uses **Inter Bold Italic (700, optical size 32)** with uppercase
-`WSARTEX`. Glyphs are stored as SVG paths so rendering does not depend on fonts
-installed on the viewing device. The visible lettering is centered by its ink
-bounds on both axes.
+标志是一顶礼帽：帽带上的信号绿节点代表正在执行的 Agent，帽檐两端的节点代表互联的对端。所有文件均为透明背景。
 
-- `logo-light.svg` / `.png`: centered black lettering on a white 1920 × 1920 canvas.
-- `logo-dark.svg` / `.png`: centered white lettering on a black 1920 × 1920 canvas.
-- `wordmark.svg`: black lettering on a transparent 880 × 160 canvas.
-- `wordmark-white.svg`: white lettering on a transparent 880 × 160 canvas.
-- `icon.svg`: square browser icon adapting to the system light/dark preference.
+- `mark-light.svg` / `mark-light-512.png` / `mark-light-1024.png`：骨白帽身，用于深色背景。
+- `mark-dark.svg` / `mark-dark-512.png` / `mark-dark-1024.png`：墨黑帽身，用于浅色背景。
+- `lockup-light.png` / `lockup-dark.png`：标志加「黑帽互联」字标的横版组合，分别用于深色、浅色背景。
+- `icon.svg`：浏览器标签图标，随系统深浅色切换。
 
-`../logo.svg`, `../logo.png`, `../../src/app/icon.png` and
-`../../src/app/favicon.ico` are derived from the light variant. Run the normal
-static frontend build and copy its output into `server/webui/dist` before
-rebuilding the embedded Go application.
+`../logo.svg`、`../logo.png`、`../../src/app/icon.png` 与 `../../src/app/favicon.ico` 由墨黑版导出。
+界面内的标志由 `src/components/vertex-mark.tsx` 以内联 SVG 绘制，帽身跟随 `currentColor`。
