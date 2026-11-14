@@ -25,7 +25,7 @@ export function LanguageSwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="icon" aria-label={t("lang.switch")}>
+        <Button size="icon" variant="ghost" aria-label={t("lang.switch")}>
           <Languages />
         </Button>
       </DropdownMenuTrigger>

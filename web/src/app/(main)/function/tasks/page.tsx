@@ -780,10 +780,16 @@ export default function TasksPage() {
 
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
-      <TabsList className="mx-4 lg:mx-6">
-        <TabsTrigger value="current">当前任务</TabsTrigger>
-        <TabsTrigger value="archived">已归档</TabsTrigger>
-      </TabsList>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">任务</h1>
+          <p className="text-muted-foreground text-sm">每项测试的范围、进度与发现</p>
+        </div>
+        <TabsList>
+          <TabsTrigger value="current">当前任务</TabsTrigger>
+          <TabsTrigger value="archived">已归档</TabsTrigger>
+        </TabsList>
+      </div>
       <TabsContent value="current">
         <Card>
           <CardContent className="flex flex-col gap-4 px-0 pt-6">
@@ -1224,9 +1230,7 @@ const TaskRow = React.memo(function TaskRow({
           const f = task.findings;
           const total = f ? f.critical + f.high + f.medium + f.low : 0;
           if (!f || total === 0) return <span className="text-muted-foreground">0</span>;
-          const seg = (n: number, cls: string) => (
-            <span className={n > 0 ? cls : "text-muted-foreground"}>{n}</span>
-          );
+          const seg = (n: number, cls: string) => <span className={n > 0 ? cls : "text-muted-foreground"}>{n}</span>;
           return (
             <span className="font-medium whitespace-nowrap" title="严重 / 高 / 中 / 低">
               {seg(f.critical, "text-rose-600 dark:text-rose-400")}
@@ -2686,9 +2690,15 @@ function CollectionPicker({
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="min-w-0 flex-1 truncate font-medium">{c?.name ?? `合集 #${id}`}</span>
-                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{c?.member_count ?? 0} 个资产</span>
+                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                      {c?.member_count ?? 0} 个资产
+                    </span>
                   </div>
-                  {c?.query && <span className="text-muted-foreground truncate font-mono text-xs" title={c.query}>{c.query}</span>}
+                  {c?.query && (
+                    <span className="text-muted-foreground truncate font-mono text-xs" title={c.query}>
+                      {c.query}
+                    </span>
+                  )}
                 </div>
               </ComboboxItem>
             );
@@ -3386,7 +3396,8 @@ function CreateTaskSheet({
                 portalContainer={sheetContentRef}
               />
               <FieldDescription>
-                选择 FOFA 收集的资产合集作为本任务测试目标，并纳入覆盖度统计和授权边界；可以在「资产同步」的 FOFA 页签创建合集。
+                选择 FOFA 收集的资产合集作为本任务测试目标，并纳入覆盖度统计和授权边界；可以在「资产同步」的 FOFA
+                页签创建合集。
               </FieldDescription>
             </Field>
             <Field>

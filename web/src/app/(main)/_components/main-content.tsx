@@ -3,12 +3,15 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import { usePathname } from "next/navigation";
+import { useTranslation } from "react-i18next";
 
+import { PointerLight } from "@/components/pointer-light";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 
 import { AccountSwitcher } from "./sidebar/account-switcher";
 import { LayoutControls } from "./sidebar/layout-controls";
@@ -31,10 +34,57 @@ function isFullBleed(pathname: string) {
   return normalized.startsWith("/function/tasks/");
 }
 
+// Resolves "group / page" for the topbar trail from the same nav source (and
+// the same i18n keys) the sidebar uses, so the two can never disagree.
+const NAV_KEY: Record<string, string> = {
+  operations: "operations",
+  workspace: "workspace",
+  commands: "commands",
+  "llm-records": "llmRecords",
+  system: "system",
+  "asset-intercept": "assetIntercept",
+  knowledge: "knowledge",
+  reports: "reports",
+  rbac: "rbac",
+};
+
+function useTrail(pathname: string): [string, string] | null {
+  const { t } = useTranslation();
+  const path = (() => {
+    try {
+      return decodeURIComponent(pathname).replace(/\/+$/, "");
+    } catch {
+      return pathname;
+    }
+  })();
+  const label = (id: string, fallback: string) => t(`nav.${NAV_KEY[id] ?? id}`, { defaultValue: fallback });
+  let best: [string, string] | null = null;
+  let bestLen = 0;
+  for (const group of sidebarItems) {
+    const groupLabel =
+      group.id === 1
+        ? t("nav.workbench", { defaultValue: group.label })
+        : t("nav.configuration", { defaultValue: group.label });
+    for (const item of group.items) {
+      const candidates: [string, string, string][] = item.subItems
+        ? item.subItems.map((sub) => [sub.url, label(item.id, item.title), label(sub.id, sub.title)])
+        : [[item.url, groupLabel ?? "", label(item.id, item.title)]];
+      for (const [url, parent, title] of candidates) {
+        if ((path === url || path.startsWith(`${url}/`)) && url.length > bestLen) {
+          best = [parent, title];
+          bestLen = url.length;
+        }
+      }
+    }
+  }
+  return best;
+}
+
 export function MainContent({ children }: { children: ReactNode }) {
   const currentUser = useCurrentUser();
   const pathname = usePathname();
   const [version, setVersion] = useState("");
+  const trail = useTrail(pathname);
 
   useEffect(() => {
     api
@@ -49,33 +99,45 @@ export function MainContent({ children }: { children: ReactNode }) {
 
   return (
     <>
+      <PointerLight />
+      <a href="#main-content" className="vx-skip">
+        跳到主要内容
+      </a>
       <header
         className={cn(
-          "wsa-topbar flex h-12 shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12",
-          "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50 [html[data-navbar-style=sticky]_&]:overflow-hidden [html[data-navbar-style=sticky]_&]:rounded-t-[inherit] [html[data-navbar-style=sticky]_&]:bg-background/50 [html[data-navbar-style=sticky]_&]:backdrop-blur-md",
+          "wsa-topbar vx-topbar flex shrink-0 items-center gap-2",
+          "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50",
         )}
       >
-        <div className="wsa-topbar__inner flex w-full items-center justify-between px-4 lg:px-6">
-          <div className="flex items-center gap-1 lg:gap-2">
-            <SidebarTrigger className="-ml-1" />
-            <Separator
-              orientation="vertical"
-              className="mx-2 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
-            />
-            <SearchDialog />
-          </div>
-          <div className="wsa-topbar__right flex items-center gap-2">
-            {version && (
-              <span className="font-medium text-muted-foreground text-xs tabular-nums">版本 · {version}</span>
+        <div className="vx-topbar__inner flex w-full items-center justify-between gap-3 px-4 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2">
+            <SidebarTrigger className="-ml-1.5" />
+            <Separator orientation="vertical" className="vx-topbar__rule" />
+            {trail && (
+              <nav aria-label="当前位置" className="vx-trail">
+                <span className="vx-trail__parent">{trail[0]}</span>
+                <span className="vx-trail__sep" aria-hidden="true">
+                  /
+                </span>
+                <span className="vx-trail__current" aria-current="page">
+                  {trail[1]}
+                </span>
+              </nav>
             )}
-            <LayoutControls />
-            <LanguageSwitcher />
-            <ThemeSwitcher />
+          </div>
+          <div className="vx-topbar__right flex items-center gap-1">
+            <SearchDialog />
+            {version && <span className="vx-version">v{version}</span>}
+            <span className="vx-topbar__tools">
+              <LayoutControls />
+              <LanguageSwitcher />
+              <ThemeSwitcher />
+            </span>
             <AccountSwitcher users={[currentUser]} />
           </div>
         </div>
       </header>
-      <div className="wsa-main-content min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">
+      <div className="wsa-main-content vx-main min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:px-8 md:py-7 md:has-data-[content-padding=false]:p-0">
         {children}
       </div>
     </>

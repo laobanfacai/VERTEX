@@ -4,7 +4,8 @@ import Link from "next/link";
 
 import { useShallow } from "zustand/react/shallow";
 
-import { BrandWordmark } from "@/components/brand-wordmark";
+import { VertexBrand } from "@/components/vertex-mark";
+import { APP_CONFIG } from "@/config/app-config";
 import {
   Sidebar,
   SidebarContent,
@@ -39,9 +40,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild>
-              <Link prefetch={false} href="/dashboard" aria-label="WSARTEX">
-                <BrandWordmark className="mx-auto shrink-0 group-data-[collapsible=icon]:w-8" />
+            <SidebarMenuButton asChild size="lg" className="vx-brand-link">
+              <Link prefetch={false} href="/dashboard" aria-label="WSARTEX · 仪表盘">
+                <VertexBrand version={APP_CONFIG.version} />
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

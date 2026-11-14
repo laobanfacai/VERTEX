@@ -1,0 +1,221 @@
+/* =========================================================================
+   VERTEX — metric readouts (findings stats, task overview, dashboard)
+   A metric is a readout, not a card: label, a big tabular numeral, a note.
+   Severity colours only ever touch the numeral and its index mark.
+   ========================================================================= */
+
+.wsa-metric {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px 18px;
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-r-md);
+  background: linear-gradient(180deg, oklch(1 0 0 / 0.03), oklch(1 0 0 / 0.008));
+  color: var(--vx-bone);
+  transition:
+    border-color var(--vx-dur-2) var(--vx-ease-out),
+    background-color var(--vx-dur-2) var(--vx-ease-out),
+    transform var(--vx-dur-2) var(--vx-ease-out);
+}
+a.wsa-metric:hover,
+.wsa-metric:hover {
+  border-color: var(--vx-line-2);
+}
+a.wsa-metric:hover {
+  transform: translateY(-1px);
+}
+
+.wsa-metric__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--vx-steel);
+  font-size: var(--vx-text-xs);
+  font-weight: 550;
+}
+.wsa-metric__icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  color: var(--vx-steel-2);
+}
+.wsa-metric__icon svg {
+  width: 15px;
+  height: 15px;
+}
+.wsa-metric__arrow {
+  margin-left: auto;
+  color: var(--vx-steel-2);
+  transition:
+    transform var(--vx-dur-2) var(--vx-ease-out),
+    color var(--vx-dur-2);
+}
+a.wsa-metric:hover .wsa-metric__arrow {
+  color: var(--vx-signal);
+  transform: translate(2px, -2px);
+}
+
+.wsa-metric__value {
+  color: var(--vx-bone);
+  font-size: clamp(1.75rem, 1.35rem + 1vw, 2.25rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.wsa-metric__note {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--vx-steel-2);
+  font-size: var(--vx-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wsa-metric__divider {
+  color: var(--vx-graphite-5);
+}
+
+/* tones: only the numeral and the icon carry colour */
+.wsa-metric--critical .wsa-metric__value,
+.wsa-metric__icon--critical {
+  color: var(--vx-sev-critical);
+}
+.wsa-metric--high .wsa-metric__value,
+.wsa-metric__icon--high {
+  color: var(--vx-sev-high);
+}
+.wsa-metric--medium .wsa-metric__value,
+.wsa-metric__icon--medium,
+.wsa-metric--amber .wsa-metric__value,
+.wsa-metric__icon--amber {
+  color: var(--vx-sev-medium);
+}
+.wsa-metric--low .wsa-metric__value,
+.wsa-metric__icon--low {
+  color: var(--vx-sev-low);
+}
+.wsa-metric__icon--teal {
+  color: var(--vx-steel);
+}
+.wsa-metric--focus .wsa-metric__icon,
+.wsa-metric__icon--approval {
+  color: var(--vx-signal);
+}
+
+/* the severity ruler — a proportional strip */
+.wsa-severity-ruler {
+  display: flex;
+  height: 4px;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 99px;
+}
+.wsa-severity-ruler span {
+  min-width: 4px;
+  border-radius: 99px;
+}
+.is-critical.wsa-severity-mark,
+.wsa-severity-ruler .is-critical {
+  background: var(--vx-sev-critical);
+}
+.is-high.wsa-severity-mark,
+.wsa-severity-ruler .is-high {
+  background: var(--vx-sev-high);
+}
+.is-medium.wsa-severity-mark,
+.wsa-severity-ruler .is-medium {
+  background: var(--vx-sev-medium);
+}
+.is-low.wsa-severity-mark,
+.wsa-severity-ruler .is-low {
+  background: var(--vx-sev-low);
+}
+.is-info.wsa-severity-mark {
+  background: var(--vx-sev-info);
+}
+
+.wsa-status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--vx-steel-2);
+}
+.wsa-status-dot.is-running {
+  background: var(--vx-signal);
+  animation: vx-pulse 2.4s var(--vx-ease-out) infinite;
+}
+
+/* Metric rows read as one ledger strip rather than a grid of equal icon
+   cards: shared frame, hairline dividers, no icon chips. */
+html.od-shell .grid:has(> .wsa-metric) {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--vx-line);
+  border-radius: 14px;
+  background: var(--vx-graphite-1);
+}
+html.od-shell .grid:has(> .wsa-metric) > .wsa-metric {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  box-shadow:
+    inset -1px 0 0 var(--vx-line),
+    inset 0 -1px 0 var(--vx-line);
+  padding: 22px 22px 20px;
+  min-height: 132px;
+}
+html.od-shell .grid:has(> .wsa-metric) > .wsa-metric:hover {
+  background: var(--vx-graphite-2);
+  transform: none;
+}
+html.od-shell .grid:has(> .wsa-metric) .wsa-metric__icon {
+  display: none;
+}
+html.od-shell .grid:has(> .wsa-metric) .wsa-metric__top {
+  gap: 0;
+  font-family: var(--vx-font-sans);
+  font-size: var(--vx-text-xs);
+  color: var(--vx-steel);
+}
+html.od-shell .grid:has(> .wsa-metric) .wsa-metric__value {
+  margin-top: auto;
+  padding-top: 18px;
+  font-size: clamp(2.25rem, 2.6vw, 3rem);
+}
+/* First cell is the headline total: give it room. */
+@media (min-width: 1024px) {
+  html.od-shell .grid.lg\:grid-cols-6:has(> .wsa-metric) {
+    grid-template-columns: 1.6fr repeat(5, 1fr);
+  }
+  html.od-shell .grid.lg\:grid-cols-6:has(> .wsa-metric) > .wsa-metric:first-child .wsa-metric__value {
+    font-size: clamp(3rem, 4vw, 4.25rem);
+  }
+}
+
+/* Phones: the ledger strip becomes a compact 3-up readout. */
+@media (max-width: 639px) {
+  html.od-shell .grid:has(> .wsa-metric) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  html.od-shell .grid:has(> .wsa-metric) > .wsa-metric {
+    min-height: 0;
+    padding: 14px 14px 12px;
+  }
+  html.od-shell .grid:has(> .wsa-metric) .wsa-metric__value {
+    padding-top: 10px;
+    font-size: 1.875rem;
+  }
+  html.od-shell .grid:has(> .wsa-metric) .wsa-metric__note {
+    display: none;
+  }
+}
