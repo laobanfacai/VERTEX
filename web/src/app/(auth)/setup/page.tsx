@@ -76,7 +76,7 @@ export default function SetupPage() {
             <em>行动授权</em>
           </h1>
           <p className="od-cover__lede">
-            这是 WSARTEX 的第一次部署。为这台控制台设定一道只有你知道的口令——
+            这是黑帽互联的第一次部署。为这台控制台设定一道只有你知道的口令——
             它守护的是能自主在攻击面上行动的系统，口令强度即授权边界。
           </p>
 

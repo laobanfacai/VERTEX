@@ -219,7 +219,7 @@ html.od-shell .vx-main [data-slot="card"] > * {
     animation: vx-breathe-scale 3.2s var(--vx-ease-in-out) infinite;
   }
   /* brand apex */
-  html.od-shell .vx-brand svg circle:first-of-type {
+  html.od-shell .vx-brand .vx-mark__apex {
     transform-box: fill-box;
     transform-origin: center;
     animation: vx-breathe-scale var(--vx-breath) var(--vx-ease-in-out) infinite;

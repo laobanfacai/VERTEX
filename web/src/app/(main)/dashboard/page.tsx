@@ -826,7 +826,7 @@ export default function DashboardPage() {
       </div>
 
       <footer className="vx-dash__foot">
-        <span>WSARTEX · 授权范围内的安全测试</span>
+        <span>黑帽互联 · 授权范围内的安全测试</span>
         <Link href="/system/logs" className="vx-link">
           查看系统日志
           <ArrowUpRight className="size-3" />

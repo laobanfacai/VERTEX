@@ -228,7 +228,7 @@ export default function LoginPage() {
               <ShieldCheck className="size-5" />
             </div>
             <div className="space-y-0.5">
-              <DialogTitle className="text-base">WSARTEX 使用须知与免责声明</DialogTitle>
+              <DialogTitle className="text-base">黑帽互联使用须知与免责声明</DialogTitle>
               <p className="text-xs text-muted-foreground">
                 版本 v1.1 · 更新日期 2026-10-18 · 请在登录前阅读以下许可与使用提示
               </p>
@@ -241,7 +241,7 @@ export default function LoginPage() {
             className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-muted-foreground"
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
-              本声明介绍 WSARTEX 的开源许可、使用建议及风险。软件许可权利义务以随附的 LICENSE
+              本声明介绍黑帽互联（基于 WSARTEX）的开源许可、使用建议及风险。软件许可权利义务以随附的 LICENSE
               及第三方许可证为准；使用建议不构成对开源许可证所授予权利的额外限制。
             </p>
 

@@ -41,7 +41,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild size="lg" className="vx-brand-link">
-              <Link prefetch={false} href="/dashboard" aria-label="WSARTEX · 仪表盘">
+              <Link prefetch={false} href="/dashboard" aria-label="黑帽互联 · 仪表盘">
                 <VertexBrand version={APP_CONFIG.version} />
               </Link>
             </SidebarMenuButton>

@@ -4,12 +4,13 @@
 
 /* ---- Brand ------------------------------------------------------------- */
 .vx-mark {
+  --vx-mark-cut: var(--vx-graphite-0);
   display: block;
   color: var(--vx-bone);
 }
 @media (prefers-reduced-motion: no-preference) {
   .vx-mark__apex {
-    transform-origin: 16px 6px;
+    transform-origin: 16px 15.9px;
     animation: vx-apex 3.2s var(--vx-ease-in-out) infinite;
   }
 }
@@ -44,7 +45,7 @@
   color: var(--vx-bone);
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.14em;
 }
 .vx-brand__meta {
   color: var(--vx-steel-2);
