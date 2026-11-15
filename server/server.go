@@ -781,6 +781,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/coverage", s.taskCoverage)
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
 	mux.HandleFunc("GET /api/tasks/{id}/attack-paths", s.attackPathsByID)
+	mux.HandleFunc("GET /api/tasks/{id}/exploit-chains", s.exploitChainsByID)
 	mux.HandleFunc("POST /api/payload/mutate", s.payloadMutate)
 	mux.HandleFunc("GET /api/tasks/{id}/rescan", s.rescanGet)                // #7
 	mux.HandleFunc("PUT /api/tasks/{id}/rescan", s.rescanPut)                // #7

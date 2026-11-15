@@ -1275,6 +1275,86 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   }
 
   // 攻击路径 / kill-chain（demo 静态示例）
+  if (seg[0] === "tasks" && seg[2] === "exploit-chains" && m === "GET") {
+    return {
+      finding_count: 2,
+      single_count: 2,
+      combo_count: 1,
+      chains: [
+        {
+          kind: "combo",
+          title: "认证缺陷 + 越权 → 管理员接管",
+          finding_ids: ["f-1", "f-9"],
+          base_severity: "high",
+          projected_impact: "critical",
+          confidence: "high",
+          knowledge_hint: "认证绕过 越权 垂直提权 管理员",
+          summary: "认证缺陷取得任意低权会话，叠加越权写入把普通账户提权为管理员。",
+          steps: [
+            {
+              order: 1,
+              stage: "立足点",
+              action: "取得任意有效会话",
+              technique: "认证缺陷登录为普通用户",
+              precondition: "存在认证缺陷",
+              outcome: "获得低权会话",
+              risk: "medium",
+            },
+            {
+              order: 2,
+              stage: "升级",
+              action: "越权改角色/接管",
+              technique: "借越权写接口改角色或他人凭据",
+              precondition: "存在越权写",
+              outcome: "提权为管理员/接管账户",
+              risk: "high",
+            },
+          ],
+        },
+        {
+          kind: "single",
+          title: "越权访问 → 批量数据 → 账户接管",
+          finding_ids: ["f-1"],
+          base_class: "BOLA",
+          base_severity: "high",
+          projected_impact: "high",
+          confidence: "medium",
+          knowledge_hint: "IDOR 越权 水平垂直 账户接管",
+          summary: "基于该漏洞类别的标准升级路径，逐级评估可达的最终影响。",
+          steps: [
+            {
+              order: 1,
+              stage: "立足点",
+              action: "确认对象可越权访问",
+              technique: "遍历/篡改 id、UUID、引用，比对返回",
+              precondition: "存在直接对象引用",
+              outcome: "确认越权范围",
+              risk: "low",
+            },
+            {
+              order: 2,
+              stage: "升级",
+              action: "批量拉取他人数据",
+              technique: "脚本化遍历，评估数据敏感度与量级",
+              precondition: "越权读取有效",
+              outcome: "批量泄露用户数据",
+              risk: "medium",
+            },
+            {
+              order: 3,
+              stage: "升级",
+              action: "越权写操作与接管",
+              technique: "改他人邮箱/密码/角色，组合提权到管理员",
+              precondition: "存在越权写入点",
+              outcome: "账户接管/垂直提权",
+              risk: "high",
+            },
+          ],
+        },
+      ],
+    };
+  }
+
   if (seg[0] === "tasks" && seg[2] === "attack-paths" && m === "GET") {
     return {
       paths: [

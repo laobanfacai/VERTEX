@@ -120,6 +120,7 @@ import type {
   TaskArchivePage,
   TaskShare,
   AttackPath,
+  ExploitChainsResult,
   PayloadVariant,
   TaskAssetMutation,
   TaskAssetScopeMutation,
@@ -428,6 +429,7 @@ export const api = {
   taskShareCreate: (id: string) => post<TaskShare>(`/tasks/${id}/share`),
   taskShareRevoke: (id: string) => del<TaskShare>(`/tasks/${id}/share`),
   attackPaths: (id: string) => get<{ paths: AttackPath[] }>(`/tasks/${id}/attack-paths`),
+  exploitChains: (id: string) => get<ExploitChainsResult>(`/tasks/${id}/exploit-chains`),
   payloadMutate: (payload: string, context?: string) =>
     post<{ variants: PayloadVariant[] }>(`/payload/mutate`, { payload, context: context ?? "" }).then((r) => ({
       variants: arr(r.variants),

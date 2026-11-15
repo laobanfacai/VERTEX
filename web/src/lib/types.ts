@@ -206,6 +206,36 @@ export interface AttackPath {
   ts: string;
 }
 
+export interface ExploitStep {
+  order: number;
+  stage: string; // 立足点 | 升级 | 横向 | 影响
+  action: string;
+  technique: string;
+  precondition: string;
+  outcome: string;
+  risk: string; // low | medium | high
+}
+
+export interface ExploitChain {
+  kind: string; // single | combo
+  title: string;
+  finding_ids: string[];
+  base_class?: string;
+  base_severity: string;
+  projected_impact: string;
+  confidence: string; // low | medium | high
+  summary: string;
+  steps: ExploitStep[];
+  knowledge_hint: string;
+}
+
+export interface ExploitChainsResult {
+  chains: ExploitChain[];
+  single_count: number;
+  combo_count: number;
+  finding_count: number;
+}
+
 export interface TaskShare {
   shared: boolean;
   token?: string;
