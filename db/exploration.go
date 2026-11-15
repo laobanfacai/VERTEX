@@ -1990,6 +1990,29 @@ type AssetRef struct {
 	Inherited    bool   `json:"inherited,omitempty"`
 }
 
+// NodeAnchors returns a map nodeID -> []assetID for every anchor in this
+// exploration. Used by the attack-path view to attach the entry/target assets to
+// each step of a kill chain in one query.
+func (s *ExplorationStore) NodeAnchors() (map[int64][]int64, error) {
+	rows, err := s.db.Query(`SELECT ea.node_id, ea.asset_id
+FROM exploration_anchors ea
+JOIN exploration_nodes en ON en.id = ea.node_id AND en.exploration_id = $1
+ORDER BY ea.node_id, ea.asset_id`, s.expID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]int64{}
+	for rows.Next() {
+		var nodeID, assetID int64
+		if err := rows.Scan(&nodeID, &assetID); err != nil {
+			return nil, err
+		}
+		out[nodeID] = append(out[nodeID], assetID)
+	}
+	return out, rows.Err()
+}
+
 // AssetRefs returns the intents / facts / findings in THIS exploration anchored to
 // the given asset id (newest first) — what this task tested / concluded about it.
 func (s *ExplorationStore) AssetRefs(assetID int64) ([]AssetRef, error) {

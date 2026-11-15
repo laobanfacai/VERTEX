@@ -63,6 +63,7 @@ import type { LLMProfile, Task, TaskShare } from "@/lib/types";
 
 import { AssetsTab } from "./_tabs/assets-tab";
 import { ArtifactsTab } from "./_tabs/artifacts-tab";
+import { AttackPathsTab } from "./_tabs/attack-paths-tab";
 import { BroadcastTab } from "./_tabs/broadcast-tab";
 import { CoverageGraphTab } from "./_tabs/coverage-graph-tab";
 import { FindingsTab } from "./_tabs/findings-tab";
@@ -78,6 +79,7 @@ const TABS = [
   { value: "sessions", label: "会话" },
   { value: "overview", label: "总览" },
   { value: "graph", label: "探索链路" },
+  { value: "attack", label: "攻击路径" },
   { value: "broadcast", label: "播报板" },
   { value: "findings", label: "发现" },
   { value: "retests", label: "复测" },
@@ -546,6 +548,9 @@ function TaskDetailInner() {
         </TabsContent>
         <TabsContent value="graph" className="mt-0">
           <GraphTab taskId={id} />
+        </TabsContent>
+        <TabsContent value="attack" className="mt-0">
+          <AttackPathsTab taskId={id} />
         </TabsContent>
         <TabsContent value="broadcast" className="mt-0">
           <BroadcastTab taskId={id} />

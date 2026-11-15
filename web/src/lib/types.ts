@@ -99,6 +99,34 @@ export interface TaskArchiveTokenStats {
   cache_write_tokens?: number;
 }
 
+export interface AttackAsset {
+  id: string;
+  type: string;
+  label: string;
+}
+
+export interface AttackStep {
+  id: string;
+  kind: string;
+  state: string;
+  title: string;
+  severity?: string;
+  assets?: AttackAsset[];
+  ts: string;
+}
+
+export interface AttackPath {
+  finding_id: string;
+  name: string;
+  vulnclass?: string;
+  severity: string;
+  entry_asset?: AttackAsset;
+  target_asset?: AttackAsset;
+  steps: AttackStep[];
+  step_count: number;
+  ts: string;
+}
+
 export interface TaskShare {
   shared: boolean;
   token?: string;

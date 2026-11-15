@@ -1060,6 +1060,92 @@ export async function mockHandle<T>(method: string, rawPath: string, body?: Body
 function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Record<string, unknown>): unknown {
   const task = q.get("task") ?? undefined;
 
+  // 攻击路径 / kill-chain（demo 静态示例）
+  if (seg[0] === "tasks" && seg[2] === "attack-paths" && m === "GET") {
+    return {
+      paths: [
+        {
+          finding_id: "f-1",
+          name: "订单接口越权访问（IDOR）",
+          vulnclass: "BOLA",
+          severity: "high",
+          entry_asset: { id: "a1", type: "service", label: "https://api.acme.com" },
+          target_asset: { id: "a2", type: "service", label: "GET https://api.acme.com/v1/orders/{id}" },
+          step_count: 4,
+          ts: new Date().toISOString(),
+          steps: [
+            {
+              id: "n1",
+              kind: "goal",
+              state: "done",
+              title: "评估 acme.com 对外 API 的鉴权与越权风险",
+              ts: new Date().toISOString(),
+              assets: [{ id: "a1", type: "service", label: "https://api.acme.com" }],
+            },
+            {
+              id: "n2",
+              kind: "intent",
+              state: "done",
+              title: "枚举 /v1/orders 接口并测试跨用户对象访问",
+              ts: new Date().toISOString(),
+            },
+            {
+              id: "n3",
+              kind: "fact",
+              state: "done",
+              title: "更换 order_id 后仍返回 200 且含他人订单字段",
+              ts: new Date().toISOString(),
+            },
+            {
+              id: "n4",
+              kind: "finding",
+              state: "confirmed",
+              severity: "high",
+              title: "订单接口越权访问（IDOR）",
+              ts: new Date().toISOString(),
+              assets: [{ id: "a2", type: "service", label: "GET https://api.acme.com/v1/orders/{id}" }],
+            },
+          ],
+        },
+        {
+          finding_id: "f-2",
+          name: "登录接口反射型 XSS",
+          vulnclass: "XSS",
+          severity: "medium",
+          entry_asset: { id: "a3", type: "service", label: "https://www.acme.com/login" },
+          target_asset: { id: "a3", type: "service", label: "https://www.acme.com/login?next=" },
+          step_count: 3,
+          ts: new Date(Date.now() - 3600_000).toISOString(),
+          steps: [
+            {
+              id: "m1",
+              kind: "intent",
+              state: "done",
+              title: "探测 login 页面参数的输出编码",
+              ts: new Date().toISOString(),
+            },
+            {
+              id: "m2",
+              kind: "fact",
+              state: "done",
+              title: "next 参数未转义直接回显到 DOM",
+              ts: new Date().toISOString(),
+            },
+            {
+              id: "m3",
+              kind: "finding",
+              state: "confirmed",
+              severity: "medium",
+              title: "登录接口反射型 XSS",
+              ts: new Date().toISOString(),
+              assets: [{ id: "a3", type: "service", label: "https://www.acme.com/login?next=" }],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
   // 任务执行记录外部分享（demo 内存态，随刷新重置）
   if (seg[0] === "tasks" && seg[2] === "share") {
     const tid = seg[1];
