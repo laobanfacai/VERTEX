@@ -43,6 +43,7 @@ import type {
   ExplorationNodeQuery,
   Finding,
   FindingAdvice,
+  FindingPoC,
   FindingEnrichment,
   FindingUpdate,
   FindingTokenCost,
@@ -785,6 +786,8 @@ export const api = {
       `/exploration/findings/${id}${contextTaskId ? `?context_task=${encodeURIComponent(contextTaskId)}` : ""}`,
     ),
   findingAdvice: (id: string, topK = 4) => get<FindingAdvice>(`/exploration/findings/${id}/advice?top_k=${topK}`),
+  findingPoC: (id: string, format = "curl", mode = "verify") =>
+    get<FindingPoC>(`/exploration/findings/${id}/poc?format=${format}&mode=${mode}`),
   findingTraffic: (id: string, contextTask?: string) =>
     get<FindingTraffic>(
       `/exploration/findings/${id}/traffic${contextTask ? `?context_task=${encodeURIComponent(contextTask)}` : ""}`,

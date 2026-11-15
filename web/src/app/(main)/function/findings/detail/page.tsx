@@ -37,6 +37,7 @@ import type {
 } from "@/lib/types";
 
 import { FindingAdvicePanel } from "@/components/finding-advice-panel";
+import { FindingPoCPanel } from "@/components/finding-poc-panel";
 import { FindingLineageView } from "./lineage";
 
 const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
@@ -398,6 +399,7 @@ function FindingDetailInner() {
           <TabsTrigger value="overview">概览</TabsTrigger>
           <TabsTrigger value="lineage">链路图</TabsTrigger>
           <TabsTrigger value="advice">修复建议</TabsTrigger>
+          <TabsTrigger value="poc">复现脚本</TabsTrigger>
         </TabsList>
       </header>
 
@@ -594,6 +596,9 @@ function FindingDetailInner() {
         {/* 修复建议：RAG 联动，自动从知识库拉相关 playbook */}
         <TabsContent value="advice" className="mt-0">
           <FindingAdvicePanel findingId={finding.id} />
+        </TabsContent>
+        <TabsContent value="poc" className="mt-0">
+          <FindingPoCPanel findingId={finding.id} />
         </TabsContent>
       </div>
     </Tabs>

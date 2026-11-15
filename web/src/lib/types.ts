@@ -816,6 +816,14 @@ export interface KnowledgeHit {
   score: number;
 }
 
+export interface FindingPoC {
+  format: string; // curl | python | http
+  mode: string; // verify | destructive
+  language: string; // bash | python | http
+  derived: boolean; // 无抓包、从描述推断
+  source: string;
+}
+
 export interface FindingAdvice {
   mode: string; // semantic | keyword | empty
   query: string;

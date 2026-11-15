@@ -2469,6 +2469,45 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { mode: "semantic", query, hits: scored };
   }
 
+  // PoC/复现脚本生成器:GET /exploration/findings/<id>/poc?format=&mode= —— demo 确定性渲染。
+  if (seg[0] === "exploration" && seg[1] === "findings" && seg[3] === "poc" && m === "GET") {
+    const f = mockFindings.find((x) => x.id === seg[2]);
+    const format = ["python", "http"].includes(q.get("format") || "") ? (q.get("format") as string) : "curl";
+    const mode = q.get("mode") === "destructive" ? "destructive" : "verify";
+    const bindings = mockTrafficBindings(seg[2]);
+    const snap = bindings.find((x) => x.role === "proof")?.snapshot ?? bindings[0]?.snapshot;
+    const derived = !snap;
+    const url = snap?.url ?? "https://TARGET/PATH";
+    const method = (snap?.method ?? "GET").toUpperCase();
+    const label = f?.name || f?.vulnclass || "(未命名)";
+    const banner =
+      mode === "destructive"
+        ? "⚠ 破坏性模式: 此脚本可能对目标造成实际更改, 仅在明确授权范围内运行."
+        : "验证模式: 按抓包原样复现, 仅用于确认漏洞是否存在.";
+    const head = [`# ${(f?.vulnclass || "FINDING").toUpperCase()} PoC — ${label}`];
+    if (f?.severity) head.push(`# 严重度: ${f.severity}`);
+    head.push(`# ${banner}`);
+    if (derived) head.push("# 注意: 本漏洞无抓包证据, 下方请求为推断骨架, 需人工补全参数/payload.");
+    head.push("#");
+    let source = "";
+    if (format === "python") {
+      source = `${head.join("\n")}\nimport requests\n\nurl = ${JSON.stringify(url)}\nheaders = {}\n\nr = requests.request(${JSON.stringify(method)}, url, headers=headers, timeout=15, verify=False)\nprint(r.status_code)\nprint(r.text[:2000])\n`;
+    } else if (format === "http") {
+      let host = "TARGET";
+      let pathq = "/";
+      try {
+        const u = new URL(url);
+        host = u.host;
+        pathq = u.pathname + u.search || "/";
+      } catch {}
+      source = `${head.join("\n")}\n${method} ${pathq} HTTP/1.1\nHost: ${host}\n\n`;
+    } else {
+      source = `${head.join("\n")}\ncurl -i -sk \\\n  -X ${method} '${url}'\n`;
+    }
+    const language = format === "curl" ? "bash" : format;
+    return { format, mode, language, derived, source };
+  }
+
   // 关联流量证据:列表 / 绑定 / 编辑 / 解绑 / 排序 / 单条报文详情(demo 内存态)。
   // seg = ["exploration","findings",<id>,"traffic", ...]
   if (seg[0] === "exploration" && seg[1] === "findings" && seg[3] === "traffic") {
