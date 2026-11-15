@@ -277,6 +277,13 @@ function TaskShareControl({ task }: { task: Task }) {
     }
   }
 
+  // 后端看到的是反向代理回源的 Host（常为 127.0.0.1），据此拼的绝对 URL 不可达。
+  // 只有浏览器知道真实公网 origin，所以分享链接由 window.location.origin + 后端
+  // 返回的根相对 path 拼出。
+  const shareOrigin = typeof window !== "undefined" ? window.location.origin : "";
+  const feedUrl = share?.path ? shareOrigin + share.path : (share?.url ?? "");
+  const feedMdUrl = share?.path ? `${shareOrigin + share.path}&format=md` : (share?.feed_md ?? "");
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -295,13 +302,13 @@ function TaskShareControl({ task }: { task: Task }) {
         {share?.shared ? (
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
-              <Input readOnly value={share.url ?? ""} onFocus={(e) => e.currentTarget.select()} />
-              <Button size="icon-sm" variant="outline" onClick={() => copy(share.url)} aria-label="复制链接">
+              <Input readOnly value={feedUrl} onFocus={(e) => e.currentTarget.select()} />
+              <Button size="icon-sm" variant="outline" onClick={() => copy(feedUrl)} aria-label="复制链接">
                 <CopyIcon />
               </Button>
             </div>
             <div className="flex items-center justify-between">
-              <Button size="sm" variant="outline" onClick={() => copy(share.feed_md)}>
+              <Button size="sm" variant="outline" onClick={() => copy(feedMdUrl)}>
                 复制 Markdown 版链接
               </Button>
               <div className="flex gap-2">
