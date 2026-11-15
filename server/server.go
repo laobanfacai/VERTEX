@@ -786,6 +786,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/attack-paths", s.attackPathsByID)
 	mux.HandleFunc("GET /api/tasks/{id}/exploit-chains", s.exploitChainsByID)
 	mux.HandleFunc("GET /api/tasks/{id}/attack-graph", s.attackGraphByID)         // A1 多父血缘图
+	mux.HandleFunc("GET /api/tasks/{id}/loot", s.taskLoot)                        // D1 战利品库
+	mux.HandleFunc("POST /api/tasks/{id}/loot", s.taskLoot)                       // D1 战利品库
+	mux.HandleFunc("DELETE /api/loot/{lid}", s.lootDelete)                        // D1 删除战利品
+	mux.HandleFunc("GET /api/tasks/{id}/board", s.taskBoard)                      // A2 共享黑板
+	mux.HandleFunc("POST /api/tasks/{id}/board", s.taskBoard)                     // A2 共享黑板写入
+	mux.HandleFunc("POST /api/tasks/{id}/claim", s.taskClaim)                     // A2 资产认领锁
+	mux.HandleFunc("POST /api/claims/{cid}/release", s.claimRelease)              // A2 释放认领
+	mux.HandleFunc("GET /api/tasks/{id}/hypotheses", s.taskHypotheses)            // A3 假设账本
+	mux.HandleFunc("POST /api/tasks/{id}/hypotheses", s.taskHypotheses)           // A3 新增假设
+	mux.HandleFunc("POST /api/tasks/{id}/hypotheses/generate", s.hypothesesGenerate) // A3 生成假设
+	mux.HandleFunc("PATCH /api/hypotheses/{hid}", s.hypothesisMut)               // A3 更新假设
+	mux.HandleFunc("DELETE /api/hypotheses/{hid}", s.hypothesisMut)              // A3 删除假设
 	mux.HandleFunc("POST /api/payload/mutate", s.payloadMutate)
 	mux.HandleFunc("GET /api/tasks/{id}/rescan", s.rescanGet)                // #7
 	mux.HandleFunc("PUT /api/tasks/{id}/rescan", s.rescanPut)                // #7

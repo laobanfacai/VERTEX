@@ -167,6 +167,9 @@ func Open(dsn string) (*DB, error) {
 		}
 		d.ensureKnowledgeVectorSchema() // optional pgvector; keyword search remains available
 		d.ensureFPLearningSchema()      // false-positive learning table; never blocks startup
+		d.ensureLootSchema()            // D1 凭证/战利品库
+		d.ensureBlackboardSchema()      // A2 共享黑板 + 资产认领锁
+		d.ensureHypothesisSchema()      // A3 攻击假设账本
 		return nil
 	})
 	if err != nil {
