@@ -175,7 +175,15 @@ export interface OobToken {
   note?: string;
   interactions: OobInteraction[];
   http_url: string;
+  dns_domain?: string;
   payloads: Record<string, string>;
+}
+
+export interface OobDNSConfig {
+  enabled: boolean;
+  zone: string;
+  listen: string;
+  answer_ip: string;
 }
 
 export interface AttackAsset {

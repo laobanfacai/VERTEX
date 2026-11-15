@@ -12,6 +12,7 @@ import type {
   CopilotSuggestion,
   BrowserAgentStatus,
   OobToken,
+  OobDNSConfig,
   ActiveFindingRetest,
   Activity,
   Agent,
@@ -460,6 +461,8 @@ export const api = {
   oobTokens: () => get<{ tokens: OobToken[] }>(`/oob/tokens`).then((r) => ({ tokens: arr(r.tokens) })),
   oobToken: (token: string) => get<OobToken>(`/oob/tokens/${token}`),
   oobRevoke: (token: string) => del<{ ok: boolean }>(`/oob/tokens/${token}`),
+  oobDNSConfig: () => get<OobDNSConfig>(`/oob/dns-config`),
+  oobDNSConfigSet: (cfg: OobDNSConfig) => put<OobDNSConfig>(`/oob/dns-config`, cfg),
   archiveTasks: (taskIds: string[]) =>
     post<{ items: ArchiveBatchItem[] }>("/tasks/archive/batch", { task_ids: taskIds }),
   restoreTaskArchive: (id: number) => post<TaskArchive>(`/task-archives/${id}/restore`),

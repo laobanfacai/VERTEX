@@ -56,6 +56,8 @@ type Server struct {
 
 	reportMu   sync.Mutex
 	oob        *oobStore
+	dnsMu      sync.Mutex
+	dnsConn    *net.UDPConn
 	reportJobs map[string]*reportJob
 	enrichMu   sync.Mutex
 	enrichJobs map[int64]*enrichJob
@@ -300,6 +302,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	go s.reconcileConcurrency()
 	s.startTaskArchiveWorker()
 	s.startRescanScheduler()  // #7 持续重扫巡检
+	s.startDNSCatcher()       // #6 DNS 带外捕获器（按配置可选启动，默认关闭）
 	s.wireInterceptReviewer() // LLM 兜底审批:未命中拦截规则的命令交给模型判定
 	return s
 }
@@ -795,6 +798,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/oob/tokens/{token}", s.oobRevoke)            // #6
 	mux.HandleFunc("/api/public/oob/{token}", s.oobIngest)                   // #6 public sink (any method)
 	mux.HandleFunc("/api/public/oob/{token}/{rest...}", s.oobIngest)         // #6 public sink w/ subpath
+	mux.HandleFunc("GET /api/oob/dns-config", s.oobDNSConfigGet)             // #6 DNS 带外配置
+	mux.HandleFunc("PUT /api/oob/dns-config", s.oobDNSConfigSet)             // #6 DNS 带外配置
+	mux.HandleFunc("/api/public/oob-dns/{token}", s.oobDNSIngest)           // #6 DNS 转发摄取（免 JWT）
 	mux.HandleFunc("GET /api/tasks/{id}/asset-refs", s.taskAssetRefs)
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)
