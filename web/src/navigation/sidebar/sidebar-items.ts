@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Network,
   FlaskConical,
+  Swords,
   Radar,
   Radio,
   Settings2,
@@ -71,6 +72,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "oob", title: "OOB 监测", url: "/function/oob", icon: Antenna, badge: "new" },
       { id: "copilot", title: "Shell Copilot", url: "/function/copilot", icon: TerminalSquare, badge: "new" },
       { id: "browser-agent", title: "浏览器 Agent", url: "/function/browser-agent", icon: Globe, badge: "new" },
+      { id: "attack-lab", title: "攻击工坊", url: "/function/attack-lab", icon: Swords, badge: "new" },
       {
         id: "operations",
         title: "运行记录",

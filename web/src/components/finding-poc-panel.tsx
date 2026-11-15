@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import type { FindingPoC } from "@/lib/types";
+import type { FindingPoC, PoCVerifyResult } from "@/lib/types";
 import { copyText } from "@/lib/utils";
 
 const FORMATS: { id: string; label: string }[] = [
@@ -46,6 +46,14 @@ export function FindingPoCPanel({ findingId }: { findingId: string }) {
 
   React.useEffect(() => refresh(), [refresh]);
 
+  const [verify, setVerify] = React.useState<PoCVerifyResult | null>(null);
+  React.useEffect(() => {
+    api
+      .pocVerify(findingId)
+      .then(setVerify)
+      .catch(() => setVerify(null));
+  }, [findingId]);
+
   const copy = async () => {
     if (poc && (await copyText(poc.source))) {
       setCopied(true);
@@ -82,6 +90,43 @@ export function FindingPoCPanel({ findingId }: { findingId: string }) {
         <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
           <AlertTriangleIcon className="size-3.5 shrink-0" />
           破坏性模式可能对目标造成实际更改，仅在明确授权范围内运行。
+        </div>
+      )}
+
+      {verify && (
+        <div className="vx-glass rounded-xl border border-border/60 p-3">
+          <div className="mb-2 flex items-center gap-2">
+            <span className="text-xs font-medium text-foreground">自动就绪度核验</span>
+            <span
+              className={
+                "rounded px-1.5 py-0.5 text-[10px] " +
+                (verify.verdict === "ready"
+                  ? "bg-emerald-500/15 text-emerald-500"
+                  : verify.verdict === "partial"
+                    ? "bg-amber-500/15 text-amber-500"
+                    : "bg-red-500/15 text-red-400")
+              }
+            >
+              {verify.verdict === "ready"
+                ? "可自动复现"
+                : verify.verdict === "partial"
+                  ? "可尝试·有缺口"
+                  : "需人工补全"}
+            </span>
+            <span className="ml-auto text-[11px] text-muted-foreground">
+              {verify.passed}/{verify.total} 项通过
+            </span>
+          </div>
+          <div className="space-y-1">
+            {verify.checks.map((c, i) => (
+              <div key={i} className="flex items-start gap-2 text-[11px]">
+                <span className={c.pass ? "text-emerald-500" : "text-red-400"}>{c.pass ? "✓" : "✗"}</span>
+                <span className="text-foreground/90">{c.name}</span>
+                {!c.pass && c.hint && <span className="text-muted-foreground">— {c.hint}</span>}
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-[10px] text-muted-foreground">{verify.note}</p>
         </div>
       )}
 

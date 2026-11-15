@@ -154,6 +154,25 @@ import type {
   WebshellUploadResult,
   WorkspaceFile,
   WorkspaceListing,
+  AttackGraphResult,
+  AttackMitreResult,
+  AuthzSurfaceResult,
+  BlindPlanResult,
+  BoardResult,
+  ClaimResult,
+  CveMatchResult,
+  ExploitExecResult,
+  ExploitStepLite,
+  FuzzSample,
+  FuzzClusterResult,
+  Hypothesis,
+  LateralResult,
+  LootItem,
+  PersistenceResult,
+  PoCVerifyResult,
+  PrivescResult,
+  ReconPlanResult,
+  TargetScopeRule,
 } from "@/lib/types";
 
 function getToken(): string | null {
@@ -433,6 +452,60 @@ export const api = {
   taskShareRevoke: (id: string) => del<TaskShare>(`/tasks/${id}/share`),
   attackPaths: (id: string) => get<{ paths: AttackPath[] }>(`/tasks/${id}/attack-paths`),
   exploitChains: (id: string) => get<ExploitChainsResult>(`/tasks/${id}/exploit-chains`),
+  // ── 攻击路线图扩建（A1-E2）────────────────────────────────
+  attackGraph: (id: string) => get<AttackGraphResult>(`/tasks/${id}/attack-graph`),
+  taskLoot: (id: string) => get<{ items: LootItem[] }>(`/tasks/${id}/loot`).then((r) => ({ items: arr(r.items) })),
+  lootAdd: (id: string, body: Partial<LootItem> & { value?: string }) =>
+    post<{ ok: boolean; id: number }>(`/tasks/${id}/loot`, body),
+  lootDelete: (lid: number) => del<{ ok: boolean }>(`/loot/${lid}`),
+  taskBoard: (id: string) =>
+    get<BoardResult>(`/tasks/${id}/board`).then((r) => ({ entries: arr(r.entries), claims: arr(r.claims) })),
+  boardWrite: (id: string, body: { lane?: string; key?: string; value?: string }) =>
+    post<{ ok: boolean }>(`/tasks/${id}/board`, body),
+  claimAsset: (id: string, body: { asset_key: string; by?: string; note?: string }) =>
+    post<ClaimResult>(`/tasks/${id}/claim`, body),
+  claimRelease: (cid: number, status: string) => post<{ ok: boolean }>(`/claims/${cid}/release`, { status }),
+  taskHypotheses: (id: string) =>
+    get<{ items: Hypothesis[] }>(`/tasks/${id}/hypotheses`).then((r) => ({ items: arr(r.items) })),
+  hypothesisAdd: (
+    id: string,
+    body: { statement: string; rationale?: string; value_score?: number; cost_score?: number },
+  ) => post<{ ok: boolean; id: number }>(`/tasks/${id}/hypotheses`, body),
+  hypothesesGenerate: (id: string) =>
+    post<{ added: number; items: Hypothesis[] }>(`/tasks/${id}/hypotheses/generate`, {}).then((r) => ({
+      added: r.added,
+      items: arr(r.items),
+    })),
+  hypothesisUpdate: (hid: number, body: { status?: string; evidence?: string }) =>
+    patch<{ ok: boolean }>(`/hypotheses/${hid}`, body),
+  hypothesisDelete: (hid: number) => del<{ ok: boolean }>(`/hypotheses/${hid}`),
+  pocVerify: (id: string) => get<PoCVerifyResult>(`/exploration/findings/${id}/poc-verify`),
+  blindPlan: (body: { type?: string; charset?: string; max_len?: number; expr?: string; oracle_hint?: string }) =>
+    post<BlindPlanResult>(`/blind/plan`, body),
+  fuzzCluster: (samples: FuzzSample[]) => post<FuzzClusterResult>(`/fuzz/cluster`, { samples }),
+  reconPlan: (domain: string) => post<ReconPlanResult>(`/recon/plan`, { domain }),
+  cveMatch: (product: string, version?: string) =>
+    post<CveMatchResult>(`/cve/match`, { product, version: version ?? "" }),
+  exploitExecPlan: (body: { steps: ExploitStepLite[]; satisfied?: number[]; confirmed?: number[] }) =>
+    post<ExploitExecResult>(`/exploit/exec-plan`, body),
+  privescPlan: (os: string) => post<PrivescResult>(`/privesc/plan`, { os }),
+  taskLateral: (id: string) => get<LateralResult>(`/tasks/${id}/lateral`),
+  authzSurface: (id: string) => get<AuthzSurfaceResult>(`/tasks/${id}/authz-surface`),
+  attackMitre: (id: string) => get<AttackMitreResult>(`/tasks/${id}/attack-mitre`),
+  taskTargetScope: (id: string) =>
+    get<{ rules: TargetScopeRule[] }>(`/tasks/${id}/target-scope`).then((r) => ({ rules: arr(r.rules) })),
+  targetScopeAdd: (id: string, body: { kind: string; pattern: string; note?: string }) =>
+    post<{ ok: boolean; id: number }>(`/tasks/${id}/target-scope`, body),
+  targetScopeDelete: (sid: number) => del<{ ok: boolean }>(`/target-scope/${sid}`),
+  targetScopeCheck: (id: string, target: string) =>
+    get<{ target: string; in_scope: boolean; reason: string }>(
+      `/tasks/${id}/target-scope/check?target=${encodeURIComponent(target)}`,
+    ),
+  taskPersistence: (id: string) =>
+    get<PersistenceResult>(`/tasks/${id}/persistence`).then((r) => ({ marks: arr(r.marks), active: r.active })),
+  persistenceAdd: (id: string, body: { host?: string; kind?: string; location?: string; cleanup?: string }) =>
+    post<{ ok: boolean; id: number }>(`/tasks/${id}/persistence`, body),
+  persistenceSet: (pid: number, status: string) => patch<{ ok: boolean }>(`/persistence/${pid}`, { status }),
   payloadMutate: (payload: string, context?: string) =>
     post<{ variants: PayloadVariant[] }>(`/payload/mutate`, { payload, context: context ?? "" }).then((r) => ({
       variants: arr(r.variants),

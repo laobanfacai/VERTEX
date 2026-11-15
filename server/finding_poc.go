@@ -312,3 +312,80 @@ func pyStr(s string) string {
 	r := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r", "\t", "\\t")
 	return "\"" + r.Replace(s) + "\""
 }
+
+// ── B1 PoC 自动验证（离线一致性/就绪度核验）────────────────────────────────
+//
+// PoC 生成即核验：不发请求，而是对生成用的请求做确定性的「就绪度」检查——是否基于真实抓包、
+// 方法/URL/载荷是否齐备、是否包含可复现的注入特征。给出一个可/不可自动复现的判定与缺口清单，
+// 把「生成即跑一遍确认」的闭环中可离线完成的部分前移（真实发包仍由引擎在授权范围内驱动）。
+//
+// GET /api/exploration/findings/{id}/poc-verify
+func (s *Server) findingPoCVerify(w http.ResponseWriter, r *http.Request) {
+	id := int64(atoiDefault(r.PathValue("id"), 0))
+	if id <= 0 {
+		writeErr(w, 400, "bad finding id")
+		return
+	}
+	f, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if f == nil {
+		writeErr(w, 404, "finding not found")
+		return
+	}
+	var req *pocRequest
+	if traffic, terr := s.m.pg.GetFindingTraffic(s.ctx, id); terr == nil && traffic != nil {
+		req = pickPoCRequest(traffic.Bindings)
+	}
+	fromCapture := req != nil
+	if req == nil {
+		req = derivePoCRequest(f.Evidence, f.Summary)
+	}
+
+	type check struct {
+		Name string `json:"name"`
+		Pass bool   `json:"pass"`
+		Hint string `json:"hint"`
+	}
+	checks := []check{}
+	add := func(n string, pass bool, hint string) { checks = append(checks, check{n, pass, hint}) }
+
+	add("基于真实抓包", fromCapture, "无抓包时 PoC 从文本推断，复现可信度低，建议重扫以捕获请求")
+	add("请求方法完整", strings.TrimSpace(req.Method) != "", "缺少 HTTP 方法")
+	hasURL := strings.TrimSpace(req.URL) != ""
+	add("目标 URL 完整", hasURL, "缺少完整 URL（scheme/host/path）")
+	hasInjMark := false
+	blob := strings.ToLower(req.URL + " " + req.Body)
+	for _, m := range []string{"'", "\"", "../", "<script", "${", "union", "sleep(", "| ", ";", "or 1=1", "jndi:"} {
+		if strings.Contains(blob, strings.ToLower(m)) {
+			hasInjMark = true
+			break
+		}
+	}
+	add("含可复现的注入特征", hasInjMark, "请求中未见明显 payload 特征，可能需手工补全触发点")
+
+	pass := 0
+	for _, c := range checks {
+		if c.Pass {
+			pass++
+		}
+	}
+	verdict := "ready"      // 可自动复现
+	switch {
+	case !fromCapture || !hasURL:
+		verdict = "manual"  // 需人工补全后才能复现
+	case pass < len(checks):
+		verdict = "partial" // 可尝试，但有缺口
+	}
+	writeJSON(w, 200, map[string]any{
+		"finding_id":   id,
+		"verdict":      verdict,
+		"from_capture": fromCapture,
+		"checks":       checks,
+		"passed":       pass,
+		"total":        len(checks),
+		"note":         "离线就绪度核验；真实发包验证由引擎在授权范围内驱动，修复后可据此一键复测。",
+	})
+}
