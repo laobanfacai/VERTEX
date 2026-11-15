@@ -798,6 +798,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/hypotheses/generate", s.hypothesesGenerate) // A3 生成假设
 	mux.HandleFunc("PATCH /api/hypotheses/{hid}", s.hypothesisMut)               // A3 更新假设
 	mux.HandleFunc("DELETE /api/hypotheses/{hid}", s.hypothesisMut)              // A3 删除假设
+	mux.HandleFunc("POST /api/blind/plan", s.blindPlan)                           // B2 盲注规划
+	mux.HandleFunc("POST /api/fuzz/cluster", s.fuzzCluster)                       // B3 反馈式 fuzz 聚类
+	mux.HandleFunc("POST /api/recon/plan", s.reconPlan)                           // C1 侦察规划
+	mux.HandleFunc("POST /api/cve/match", s.cveMatch)                             // C2 指纹→CVE
+	mux.HandleFunc("GET /api/exploration/findings/{id}/poc-verify", s.findingPoCVerify) // B1 PoC 就绪度
+	mux.HandleFunc("POST /api/exploit/exec-plan", s.exploitExecPlan)              // B4 利用链门控执行
+	mux.HandleFunc("POST /api/privesc/plan", s.privescPlan)                       // D3 提权清单
+	mux.HandleFunc("GET /api/tasks/{id}/lateral", s.taskLateral)                  // D2 横向移动规划
+	mux.HandleFunc("GET /api/tasks/{id}/authz-surface", s.authzSurfaceByID)       // C3 越权攻击面
+	mux.HandleFunc("GET /api/tasks/{id}/attack-mitre", s.attackMitreByID)         // E1 ATT&CK 映射
+	mux.HandleFunc("GET /api/tasks/{id}/scope", s.taskScope)                      // E2 范围规则
+	mux.HandleFunc("POST /api/tasks/{id}/scope", s.taskScope)                     // E2 范围规则
+	mux.HandleFunc("GET /api/tasks/{id}/scope/check", s.taskScopeCheck)           // E2 范围校验
+	mux.HandleFunc("DELETE /api/scope/{sid}", s.scopeDelete)                      // E2 删除范围规则
+	mux.HandleFunc("GET /api/tasks/{id}/persistence", s.taskPersistence)          // D4 持久化登记
+	mux.HandleFunc("POST /api/tasks/{id}/persistence", s.taskPersistence)         // D4 持久化登记
+	mux.HandleFunc("PATCH /api/persistence/{pid}", s.persistenceMut)              // D4 标记清理
 	mux.HandleFunc("POST /api/payload/mutate", s.payloadMutate)
 	mux.HandleFunc("GET /api/tasks/{id}/rescan", s.rescanGet)                // #7
 	mux.HandleFunc("PUT /api/tasks/{id}/rescan", s.rescanPut)                // #7
