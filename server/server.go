@@ -808,10 +808,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/lateral", s.taskLateral)                  // D2 横向移动规划
 	mux.HandleFunc("GET /api/tasks/{id}/authz-surface", s.authzSurfaceByID)       // C3 越权攻击面
 	mux.HandleFunc("GET /api/tasks/{id}/attack-mitre", s.attackMitreByID)         // E1 ATT&CK 映射
-	mux.HandleFunc("GET /api/tasks/{id}/scope", s.taskScope)                      // E2 范围规则
-	mux.HandleFunc("POST /api/tasks/{id}/scope", s.taskScope)                     // E2 范围规则
-	mux.HandleFunc("GET /api/tasks/{id}/scope/check", s.taskScopeCheck)           // E2 范围校验
-	mux.HandleFunc("DELETE /api/scope/{sid}", s.scopeDelete)                      // E2 删除范围规则
+	mux.HandleFunc("GET /api/tasks/{id}/target-scope", s.taskTargetScope)         // E2 范围规则
+	mux.HandleFunc("POST /api/tasks/{id}/target-scope", s.taskTargetScope)        // E2 范围规则
+	mux.HandleFunc("GET /api/tasks/{id}/target-scope/check", s.taskTargetScopeCheck) // E2 范围校验
+	mux.HandleFunc("DELETE /api/target-scope/{sid}", s.targetScopeDelete)         // E2 删除范围规则
 	mux.HandleFunc("GET /api/tasks/{id}/persistence", s.taskPersistence)          // D4 持久化登记
 	mux.HandleFunc("POST /api/tasks/{id}/persistence", s.taskPersistence)         // D4 持久化登记
 	mux.HandleFunc("PATCH /api/persistence/{pid}", s.persistenceMut)              // D4 标记清理

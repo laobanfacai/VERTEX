@@ -12,7 +12,7 @@ import (
 // E2 范围硬防护 + D4 持久化/清理追踪 API。
 
 // GET/POST /api/tasks/{id}/scope ; DELETE /api/scope/{sid}
-func (s *Server) taskScope(w http.ResponseWriter, r *http.Request) {
+func (s *Server) taskTargetScope(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, ok := s.m.Task(id); !ok {
 		writeErr(w, 404, "任务不存在")
@@ -44,7 +44,7 @@ func (s *Server) taskScope(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"rules": rules})
 }
 
-func (s *Server) scopeDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Server) targetScopeDelete(w http.ResponseWriter, r *http.Request) {
 	sid, err := strconv.ParseInt(r.PathValue("sid"), 10, 64)
 	if err != nil {
 		writeErr(w, 400, "无效 id")
@@ -58,7 +58,7 @@ func (s *Server) scopeDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET /api/tasks/{id}/scope/check?target=host
-func (s *Server) taskScopeCheck(w http.ResponseWriter, r *http.Request) {
+func (s *Server) taskTargetScopeCheck(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, ok := s.m.Task(id); !ok {
 		writeErr(w, 404, "任务不存在")

@@ -2213,3 +2213,263 @@ export interface WebshellPayloadsResponse {
 export interface WebshellPayloadDetail extends WebshellPayloadEntry {
   content: string;
 }
+
+// ── 攻击路线图扩建类型（A1-E2）────────────────────────────────
+export interface AttackGraphNode {
+  id: string;
+  kind: string;
+  state: string;
+  title: string;
+  severity?: string;
+  assets?: { id: string; type: string; label: string }[];
+  in_degree: number;
+  confluence: boolean;
+  is_finding: boolean;
+  ts: string;
+}
+export interface AttackGraphEdge {
+  from: string;
+  to: string;
+  rel: string;
+}
+export interface AttackGraphResult {
+  nodes: AttackGraphNode[];
+  edges: AttackGraphEdge[];
+  confluences: number;
+  node_count: number;
+  edge_count: number;
+}
+
+export interface LootItem {
+  id: number;
+  task_id: string;
+  kind: string;
+  label: string;
+  value_preview: string;
+  scope_asset?: string;
+  source_finding?: string;
+  note?: string;
+  created_at: string;
+}
+
+export interface BoardEntry {
+  id: number;
+  task_id: string;
+  lane: string;
+  key: string;
+  value: string;
+  created_at: string;
+}
+export interface AssetClaim {
+  id: number;
+  task_id: string;
+  asset_key: string;
+  claimed_by: string;
+  status: string;
+  note?: string;
+  created_at: string;
+  updated_at: string;
+}
+export interface BoardResult {
+  entries: BoardEntry[];
+  claims: AssetClaim[];
+}
+export interface ClaimResult {
+  acquired: boolean;
+  claim: AssetClaim;
+}
+
+export interface Hypothesis {
+  id: number;
+  task_id: string;
+  statement: string;
+  rationale: string;
+  status: string;
+  evidence?: string;
+  value_score: number;
+  cost_score: number;
+  priority: number;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PoCVerifyResult {
+  finding_id: number;
+  verdict: string;
+  from_capture: boolean;
+  checks: { name: string; pass: boolean; hint: string }[];
+  passed: number;
+  total: number;
+  note: string;
+}
+
+export interface BlindStep {
+  phase: string;
+  index: number;
+  technique: string;
+  oracle: string;
+}
+export interface BlindPlanResult {
+  type: string;
+  charset_range: { lo: number; hi: number };
+  bits_per_char: number;
+  max_len: number;
+  est_requests: number;
+  oracle_true: string;
+  oracle_false: string;
+  steps: BlindStep[];
+  note: string;
+}
+
+export interface FuzzSample {
+  payload: string;
+  status: number;
+  length: number;
+  millis: number;
+}
+export interface FuzzCluster {
+  status: number;
+  len_bucket: number;
+  count: number;
+  sample_payloads: string[];
+  avg_millis: number;
+  anomaly: boolean;
+  share: number;
+}
+export interface FuzzClusterResult {
+  total: number;
+  clusters: FuzzCluster[];
+  note: string;
+}
+
+export interface ReconStep {
+  phase: string;
+  name: string;
+  goal: string;
+  technique: string;
+  kb_query: string;
+}
+export interface ReconPlanResult {
+  domain: string;
+  steps: ReconStep[];
+  note: string;
+}
+
+export interface CveTemplate {
+  cve: string;
+  product: string;
+  affected: string;
+  title: string;
+  severity: string;
+  exploit: string;
+  kb_query: string;
+}
+export interface CveMatchResult {
+  product: string;
+  version: string;
+  matches: CveTemplate[];
+  count: number;
+  note: string;
+}
+
+export interface ExploitStepLite {
+  order: number;
+  stage: string;
+  action: string;
+  technique: string;
+  precondition: string;
+  outcome: string;
+  risk: string;
+}
+export interface ExecGate extends ExploitStepLite {
+  gate: string;
+  require_confirm: boolean;
+  note: string;
+}
+export interface ExploitExecResult {
+  steps: ExecGate[];
+  ready_count: number;
+  total: number;
+  note: string;
+}
+
+export interface PrivescItem {
+  category: string;
+  check: string;
+  vector: string;
+}
+export interface PrivescResult {
+  os: string;
+  items: PrivescItem[];
+  note: string;
+}
+
+export interface LateralStep {
+  phase: string;
+  action: string;
+  basis: string;
+  technique: string;
+}
+export interface LateralResult {
+  cred_count: number;
+  host_count: number;
+  pivot_findings: string[];
+  steps: LateralStep[];
+  note: string;
+}
+
+export interface AuthzEndpoint {
+  url: string;
+  id_tokens: string[];
+  tests: string[];
+  source_finding: string;
+}
+export interface AuthzSurfaceResult {
+  endpoints: AuthzEndpoint[];
+  count: number;
+  note: string;
+}
+
+export interface MitreTag {
+  tactic: string;
+  technique_id: string;
+  technique: string;
+}
+export interface MitreItem {
+  finding_id: string;
+  name: string;
+  vulnclass: string;
+  severity: string;
+  tags: MitreTag[];
+}
+export interface AttackMitreResult {
+  items: MitreItem[];
+  tactics: { tactic: string; count: number }[];
+  mapped: number;
+}
+
+export interface TargetScopeRule {
+  id: number;
+  task_id: string;
+  kind: string;
+  pattern: string;
+  note?: string;
+  created_at: string;
+}
+
+export interface PersistenceMark {
+  id: number;
+  task_id: string;
+  host: string;
+  kind: string;
+  location: string;
+  cleanup: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+export interface PersistenceResult {
+  marks: PersistenceMark[];
+  active: number;
+}
