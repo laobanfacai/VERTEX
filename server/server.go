@@ -55,6 +55,7 @@ type Server struct {
 	jwtKey   []byte // HS256 signing key loaded from / generated into dataDir/jwt.key
 
 	reportMu   sync.Mutex
+	oob        *oobStore
 	reportJobs map[string]*reportJob
 	enrichMu   sync.Mutex
 	enrichJobs map[int64]*enrichJob
@@ -167,7 +168,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
 		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1),
-		reportJobs: map[string]*reportJob{}, enrichJobs: map[int64]*enrichJob{}}
+		reportJobs: map[string]*reportJob{}, enrichJobs: map[int64]*enrichJob{}, oob: newOOBStore()}
 	if m != nil && m.pg != nil {
 		agent.SetKnowledgeService(knowledge.NewService(m.pg))
 		legacyHash, _, err := m.pg.GetSetting(authPassKey)
@@ -297,6 +298,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	s.restoreTaskRuntimes()
 	go s.reconcileConcurrency()
 	s.startTaskArchiveWorker()
+	s.startRescanScheduler()  // #7 持续重扫巡检
 	s.wireInterceptReviewer() // LLM 兜底审批:未命中拦截规则的命令交给模型判定
 	return s
 }
@@ -779,6 +781,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
 	mux.HandleFunc("GET /api/tasks/{id}/attack-paths", s.attackPathsByID)
 	mux.HandleFunc("POST /api/payload/mutate", s.payloadMutate)
+	mux.HandleFunc("GET /api/tasks/{id}/rescan", s.rescanGet)                // #7
+	mux.HandleFunc("PUT /api/tasks/{id}/rescan", s.rescanPut)                // #7
+	mux.HandleFunc("POST /api/tasks/{id}/fork", s.taskFork)                  // #10
+	mux.HandleFunc("GET /api/tasks/{id}/orchestration", s.taskOrchestration) // #11
+	mux.HandleFunc("POST /api/webshell/copilot", s.webshellCopilot)          // #8
+	mux.HandleFunc("GET /api/browser-agent/status", s.browserAgentStatus)    // #14
+	mux.HandleFunc("POST /api/oob/register", s.oobRegister)                  // #6
+	mux.HandleFunc("GET /api/oob/tokens", s.oobList)                         // #6
+	mux.HandleFunc("GET /api/oob/tokens/{token}", s.oobGet)                  // #6
+	mux.HandleFunc("DELETE /api/oob/tokens/{token}", s.oobRevoke)            // #6
+	mux.HandleFunc("/api/public/oob/{token}", s.oobIngest)                   // #6 public sink (any method)
+	mux.HandleFunc("/api/public/oob/{token}/{rest...}", s.oobIngest)         // #6 public sink w/ subpath
 	mux.HandleFunc("GET /api/tasks/{id}/asset-refs", s.taskAssetRefs)
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)

@@ -7,6 +7,11 @@ import type { ChatMention } from "@/lib/chat-mentions";
 import { MOCK } from "@/lib/mock/enabled";
 import { mockHandle } from "@/lib/mock/handler";
 import type {
+  RescanConfig,
+  TaskOrchestration,
+  CopilotSuggestion,
+  BrowserAgentStatus,
+  OobToken,
   ActiveFindingRetest,
   Activity,
   Agent,
@@ -423,6 +428,32 @@ export const api = {
     post<{ variants: PayloadVariant[] }>(`/payload/mutate`, { payload, context: context ?? "" }).then((r) => ({
       variants: arr(r.variants),
     })),
+  // #7 持续重扫
+  rescanGet: (id: string) => get<RescanConfig>(`/tasks/${id}/rescan`),
+  rescanSet: (id: string, enabled: boolean, intervalMin: number) =>
+    put<RescanConfig>(`/tasks/${id}/rescan`, { enabled, interval_min: intervalMin }),
+  // #10 回放分叉
+  taskFork: (id: string, body: { node_id?: string; note?: string; name?: string }) =>
+    post<{ id: string; name: string; parent_id: string; seed: string }>(`/tasks/${id}/fork`, body),
+  // #11 多 Agent 协作
+  taskOrchestration: (id: string) =>
+    get<TaskOrchestration>(`/tasks/${id}/orchestration`).then((r) => ({
+      parent: r.parent,
+      children: arr(r.children),
+      roles: arr(r.roles),
+    })),
+  // #8 WebShell copilot
+  webshellCopilot: (os: string, stage?: string) =>
+    post<{ os: string; suggestions: CopilotSuggestion[] }>(`/webshell/copilot`, { os, stage: stage ?? "all" }).then(
+      (r) => ({ os: r.os, suggestions: arr(r.suggestions) }),
+    ),
+  // #14 浏览器 Agent 驾驶舱
+  browserAgentStatus: () => get<BrowserAgentStatus>(`/browser-agent/status`),
+  // #6 OOB 带外监测
+  oobRegister: (note?: string) => post<OobToken>(`/oob/register`, { note: note ?? "" }),
+  oobTokens: () => get<{ tokens: OobToken[] }>(`/oob/tokens`).then((r) => ({ tokens: arr(r.tokens) })),
+  oobToken: (token: string) => get<OobToken>(`/oob/tokens/${token}`),
+  oobRevoke: (token: string) => del<{ ok: boolean }>(`/oob/tokens/${token}`),
   archiveTasks: (taskIds: string[]) =>
     post<{ items: ArchiveBatchItem[] }>("/tasks/archive/batch", { task_ids: taskIds }),
   restoreTaskArchive: (id: number) => post<TaskArchive>(`/task-archives/${id}/restore`),

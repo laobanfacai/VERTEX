@@ -106,6 +106,78 @@ export interface PayloadVariant {
   note?: string;
 }
 
+export interface RescanConfig {
+  enabled: boolean;
+  interval_min: number;
+  last_run_ms: number;
+  next_run_ms: number;
+}
+
+export interface CopilotSuggestion {
+  stage: string;
+  command: string;
+  why: string;
+  risk: string;
+}
+
+export interface OrchestrationChild {
+  id: string;
+  name: string;
+  status: string;
+  goal: string;
+  queued: boolean;
+  paused: boolean;
+}
+
+export interface OrchestrationRole {
+  key: string;
+  name: string;
+  role: string;
+  description: string;
+  builtin: boolean;
+}
+
+export interface TaskOrchestration {
+  parent: { id: string; name: string; status: string; goal: string };
+  children: OrchestrationChild[];
+  roles: OrchestrationRole[];
+}
+
+export interface BrowserAgentStatus {
+  available: boolean;
+  enabled: boolean;
+  transport: string;
+  tools: string[];
+  tool_count: number;
+  health_error: string;
+  capture_on: boolean;
+  callback_host: string;
+  health_checked_at?: number;
+}
+
+export interface OobInteraction {
+  id: string;
+  token: string;
+  at: number;
+  proto: string;
+  method: string;
+  path: string;
+  remote_ip: string;
+  ua?: string;
+  query?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export interface OobToken {
+  token: string;
+  created_at: number;
+  note?: string;
+  interactions: OobInteraction[];
+  http_url: string;
+  payloads: Record<string, string>;
+}
+
 export interface AttackAsset {
   id: string;
   type: string;
