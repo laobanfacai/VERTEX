@@ -829,6 +829,25 @@ export interface FindingAdvice {
   query: string;
   hits: KnowledgeHit[];
 }
+export interface FPSuggestion {
+  match: boolean;
+  signature?: string;
+  hits?: number;
+  reason?: string;
+  sample_name?: string;
+  confidence?: string; // low | medium | high
+  note?: string;
+}
+export interface FPSignature {
+  signature: string;
+  vulnclass: string;
+  name_norm: string;
+  sample_name: string;
+  hits: number;
+  reason?: string;
+  first_at: string;
+  last_at: string;
+}
 export interface KnowledgeConfig {
   enabled: boolean;
   base_url: string;

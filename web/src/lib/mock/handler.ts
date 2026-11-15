@@ -2469,6 +2469,42 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { mode: "semantic", query, hits: scored };
   }
 
+  // 误报学习:GET /exploration/findings/<id>/fp-suggestion —— demo 对 xss 类别给命中示例。
+  if (seg[0] === "exploration" && seg[1] === "findings" && seg[3] === "fp-suggestion" && m === "GET") {
+    const f = mockFindings.find((x) => x.id === seg[2]);
+    const cls = (f?.vulnclass ?? "").toLowerCase();
+    if (cls.includes("xss") || cls.includes("反射")) {
+      return {
+        match: true,
+        signature: `${cls}|*`,
+        hits: 3,
+        confidence: "high",
+        sample_name: "搜索框反射型 XSS",
+        reason: "经复核为前端已做输出编码，无法注入",
+        note: "历史上相同类别且相同名称的漏洞被判为误报",
+      };
+    }
+    return { match: false };
+  }
+  // 误报学习签名列表:GET/DELETE /findings/fp-signatures
+  if (seg[0] === "findings" && seg[1] === "fp-signatures") {
+    if (m === "DELETE") return { ok: true };
+    return {
+      items: [
+        {
+          signature: "xss|搜索框反射型 xss",
+          vulnclass: "xss",
+          name_norm: "搜索框反射型 xss",
+          sample_name: "搜索框反射型 XSS",
+          hits: 3,
+          reason: "经复核为前端已做输出编码，无法注入",
+          first_at: new Date(Date.now() - 864e5 * 6).toISOString(),
+          last_at: new Date(Date.now() - 864e5).toISOString(),
+        },
+      ],
+    };
+  }
+
   // PoC/复现脚本生成器:GET /exploration/findings/<id>/poc?format=&mode= —— demo 确定性渲染。
   if (seg[0] === "exploration" && seg[1] === "findings" && seg[3] === "poc" && m === "GET") {
     const f = mockFindings.find((x) => x.id === seg[2]);

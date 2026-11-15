@@ -38,6 +38,7 @@ import type {
 
 import { FindingAdvicePanel } from "@/components/finding-advice-panel";
 import { FindingPoCPanel } from "@/components/finding-poc-panel";
+import { FindingFPBanner } from "@/components/finding-fp-banner";
 import { FindingLineageView } from "./lineage";
 
 const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
@@ -410,6 +411,7 @@ function FindingDetailInner() {
           <div className="grid gap-4 lg:grid-cols-3">
             {/* 左栏 */}
             <div className="flex flex-col gap-4 lg:col-span-2">
+              {!finding.inherited && <FindingFPBanner findingId={id} status={finding.status} />}
               <Card>
                 <CardHeader>
                   <CardTitle className="text-sm">摘要</CardTitle>

@@ -166,6 +166,7 @@ func Open(dsn string) (*DB, error) {
 			return fmt.Errorf("seed builtins: %w", err)
 		}
 		d.ensureKnowledgeVectorSchema() // optional pgvector; keyword search remains available
+		d.ensureFPLearningSchema()      // false-positive learning table; never blocks startup
 		return nil
 	})
 	if err != nil {
