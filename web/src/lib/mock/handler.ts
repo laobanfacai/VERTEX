@@ -2444,6 +2444,31 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       queued: false,
     };
   }
+  // 修复建议（RAG）:GET /exploration/findings/<id>/advice —— 用漏洞标题/类别去知识库检索。
+  if (seg[0] === "exploration" && seg[1] === "findings" && seg[3] === "advice" && m === "GET") {
+    const f = mockFindings.find((x) => x.id === seg[2]);
+    const query = f ? `${f.name ?? ""} ${f.vulnclass ?? ""}`.trim() : "";
+    const needle = query.toLowerCase();
+    const topK = Number(q.get("top_k")) || 4;
+    const scored = MOCK_KNOWLEDGE_DOCS.map((doc) => {
+      const hay = `${doc.title} ${doc.category} ${doc.content}`.toLowerCase();
+      let score = 0;
+      for (const tok of needle.split(/\s+/).filter(Boolean)) if (hay.includes(tok)) score += 1;
+      return { doc, score };
+    })
+      .sort((a, z) => z.score - a.score)
+      .slice(0, topK)
+      .map((row, index) => ({
+        doc_id: row.doc.id,
+        title: row.doc.title,
+        category: row.doc.category,
+        scope: row.doc.scope,
+        content: row.doc.content ?? "",
+        score: Math.max(0.41, 0.88 - index * 0.12),
+      }));
+    return { mode: "semantic", query, hits: scored };
+  }
+
   // 关联流量证据:列表 / 绑定 / 编辑 / 解绑 / 排序 / 单条报文详情(demo 内存态)。
   // seg = ["exploration","findings",<id>,"traffic", ...]
   if (seg[0] === "exploration" && seg[1] === "findings" && seg[3] === "traffic") {

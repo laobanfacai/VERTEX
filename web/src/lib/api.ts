@@ -42,6 +42,7 @@ import type {
   ExplorationNodePage,
   ExplorationNodeQuery,
   Finding,
+  FindingAdvice,
   FindingEnrichment,
   FindingUpdate,
   FindingTokenCost,
@@ -783,6 +784,7 @@ export const api = {
     get<Finding>(
       `/exploration/findings/${id}${contextTaskId ? `?context_task=${encodeURIComponent(contextTaskId)}` : ""}`,
     ),
+  findingAdvice: (id: string, topK = 4) => get<FindingAdvice>(`/exploration/findings/${id}/advice?top_k=${topK}`),
   findingTraffic: (id: string, contextTask?: string) =>
     get<FindingTraffic>(
       `/exploration/findings/${id}/traffic${contextTask ? `?context_task=${encodeURIComponent(contextTask)}` : ""}`,

@@ -815,6 +815,12 @@ export interface KnowledgeHit {
   content: string;
   score: number;
 }
+
+export interface FindingAdvice {
+  mode: string; // semantic | keyword | empty
+  query: string;
+  hits: KnowledgeHit[];
+}
 export interface KnowledgeConfig {
   enabled: boolean;
   base_url: string;
