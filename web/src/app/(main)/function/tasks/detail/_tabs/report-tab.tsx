@@ -17,16 +17,27 @@ export function ReportTab({ taskId }: { taskId: string }) {
   const [loading, setLoading] = React.useState(true);
   const [copied, setCopied] = React.useState(false);
   const [job, setJob] = React.useState<ReportJob>({ status: "idle" });
+  const [audience, setAudience] = React.useState<"tech" | "exec">("tech");
 
   React.useEffect(() => {
     let active = true;
     setLoading(true);
     api
-      .report(taskId)
+      .report(taskId, audience)
       .then((text) => active && setReport(text))
       .catch(() => active && setReport(""))
       .finally(() => active && setLoading(false));
-    api.reportStatus(taskId).then((value) => active && setJob(value)).catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [taskId, audience]);
+
+  React.useEffect(() => {
+    let active = true;
+    api
+      .reportStatus(taskId)
+      .then((value) => active && setJob(value))
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -81,9 +92,32 @@ export function ReportTab({ taskId }: { taskId: string }) {
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between gap-3">
-        <CardTitle className="flex items-center gap-2 text-sm">
-          <FileTextIcon className="size-4" /> 渗透测试报告
-        </CardTitle>
+        <div className="flex items-center gap-3">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <FileTextIcon className="size-4" /> 渗透测试报告
+          </CardTitle>
+          <div className="inline-flex rounded-md border border-border/60 p-0.5 text-xs">
+            {(
+              [
+                { id: "tech", label: "技术版" },
+                { id: "exec", label: "管理层版" },
+              ] as const
+            ).map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => setAudience(o.id)}
+                className={
+                  audience === o.id
+                    ? "rounded bg-primary px-2.5 py-1 font-medium text-primary-foreground"
+                    : "rounded px-2.5 py-1 text-muted-foreground hover:text-foreground"
+                }
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex flex-wrap gap-2">
           {job.status === "done" && (
             <Button size="sm" variant="outline" onClick={download}>
@@ -102,7 +136,10 @@ export function ReportTab({ taskId }: { taskId: string }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-xs text-muted-foreground">DOCX 会整理任务范围、漏洞摘要、复现过程和证据，生成后可下载或从系统报告库管理。</p>
+        <p className="text-xs text-muted-foreground">
+          预览可在「技术版」（含复现与证据）与「管理层版」（风险优先、无技术细节）间切换。DOCX
+          会整理任务范围、漏洞摘要、复现过程和证据，生成后可下载或从系统报告库管理。
+        </p>
         {loading ? (
           <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-sm text-muted-foreground">
             <FileTextIcon className="size-8 opacity-40" /> 加载中…

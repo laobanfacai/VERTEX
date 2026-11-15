@@ -206,7 +206,43 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
 // Override either default with NEXT_PUBLIC_SSE_BASE (set it to "" to force same-origin).
 // Token is appended as ?token= because SSE can't carry cookies cross-origin.
 // mockReport returns a canned Markdown report for the demo.
-function mockReport(_task?: string): string {
+function mockReport(_task?: string, audience?: "tech" | "exec"): string {
+  if (audience === "exec") {
+    return `# 安全评估报告（管理层版）— Acme Corp
+
+- **评估目标**：获取 acme.com 后台管理权限，确认可读取用户敏感数据
+- **生成时间**：2026-11-15 01:00:00
+
+## 整体风险评级
+
+**严峻 — 存在可被直接利用的严重风险，建议立即处置**
+
+## 风险概览
+
+| 严重度 | 数量 |
+| --- | ---: |
+| 严重 | 2 |
+| 高危 | 3 |
+| 中危 | 3 |
+| 低危 | 2 |
+| **合计** | **10** |
+
+## 关键风险
+
+1. **[严重] 后台默认口令** — 可完全接管后台管理系统
+2. **[严重] SQL 注入** — 可读取生产数据库全量数据
+3. **[高危] 越权访问（IDOR）** — 可越权读取他人订单（含手机号/地址）
+4. **[高危] 暴露 .git 源码** — 源代码与配置泄露
+5. **[中危] 反射型 XSS** — 可用于钓鱼与会话窃取
+
+## 处置建议
+
+- 按严重度优先级安排修复，严重与高危项应在最短周期内闭环。
+- 修复后建议进行复测，确认风险已消除。
+- 技术细节与复现步骤见《技术版》报告。
+
+> （demo）本报告由 mock 数据生成，仅用于界面演示。`;
+  }
   return `# WSARTEX 渗透测试报告 — Acme Corp
 
 ## 概览
@@ -985,10 +1021,12 @@ export const api = {
     ).then((r) => ({ ...r, deliveries: arr(r.deliveries) }));
   },
   notifyRetryDelivery: (id: number) => post<{ ok: boolean }>(`/notify/deliveries/${id}/retry`),
-  report: async (task?: string) => {
-    if (MOCK) return mockReport(task);
+  report: async (task?: string, audience?: "tech" | "exec") => {
+    if (MOCK) return mockReport(task, audience);
     const token = getToken();
-    const r = await fetch(`/api/report${tq(task)}`, {
+    const sep = task ? "&" : "?";
+    const aud = audience === "exec" ? `${sep}audience=exec` : "";
+    const r = await fetch(`/api/report${tq(task)}${aud}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!r.ok) throw new Error(`report: ${r.status}`);
