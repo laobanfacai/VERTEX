@@ -18,6 +18,19 @@ import (
 
 func (s *Server) kb() *knowledge.Service { return knowledge.NewService(s.m.pg) }
 
+// seedKnowledgeBase 幂等播种内置全局方法论/修复 playbook（按标题去重）。
+// 开机异步执行：空库即可用、老库不被覆盖，语义就绪时顺带索引。
+func (s *Server) seedKnowledgeBase() {
+	n, err := s.kb().SeedGlobalDocs(s.ctx)
+	if err != nil {
+		log.Printf("[knowledge] 内置文档播种: 新增 %d 后出错: %v", n, err)
+		return
+	}
+	if n > 0 {
+		log.Printf("[knowledge] 内置文档播种: 新增 %d 篇全局 playbook", n)
+	}
+}
+
 func (s *Server) indexKnowledgeAsync(id int64) {
 	if err := s.kb().IndexDoc(s.ctx, id); err != nil {
 		log.Printf("[knowledge] 索引文档 #%d 失败: %v", id, err)
