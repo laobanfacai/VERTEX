@@ -1805,6 +1805,44 @@ RETURNING seq, created_at`, s.expID).Scan(&m.Seq, &m.CreatedAt)
 	return m, err
 }
 
+// ActivityFeedPage returns one ascending (oldest-first) page of the task's full
+// activity trace WITH detail blobs, across every session, for the external-agent
+// share feed. Cursor-based: pass after=0 for the first page, then after=<last id>.
+// Token-accounting rows ('usage') are dropped; everything else is included so an
+// external agent can replay each step. hasMore is true when rows exist past this page.
+func (s *ExplorationStore) ActivityFeedPage(after int64, limit int) ([]Activity, bool, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	rows, err := s.db.Query(`SELECT id, node_id, COALESCE(worker,''), COALESCE(kind,''),
+		COALESCE(tool,''), COALESCE(tool_use_id,''), is_error, COALESCE(summary,''),
+		COALESCE(detail,''), metadata, created_at
+	FROM activity
+	WHERE exploration_id=$1 AND id>$2 AND COALESCE(kind,'') <> 'usage'
+	ORDER BY id ASC LIMIT $3`, s.expID, after, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	out := []Activity{}
+	for rows.Next() {
+		var a Activity
+		if err := rows.Scan(&a.ID, &a.NodeID, &a.Worker, &a.Kind, &a.Tool, &a.ToolUseID,
+			&a.IsError, &a.Summary, &a.Detail, &a.Metadata, &a.CreatedAt); err != nil {
+			return nil, false, err
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+	}
+	return out, hasMore, nil
+}
+
 // ActivityDetail lazily returns the full detail blob for one step.
 func (s *ExplorationStore) ActivityDetail(id int64) (string, error) {
 	var d sql.NullString
@@ -1950,6 +1988,29 @@ type AssetRef struct {
 	Summary      string `json:"summary"`
 	SourceTaskID int64  `json:"source_task_id,omitempty"`
 	Inherited    bool   `json:"inherited,omitempty"`
+}
+
+// NodeAnchors returns a map nodeID -> []assetID for every anchor in this
+// exploration. Used by the attack-path view to attach the entry/target assets to
+// each step of a kill chain in one query.
+func (s *ExplorationStore) NodeAnchors() (map[int64][]int64, error) {
+	rows, err := s.db.Query(`SELECT ea.node_id, ea.asset_id
+FROM exploration_anchors ea
+JOIN exploration_nodes en ON en.id = ea.node_id AND en.exploration_id = $1
+ORDER BY ea.node_id, ea.asset_id`, s.expID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]int64{}
+	for rows.Next() {
+		var nodeID, assetID int64
+		if err := rows.Scan(&nodeID, &assetID); err != nil {
+			return nil, err
+		}
+		out[nodeID] = append(out[nodeID], assetID)
+	}
+	return out, rows.Err()
 }
 
 // AssetRefs returns the intents / facts / findings in THIS exploration anchored to

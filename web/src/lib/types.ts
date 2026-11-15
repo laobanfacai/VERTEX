@@ -99,6 +99,122 @@ export interface TaskArchiveTokenStats {
   cache_write_tokens?: number;
 }
 
+export interface PayloadVariant {
+  technique: string;
+  group: string;
+  payload: string;
+  note?: string;
+}
+
+export interface RescanConfig {
+  enabled: boolean;
+  interval_min: number;
+  last_run_ms: number;
+  next_run_ms: number;
+}
+
+export interface CopilotSuggestion {
+  stage: string;
+  command: string;
+  why: string;
+  risk: string;
+}
+
+export interface OrchestrationChild {
+  id: string;
+  name: string;
+  status: string;
+  goal: string;
+  queued: boolean;
+  paused: boolean;
+}
+
+export interface OrchestrationRole {
+  key: string;
+  name: string;
+  role: string;
+  description: string;
+  builtin: boolean;
+}
+
+export interface TaskOrchestration {
+  parent: { id: string; name: string; status: string; goal: string };
+  children: OrchestrationChild[];
+  roles: OrchestrationRole[];
+}
+
+export interface BrowserAgentStatus {
+  available: boolean;
+  enabled: boolean;
+  transport: string;
+  tools: string[];
+  tool_count: number;
+  health_error: string;
+  capture_on: boolean;
+  callback_host: string;
+  health_checked_at?: number;
+}
+
+export interface OobInteraction {
+  id: string;
+  token: string;
+  at: number;
+  proto: string;
+  method: string;
+  path: string;
+  remote_ip: string;
+  ua?: string;
+  query?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export interface OobToken {
+  token: string;
+  created_at: number;
+  note?: string;
+  interactions: OobInteraction[];
+  http_url: string;
+  payloads: Record<string, string>;
+}
+
+export interface AttackAsset {
+  id: string;
+  type: string;
+  label: string;
+}
+
+export interface AttackStep {
+  id: string;
+  kind: string;
+  state: string;
+  title: string;
+  severity?: string;
+  assets?: AttackAsset[];
+  ts: string;
+}
+
+export interface AttackPath {
+  finding_id: string;
+  name: string;
+  vulnclass?: string;
+  severity: string;
+  entry_asset?: AttackAsset;
+  target_asset?: AttackAsset;
+  steps: AttackStep[];
+  step_count: number;
+  ts: string;
+}
+
+export interface TaskShare {
+  shared: boolean;
+  token?: string;
+  path?: string;
+  url?: string;
+  feed_md?: string;
+  hint?: string;
+}
+
 export interface TaskArchive {
   id: number;
   task_id: number;

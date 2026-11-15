@@ -1,14 +1,19 @@
 import {
   Activity,
+  Antenna,
+  Globe,
   Bug,
   LayoutDashboard,
   type LucideIcon,
   MessageSquare,
   Network,
+  FlaskConical,
+  Radar,
   Radio,
   Settings2,
   SquareTerminal,
   Target,
+  TerminalSquare,
 } from "lucide-react";
 
 export type NavBadge = "new" | "soon";
@@ -55,12 +60,17 @@ export const sidebarItems: NavGroup[] = [
     label: "工作台",
     items: [
       { id: "dashboard", title: "仪表盘", url: "/dashboard", icon: LayoutDashboard },
+      { id: "warroom", title: "作战室", url: "/function/warroom", icon: Radar, badge: "new" },
       { id: "chat", title: "对话", url: "/chat", icon: MessageSquare },
       { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
       { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
       { id: "assets", title: "资产", url: "/function/assets", icon: Network },
       { id: "webshell", title: "WebShell", url: "/function/webshell", icon: SquareTerminal },
       { id: "listeners", title: "TCP 监听器", url: "/function/listeners", icon: Radio },
+      { id: "payload-lab", title: "Payload 实验室", url: "/function/payload-lab", icon: FlaskConical, badge: "new" },
+      { id: "oob", title: "OOB 监测", url: "/function/oob", icon: Antenna, badge: "new" },
+      { id: "copilot", title: "Shell Copilot", url: "/function/copilot", icon: TerminalSquare, badge: "new" },
+      { id: "browser-agent", title: "浏览器 Agent", url: "/function/browser-agent", icon: Globe, badge: "new" },
       {
         id: "operations",
         title: "运行记录",

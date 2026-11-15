@@ -59,3 +59,10 @@ func (d *DB) SetBool(key string, val bool) error {
 	}
 	return d.SetSetting(key, "false")
 }
+
+// DeleteSetting removes a key (no error when it is already absent). Used to revoke
+// share tokens for the external-agent task feed.
+func (d *DB) DeleteSetting(key string) error {
+	_, err := d.Exec(`DELETE FROM settings WHERE key=$1`, key)
+	return err
+}

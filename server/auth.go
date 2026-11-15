@@ -125,7 +125,7 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeErr(w, http.StatusServiceUnavailable, "正在清除所有数据，请等待服务重新就绪")
 			return
 		}
-		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" {
+		if strings.HasPrefix(p, "/api/auth/") || strings.HasPrefix(p, "/api/public/") || p == "/api/health" {
 			h.ServeHTTP(w, r)
 			return
 		}

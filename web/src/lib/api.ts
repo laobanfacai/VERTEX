@@ -7,6 +7,11 @@ import type { ChatMention } from "@/lib/chat-mentions";
 import { MOCK } from "@/lib/mock/enabled";
 import { mockHandle } from "@/lib/mock/handler";
 import type {
+  RescanConfig,
+  TaskOrchestration,
+  CopilotSuggestion,
+  BrowserAgentStatus,
+  OobToken,
   ActiveFindingRetest,
   Activity,
   Agent,
@@ -109,6 +114,9 @@ import type {
   TCPListener,
   TaskArchive,
   TaskArchivePage,
+  TaskShare,
+  AttackPath,
+  PayloadVariant,
   TaskAssetMutation,
   TaskAssetScopeMutation,
   TaskCategory,
@@ -203,7 +211,43 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
 // Override either default with NEXT_PUBLIC_SSE_BASE (set it to "" to force same-origin).
 // Token is appended as ?token= because SSE can't carry cookies cross-origin.
 // mockReport returns a canned Markdown report for the demo.
-function mockReport(_task?: string): string {
+function mockReport(_task?: string, audience?: "tech" | "exec"): string {
+  if (audience === "exec") {
+    return `# 安全评估报告（管理层版）— Acme Corp
+
+- **评估目标**：获取 acme.com 后台管理权限，确认可读取用户敏感数据
+- **生成时间**：2026-11-15 01:00:00
+
+## 整体风险评级
+
+**严峻 — 存在可被直接利用的严重风险，建议立即处置**
+
+## 风险概览
+
+| 严重度 | 数量 |
+| --- | ---: |
+| 严重 | 2 |
+| 高危 | 3 |
+| 中危 | 3 |
+| 低危 | 2 |
+| **合计** | **10** |
+
+## 关键风险
+
+1. **[严重] 后台默认口令** — 可完全接管后台管理系统
+2. **[严重] SQL 注入** — 可读取生产数据库全量数据
+3. **[高危] 越权访问（IDOR）** — 可越权读取他人订单（含手机号/地址）
+4. **[高危] 暴露 .git 源码** — 源代码与配置泄露
+5. **[中危] 反射型 XSS** — 可用于钓鱼与会话窃取
+
+## 处置建议
+
+- 按严重度优先级安排修复，严重与高危项应在最短周期内闭环。
+- 修复后建议进行复测，确认风险已消除。
+- 技术细节与复现步骤见《技术版》报告。
+
+> （demo）本报告由 mock 数据生成，仅用于界面演示。`;
+  }
   return `# WSARTEX 渗透测试报告 — Acme Corp
 
 ## 概览
@@ -375,6 +419,41 @@ export const api = {
   },
   taskArchive: (id: number) => get<TaskArchive>(`/task-archives/${id}`),
   archiveTask: (id: string) => post<TaskArchive>(`/tasks/${id}/archive`),
+  // 任务执行记录外部分享：生成/查询/撤销只读 URL，交给外部 Agent 逐步读取
+  taskShare: (id: string) => get<TaskShare>(`/tasks/${id}/share`),
+  taskShareCreate: (id: string) => post<TaskShare>(`/tasks/${id}/share`),
+  taskShareRevoke: (id: string) => del<TaskShare>(`/tasks/${id}/share`),
+  attackPaths: (id: string) => get<{ paths: AttackPath[] }>(`/tasks/${id}/attack-paths`),
+  payloadMutate: (payload: string, context?: string) =>
+    post<{ variants: PayloadVariant[] }>(`/payload/mutate`, { payload, context: context ?? "" }).then((r) => ({
+      variants: arr(r.variants),
+    })),
+  // #7 持续重扫
+  rescanGet: (id: string) => get<RescanConfig>(`/tasks/${id}/rescan`),
+  rescanSet: (id: string, enabled: boolean, intervalMin: number) =>
+    put<RescanConfig>(`/tasks/${id}/rescan`, { enabled, interval_min: intervalMin }),
+  // #10 回放分叉
+  taskFork: (id: string, body: { node_id?: string; note?: string; name?: string }) =>
+    post<{ id: string; name: string; parent_id: string; seed: string }>(`/tasks/${id}/fork`, body),
+  // #11 多 Agent 协作
+  taskOrchestration: (id: string) =>
+    get<TaskOrchestration>(`/tasks/${id}/orchestration`).then((r) => ({
+      parent: r.parent,
+      children: arr(r.children),
+      roles: arr(r.roles),
+    })),
+  // #8 WebShell copilot
+  webshellCopilot: (os: string, stage?: string) =>
+    post<{ os: string; suggestions: CopilotSuggestion[] }>(`/webshell/copilot`, { os, stage: stage ?? "all" }).then(
+      (r) => ({ os: r.os, suggestions: arr(r.suggestions) }),
+    ),
+  // #14 浏览器 Agent 驾驶舱
+  browserAgentStatus: () => get<BrowserAgentStatus>(`/browser-agent/status`),
+  // #6 OOB 带外监测
+  oobRegister: (note?: string) => post<OobToken>(`/oob/register`, { note: note ?? "" }),
+  oobTokens: () => get<{ tokens: OobToken[] }>(`/oob/tokens`).then((r) => ({ tokens: arr(r.tokens) })),
+  oobToken: (token: string) => get<OobToken>(`/oob/tokens/${token}`),
+  oobRevoke: (token: string) => del<{ ok: boolean }>(`/oob/tokens/${token}`),
   archiveTasks: (taskIds: string[]) =>
     post<{ items: ArchiveBatchItem[] }>("/tasks/archive/batch", { task_ids: taskIds }),
   restoreTaskArchive: (id: number) => post<TaskArchive>(`/task-archives/${id}/restore`),
@@ -973,10 +1052,12 @@ export const api = {
     ).then((r) => ({ ...r, deliveries: arr(r.deliveries) }));
   },
   notifyRetryDelivery: (id: number) => post<{ ok: boolean }>(`/notify/deliveries/${id}/retry`),
-  report: async (task?: string) => {
-    if (MOCK) return mockReport(task);
+  report: async (task?: string, audience?: "tech" | "exec") => {
+    if (MOCK) return mockReport(task, audience);
     const token = getToken();
-    const r = await fetch(`/api/report${tq(task)}`, {
+    const sep = task ? "&" : "?";
+    const aud = audience === "exec" ? `${sep}audience=exec` : "";
+    const r = await fetch(`/api/report${tq(task)}${aud}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!r.ok) throw new Error(`report: ${r.status}`);
