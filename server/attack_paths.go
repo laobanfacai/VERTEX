@@ -268,3 +268,184 @@ func payloadSeverity(n *db.Node) string {
 	}
 	return payloadString(n, "severity")
 }
+
+// ── A1 多父血缘图（Attack Graph）────────────────────────────────────────────
+//
+// attack-paths 把每个漏洞压成「一条」origin→finding 的链（每跳只取一个父），
+// 这丢掉了「多个事实/意图共同促成一个发现」的合流关系。attack-graph 保留完整
+// 的上游 DAG：对每个 finding 做反向 BFS，收集它所有祖先节点与边，并标注
+// confluence（入度≥2 的合流点）——即「多因才触发」的真实成因。只读、确定性。
+
+type graphNodeDTO struct {
+	ID         string           `json:"id"`
+	Kind       string           `json:"kind"`
+	State      string           `json:"state"`
+	Title      string           `json:"title"`
+	Severity   string           `json:"severity,omitempty"`
+	Assets     []attackAssetDTO `json:"assets,omitempty"`
+	InDegree   int              `json:"in_degree"`   // # of upstream parents within the graph
+	Confluence bool             `json:"confluence"`  // in_degree >= 2: a multi-cause join
+	IsFinding  bool             `json:"is_finding"`
+	TS         string           `json:"ts"`
+}
+
+type graphEdgeDTO struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	Rel  string `json:"rel"` // yields | spawns | derived_from (normalized to from→to = leads-to)
+}
+
+func (s *Server) attackGraphByID(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.m.Task(r.PathValue("id"))
+	if !ok || t == nil || t.Store == nil {
+		writeJSON(w, 200, map[string]any{"nodes": []any{}, "edges": []any{}, "confluences": 0})
+		return
+	}
+	nodes, err := t.Store.Nodes(5000)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	edges, err := t.Store.Edges(10000)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	anchors, err := t.Store.NodeAnchors()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	nodeByID := make(map[int64]*db.Node, len(nodes))
+	for _, n := range nodes {
+		nodeByID[n.ID] = n
+	}
+
+	// leadsTo[from] = children; parents[to] = all upstream parents (normalized so
+	// every kept edge means from "leads to" to).
+	type nedge struct{ from, to int64; rel string }
+	var norm []nedge
+	parents := map[int64][]int64{}
+	for _, e := range edges {
+		switch e.Rel {
+		case db.RelYields, db.RelSpawns:
+			norm = append(norm, nedge{e.From, e.To, e.Rel})
+			parents[e.To] = append(parents[e.To], e.From)
+		case db.RelDerivedFrom: // child derived_from parent → parent leads to child
+			norm = append(norm, nedge{e.To, e.From, e.Rel})
+			parents[e.From] = append(parents[e.From], e.To)
+		}
+	}
+
+	// Reverse BFS from every finding to collect the full ancestry set.
+	inGraph := map[int64]bool{}
+	var queue []int64
+	for _, n := range nodes {
+		if n.Kind == db.KindFinding {
+			if !inGraph[n.ID] {
+				inGraph[n.ID] = true
+				queue = append(queue, n.ID)
+			}
+		}
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, p := range parents[cur] {
+			if _, ok := nodeByID[p]; !ok {
+				continue
+			}
+			if !inGraph[p] {
+				inGraph[p] = true
+				queue = append(queue, p)
+			}
+		}
+	}
+
+	assetCache := map[int64]*attackAssetDTO{}
+	resolveAssets := func(nodeID int64) []attackAssetDTO {
+		ids := anchors[nodeID]
+		if len(ids) == 0 {
+			return nil
+		}
+		var missing []int64
+		for _, id := range ids {
+			if _, ok := assetCache[id]; !ok {
+				missing = append(missing, id)
+			}
+		}
+		if len(missing) > 0 {
+			if as := s.m.Assets(); as != nil {
+				if list, e := as.GetByIDs(missing); e == nil {
+					for _, a := range list {
+						assetCache[a.ID] = &attackAssetDTO{ID: i64s(a.ID), Type: a.Type, Label: assetLabel(a)}
+					}
+				}
+			}
+		}
+		out := make([]attackAssetDTO, 0, len(ids))
+		for _, id := range ids {
+			if a, ok := assetCache[id]; ok && a != nil {
+				out = append(out, *a)
+			}
+		}
+		return out
+	}
+
+	// Keep only edges whose both ends are inside the ancestry graph; compute the
+	// in-degree within the retained subgraph (that is what makes a confluence).
+	outEdges := make([]graphEdgeDTO, 0, len(norm))
+	indeg := map[int64]int{}
+	for _, e := range norm {
+		if inGraph[e.from] && inGraph[e.to] {
+			outEdges = append(outEdges, graphEdgeDTO{From: i64s(e.from), To: i64s(e.to), Rel: e.rel})
+			indeg[e.to]++
+		}
+	}
+
+	outNodes := make([]graphNodeDTO, 0, len(inGraph))
+	confl := 0
+	for id := range inGraph {
+		nn := nodeByID[id]
+		if nn == nil {
+			continue
+		}
+		g := graphNodeDTO{
+			ID:        i64s(nn.ID),
+			Kind:      nn.Kind,
+			State:     nn.State,
+			Title:     nodeTitle(nn),
+			Severity:  payloadSeverity(nn),
+			Assets:    resolveAssets(nn.ID),
+			InDegree:  indeg[nn.ID],
+			IsFinding: nn.Kind == db.KindFinding,
+			TS:        rfc3339(nn.CreatedAt),
+		}
+		if g.InDegree >= 2 {
+			g.Confluence = true
+			confl++
+		}
+		outNodes = append(outNodes, g)
+	}
+	// Stable order: findings first (by severity desc), then others by id asc.
+	sort.SliceStable(outNodes, func(i, j int) bool {
+		if outNodes[i].IsFinding != outNodes[j].IsFinding {
+			return outNodes[i].IsFinding
+		}
+		if outNodes[i].IsFinding {
+			si, sj := severityRank(outNodes[i].Severity), severityRank(outNodes[j].Severity)
+			if si != sj {
+				return si > sj
+			}
+		}
+		return outNodes[i].ID < outNodes[j].ID
+	})
+
+	writeJSON(w, 200, map[string]any{
+		"nodes":       outNodes,
+		"edges":       outEdges,
+		"confluences": confl,
+		"node_count":  len(outNodes),
+		"edge_count":  len(outEdges),
+	})
+}
