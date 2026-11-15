@@ -1772,6 +1772,24 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/workspace/read") return D.workspaceRead(q.get("path") ?? "");
 
   // ── stats ──
+  if (path === "/system/metrics") {
+    const mk = (pct: number, total: number) => ({
+      used_bytes: Math.round((total * pct) / 100),
+      total_bytes: total,
+      percent: pct,
+    });
+    const jitter = (base: number) => Math.max(2, Math.min(98, base + (Math.random() * 14 - 7)));
+    return {
+      scope: "container",
+      supported: true,
+      timestamp: new Date().toISOString(),
+      container_metrics: true,
+      cpu: mk(jitter(46), 100),
+      memory: mk(jitter(61), 8 * 1024 ** 3),
+      disk: mk(jitter(38), 100 * 1024 ** 3),
+      data_disk: mk(jitter(52), 200 * 1024 ** 3),
+    };
+  }
   if (path === "/stats") {
     return D.stats(task, { tasks: mockTasks, findings: mockFindings, activeTask: mockActiveTask });
   }

@@ -5,6 +5,7 @@ import {
   type LucideIcon,
   MessageSquare,
   Network,
+  Radar,
   Radio,
   Settings2,
   SquareTerminal,
@@ -55,6 +56,7 @@ export const sidebarItems: NavGroup[] = [
     label: "工作台",
     items: [
       { id: "dashboard", title: "仪表盘", url: "/dashboard", icon: LayoutDashboard },
+      { id: "warroom", title: "作战室", url: "/function/warroom", icon: Radar, badge: "new" },
       { id: "chat", title: "对话", url: "/chat", icon: MessageSquare },
       { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
       { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
