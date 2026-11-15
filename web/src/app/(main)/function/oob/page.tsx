@@ -2,13 +2,110 @@
 
 import * as React from "react";
 
-import { Antenna, Check, Copy, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Antenna, Check, Copy, Globe, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import type { OobToken } from "@/lib/types";
+import type { OobDNSConfig, OobToken } from "@/lib/types";
 import { cn, copyText } from "@/lib/utils";
+
+function DNSConfigPanel() {
+  const [cfg, setCfg] = React.useState<OobDNSConfig | null>(null);
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    api
+      .oobDNSConfig()
+      .then(setCfg)
+      .catch(() => setCfg({ enabled: false, zone: "", listen: "", answer_ip: "" }));
+  }, []);
+
+  async function save() {
+    if (!cfg) return;
+    setSaving(true);
+    try {
+      const next = await api.oobDNSConfigSet(cfg);
+      setCfg(next);
+      toast.success("DNS 带外配置已保存");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!cfg) return null;
+  return (
+    <div className="vx-glass rounded-xl border border-border/60">
+      <div className="flex items-center justify-between border-b border-border/40 px-3 py-2">
+        <span className="flex items-center gap-2 text-xs font-medium">
+          <Globe className="size-3.5 text-primary" /> DNS 带外（可选）
+        </span>
+        <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={cfg.enabled}
+            onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })}
+          />
+          启用捕获器
+        </label>
+      </div>
+      <div className="space-y-2 px-3 py-3">
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          配置区域后，令牌会多出 <code className="font-mono">&lt;token&gt;.&lt;区域&gt;</code> 的 DNS 回连 payload。
+          捕获可走内置 UDP 监听（需自备权威 DNS 委派并放通端口），或由外部 DNS 日志器转发到{" "}
+          <code className="font-mono">/api/public/oob-dns/&#123;token&#125;</code>。
+        </p>
+        <LabeledInput
+          label="DNS 区域"
+          placeholder="oob.example.com"
+          value={cfg.zone}
+          onChange={(v) => setCfg({ ...cfg, zone: v })}
+        />
+        <LabeledInput
+          label="UDP 监听"
+          placeholder=":5353（留空=不监听）"
+          value={cfg.listen}
+          onChange={(v) => setCfg({ ...cfg, listen: v })}
+        />
+        <LabeledInput
+          label="A 记录回应 IP"
+          placeholder="可选，如 1.2.3.4"
+          value={cfg.answer_ip}
+          onChange={(v) => setCfg({ ...cfg, answer_ip: v })}
+        />
+        <Button size="sm" onClick={save} disabled={saving} className="w-full">
+          {saving ? "保存中…" : "保存配置"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function LabeledInput({
+  label,
+  placeholder,
+  value,
+  onChange,
+}: {
+  label: string;
+  placeholder?: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-28 shrink-0 text-[11px] text-muted-foreground">{label}</span>
+      <input
+        className="min-w-0 flex-1 rounded-md border border-border/60 bg-background/50 px-2 py-1 font-mono text-xs outline-none focus:border-primary/50"
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
 
 const PAYLOAD_LABELS: Record<string, string> = {
   http_ssrf: "HTTP 回连 (SSRF)",
@@ -16,6 +113,11 @@ const PAYLOAD_LABELS: Record<string, string> = {
   wget_dns: "命令注入 (wget + 主机名)",
   xxe: "盲 XXE 外部实体",
   log4shell_url: "Log4Shell JNDI",
+  dns_domain: "DNS 回连域名",
+  dns_curl: "DNS 回连 (curl)",
+  dns_nslookup: "DNS 回连 (nslookup + 主机)",
+  log4shell_dns: "Log4Shell JNDI over DNS",
+  xxe_dns: "盲 XXE over DNS",
 };
 
 function CopyField({ label, value }: { label: string; value: string }) {
@@ -158,6 +260,9 @@ export default function OobPage() {
               {t.interactions.length > 0 && <span className="size-2 shrink-0 rounded-full bg-emerald-400" />}
             </button>
           ))}
+          <div className="mt-2">
+            <DNSConfigPanel />
+          </div>
         </div>
 
         {/* detail */}
@@ -194,8 +299,13 @@ export default function OobPage() {
                     .reverse()
                     .map((it) => (
                       <div key={it.id} className="flex items-start gap-3 px-3 py-2">
-                        <span className="mt-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                          {it.method}
+                        <span
+                          className={cn(
+                            "mt-0.5 rounded px-1.5 py-0.5 font-mono text-[10px]",
+                            it.proto === "dns" ? "bg-sky-500/15 text-sky-300" : "bg-emerald-500/15 text-emerald-300",
+                          )}
+                        >
+                          {it.proto === "dns" ? `DNS ${it.method}` : it.method}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-mono text-xs">{it.path}</div>

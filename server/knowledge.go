@@ -18,6 +18,19 @@ import (
 
 func (s *Server) kb() *knowledge.Service { return knowledge.NewService(s.m.pg) }
 
+// seedKnowledgeBase 幂等播种内置全局方法论/修复 playbook（按标题去重）。
+// 开机异步执行：空库即可用、老库不被覆盖，语义就绪时顺带索引。
+func (s *Server) seedKnowledgeBase() {
+	n, err := s.kb().SeedGlobalDocs(s.ctx)
+	if err != nil {
+		log.Printf("[knowledge] 内置文档播种: 新增 %d 后出错: %v", n, err)
+		return
+	}
+	if n > 0 {
+		log.Printf("[knowledge] 内置文档播种: 新增 %d 篇全局 playbook", n)
+	}
+}
+
 func (s *Server) indexKnowledgeAsync(id int64) {
 	if err := s.kb().IndexDoc(s.ctx, id); err != nil {
 		log.Printf("[knowledge] 索引文档 #%d 失败: %v", id, err)
@@ -270,4 +283,58 @@ func (s *Server) reindexKnowledge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "indexed": n})
+}
+
+// GET /api/exploration/findings/{id}/advice?top_k=
+//
+// RAG 联动：拿一条漏洞自动去知识库检索最相关的方法论/修复 playbook，返回命中片段
+// 作为"修复建议 / 知识参考"。查询由漏洞标题 + 漏洞类别 + 摘要拼成，走与手动检索同一
+// 条语义/关键词通路（kb.SearchAndLog），语义不可用时自动降级为关键词兜底。
+func (s *Server) findingAdvice(w http.ResponseWriter, r *http.Request) {
+	id := int64(atoiDefault(r.PathValue("id"), 0))
+	if id <= 0 {
+		writeErr(w, 400, "bad finding id")
+		return
+	}
+	f, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if f == nil {
+		writeErr(w, 404, "finding not found")
+		return
+	}
+	topK := atoiDefault(r.URL.Query().Get("top_k"), 4)
+	if topK <= 0 || topK > 10 {
+		topK = 4
+	}
+	// 组查询：标题/类别权重最高，摘要截断避免稀释语义向量。
+	parts := make([]string, 0, 3)
+	for _, v := range []string{strings.TrimSpace(f.Name), strings.TrimSpace(f.VulnClass)} {
+		if v != "" {
+			parts = append(parts, v)
+		}
+	}
+	if sum := strings.TrimSpace(f.Summary); sum != "" {
+		if len(sum) > 400 {
+			sum = sum[:400]
+		}
+		parts = append(parts, sum)
+	}
+	query := strings.TrimSpace(strings.Join(parts, " "))
+	if query == "" {
+		writeJSON(w, 200, map[string]any{"mode": "empty", "query": "", "hits": []any{}})
+		return
+	}
+	var taskID int64
+	if f.TaskID != nil {
+		taskID = *f.TaskID
+	}
+	hits, mode, err := s.kb().SearchAndLog(s.ctx, query, taskID, topK, "漏洞修复建议")
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"mode": mode, "query": query, "hits": hits})
 }

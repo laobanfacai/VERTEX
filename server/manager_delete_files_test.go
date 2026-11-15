@@ -161,7 +161,7 @@ func TestStageTaskFilesRollbackReportsRestoreFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	cause := errors.New("forced PostgreSQL delete failure")
-	err = rollbackTaskDelete(cause, nil, stage)
+	err = rollbackTaskDelete(cause, nil, stage, nil)
 	if err == nil || !errors.Is(err, cause) || !strings.Contains(err.Error(), "destination already exists") {
 		t.Fatalf("rollback err=%v, want original and restore errors", err)
 	}

@@ -479,6 +479,15 @@ func (s *Server) findingUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	saved, _ := s.m.pg.GetFindingEnrichment(nodeID)
 
+	// 误报学习：操作者判为误报时，记下该类别+名称的签名，供后续同类漏洞复核提示。
+	if strings.TrimSpace(body.Status) == db.FindingFalsePositive {
+		name := strings.TrimSpace(body.Name)
+		if name == "" {
+			name = finding.Name
+		}
+		s.recordFalsePositiveLearning(finding.VulnClass, name, "")
+	}
+
 	enriching := false
 	if strings.TrimSpace(body.Status) == "confirmed" && !enrichmentHasProse(saved) {
 		if finding != nil {

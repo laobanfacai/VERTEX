@@ -9,9 +9,12 @@ import { mockHandle } from "@/lib/mock/handler";
 import type {
   RescanConfig,
   TaskOrchestration,
+  OrchestrateAssignment,
+  OrchestrateResult,
   CopilotSuggestion,
   BrowserAgentStatus,
   OobToken,
+  OobDNSConfig,
   ActiveFindingRetest,
   Activity,
   Agent,
@@ -42,6 +45,10 @@ import type {
   ExplorationNodePage,
   ExplorationNodeQuery,
   Finding,
+  FindingAdvice,
+  FindingPoC,
+  FPSignature,
+  FPSuggestion,
   FindingEnrichment,
   FindingUpdate,
   FindingTokenCost,
@@ -116,6 +123,7 @@ import type {
   TaskArchivePage,
   TaskShare,
   AttackPath,
+  ExploitChainsResult,
   PayloadVariant,
   TaskAssetMutation,
   TaskAssetScopeMutation,
@@ -424,6 +432,7 @@ export const api = {
   taskShareCreate: (id: string) => post<TaskShare>(`/tasks/${id}/share`),
   taskShareRevoke: (id: string) => del<TaskShare>(`/tasks/${id}/share`),
   attackPaths: (id: string) => get<{ paths: AttackPath[] }>(`/tasks/${id}/attack-paths`),
+  exploitChains: (id: string) => get<ExploitChainsResult>(`/tasks/${id}/exploit-chains`),
   payloadMutate: (payload: string, context?: string) =>
     post<{ variants: PayloadVariant[] }>(`/payload/mutate`, { payload, context: context ?? "" }).then((r) => ({
       variants: arr(r.variants),
@@ -442,6 +451,8 @@ export const api = {
       children: arr(r.children),
       roles: arr(r.roles),
     })),
+  taskOrchestrate: (id: string, body: { strategy: string; note?: string; assignments: OrchestrateAssignment[] }) =>
+    post<OrchestrateResult>(`/tasks/${id}/orchestrate`, body),
   // #8 WebShell copilot
   webshellCopilot: (os: string, stage?: string) =>
     post<{ os: string; suggestions: CopilotSuggestion[] }>(`/webshell/copilot`, { os, stage: stage ?? "all" }).then(
@@ -454,6 +465,8 @@ export const api = {
   oobTokens: () => get<{ tokens: OobToken[] }>(`/oob/tokens`).then((r) => ({ tokens: arr(r.tokens) })),
   oobToken: (token: string) => get<OobToken>(`/oob/tokens/${token}`),
   oobRevoke: (token: string) => del<{ ok: boolean }>(`/oob/tokens/${token}`),
+  oobDNSConfig: () => get<OobDNSConfig>(`/oob/dns-config`),
+  oobDNSConfigSet: (cfg: OobDNSConfig) => put<OobDNSConfig>(`/oob/dns-config`, cfg),
   archiveTasks: (taskIds: string[]) =>
     post<{ items: ArchiveBatchItem[] }>("/tasks/archive/batch", { task_ids: taskIds }),
   restoreTaskArchive: (id: number) => post<TaskArchive>(`/task-archives/${id}/restore`),
@@ -783,6 +796,13 @@ export const api = {
     get<Finding>(
       `/exploration/findings/${id}${contextTaskId ? `?context_task=${encodeURIComponent(contextTaskId)}` : ""}`,
     ),
+  findingAdvice: (id: string, topK = 4) => get<FindingAdvice>(`/exploration/findings/${id}/advice?top_k=${topK}`),
+  findingPoC: (id: string, format = "curl", mode = "verify") =>
+    get<FindingPoC>(`/exploration/findings/${id}/poc?format=${format}&mode=${mode}`),
+  findingFPSuggestion: (id: string) => get<FPSuggestion>(`/exploration/findings/${id}/fp-suggestion`),
+  fpSignatures: () => get<{ items: FPSignature[] }>(`/findings/fp-signatures`),
+  forgetFPSignature: (signature: string) =>
+    del<{ ok: boolean }>(`/findings/fp-signatures?signature=${encodeURIComponent(signature)}`),
   findingTraffic: (id: string, contextTask?: string) =>
     get<FindingTraffic>(
       `/exploration/findings/${id}/traffic${contextTask ? `?context_task=${encodeURIComponent(contextTask)}` : ""}`,

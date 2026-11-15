@@ -142,6 +142,18 @@ export interface TaskOrchestration {
   children: OrchestrationChild[];
   roles: OrchestrationRole[];
 }
+export interface OrchestrateAssignment {
+  role_key?: string;
+  role?: string;
+  angle?: string;
+  name?: string;
+}
+export interface OrchestrateResult {
+  parent_id: string;
+  strategy: string;
+  count: number;
+  spawned: { id: string; name: string; role: string; role_key?: string; angle: string }[];
+}
 
 export interface BrowserAgentStatus {
   available: boolean;
@@ -175,7 +187,15 @@ export interface OobToken {
   note?: string;
   interactions: OobInteraction[];
   http_url: string;
+  dns_domain?: string;
   payloads: Record<string, string>;
+}
+
+export interface OobDNSConfig {
+  enabled: boolean;
+  zone: string;
+  listen: string;
+  answer_ip: string;
 }
 
 export interface AttackAsset {
@@ -204,6 +224,36 @@ export interface AttackPath {
   steps: AttackStep[];
   step_count: number;
   ts: string;
+}
+
+export interface ExploitStep {
+  order: number;
+  stage: string; // 立足点 | 升级 | 横向 | 影响
+  action: string;
+  technique: string;
+  precondition: string;
+  outcome: string;
+  risk: string; // low | medium | high
+}
+
+export interface ExploitChain {
+  kind: string; // single | combo
+  title: string;
+  finding_ids: string[];
+  base_class?: string;
+  base_severity: string;
+  projected_impact: string;
+  confidence: string; // low | medium | high
+  summary: string;
+  steps: ExploitStep[];
+  knowledge_hint: string;
+}
+
+export interface ExploitChainsResult {
+  chains: ExploitChain[];
+  single_count: number;
+  combo_count: number;
+  finding_count: number;
 }
 
 export interface TaskShare {
@@ -814,6 +864,39 @@ export interface KnowledgeHit {
   scope: string;
   content: string;
   score: number;
+}
+
+export interface FindingPoC {
+  format: string; // curl | python | http
+  mode: string; // verify | destructive
+  language: string; // bash | python | http
+  derived: boolean; // 无抓包、从描述推断
+  source: string;
+}
+
+export interface FindingAdvice {
+  mode: string; // semantic | keyword | empty
+  query: string;
+  hits: KnowledgeHit[];
+}
+export interface FPSuggestion {
+  match: boolean;
+  signature?: string;
+  hits?: number;
+  reason?: string;
+  sample_name?: string;
+  confidence?: string; // low | medium | high
+  note?: string;
+}
+export interface FPSignature {
+  signature: string;
+  vulnclass: string;
+  name_norm: string;
+  sample_name: string;
+  hits: number;
+  reason?: string;
+  first_at: string;
+  last_at: string;
 }
 export interface KnowledgeConfig {
   enabled: boolean;

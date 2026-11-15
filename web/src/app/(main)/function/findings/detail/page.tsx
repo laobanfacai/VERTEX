@@ -27,8 +27,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { statusMeta } from "@/lib/status";
-import type { Finding, FindingMergeCandidate, FindingStatus, FindingTokenCost, FindingUpdate, Severity } from "@/lib/types";
+import type {
+  Finding,
+  FindingMergeCandidate,
+  FindingStatus,
+  FindingTokenCost,
+  FindingUpdate,
+  Severity,
+} from "@/lib/types";
 
+import { FindingAdvicePanel } from "@/components/finding-advice-panel";
+import { FindingPoCPanel } from "@/components/finding-poc-panel";
+import { FindingFPBanner } from "@/components/finding-fp-banner";
 import { FindingLineageView } from "./lineage";
 
 const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
@@ -63,30 +73,50 @@ function FindingUpdatesPanel({ findingId }: { findingId: string }) {
   const [loaded, setLoaded] = React.useState(false);
   React.useEffect(() => {
     let active = true;
-    api.findingUpdates(findingId).then((rows) => { if (active) setItems(rows); }).catch(() => {
-      if (active) setItems([]);
-    }).finally(() => { if (active) setLoaded(true); });
-    return () => { active = false; };
+    api
+      .findingUpdates(findingId)
+      .then((rows) => {
+        if (active) setItems(rows);
+      })
+      .catch(() => {
+        if (active) setItems([]);
+      })
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [findingId]);
   return (
     <Card>
-      <CardHeader><CardTitle className="text-sm">发现与证据时间线</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle className="text-sm">发现与证据时间线</CardTitle>
+      </CardHeader>
       <CardContent>
-        {!loaded ? <p className="text-sm text-muted-foreground">正在读取记录…</p> : items.length === 0 ? (
+        {!loaded ? (
+          <p className="text-sm text-muted-foreground">正在读取记录…</p>
+        ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground">暂无历史记录。</p>
         ) : (
           <ol className="space-y-4">
             {items.map((item) => (
               <li key={item.id} className="border-l-2 border-border pl-4">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                  <Badge variant="outline">{item.kind === "initial" ? "首次发现" : item.kind === "manual_merge" ? "人工合并来源" : "补充证据"}</Badge>
+                  <Badge variant="outline">
+                    {item.kind === "initial" ? "首次发现" : item.kind === "manual_merge" ? "人工合并来源" : "补充证据"}
+                  </Badge>
                   <span>{fmtTime(item.created_at)}</span>
                   {item.worker && <span>记录者：{item.worker}</span>}
                   {item.source_finding_id && <span>来源漏洞 #{item.source_finding_id}</span>}
                   {item.intent_id && <span>意图 #{item.intent_id}</span>}
                 </div>
                 {item.summary && <p className="mt-2 text-sm font-medium">{item.summary}</p>}
-                {item.evidence && <pre className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap">{item.evidence}</pre>}
+                {item.evidence && (
+                  <pre className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
+                    {item.evidence}
+                  </pre>
+                )}
                 {(item.asset_ids.length > 0 || item.traffic_ids.length > 0) && (
                   <p className="mt-2 text-xs text-muted-foreground">
                     {item.asset_ids.length > 0 && `资产 ${item.asset_ids.map((id) => `#${id}`).join(", ")}`}
@@ -110,28 +140,58 @@ function FindingTokenCostPanel({ findingId }: { findingId: string }) {
   const [loaded, setLoaded] = React.useState(false);
   React.useEffect(() => {
     let active = true;
-    api.findingTokenCosts(findingId).then((result) => {
-      if (active) { setCost(result.cost); setNote(result.note); }
-    }).catch(() => {
-      if (active) { setCost(null); setError("加载 Token 归因统计失败。"); }
-    }).finally(() => { if (active) setLoaded(true); });
-    return () => { active = false; };
+    api
+      .findingTokenCosts(findingId)
+      .then((result) => {
+        if (active) {
+          setCost(result.cost);
+          setNote(result.note);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCost(null);
+          setError("加载 Token 归因统计失败。");
+        }
+      })
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [findingId]);
   const fmt = (value: number) => Math.round(value).toLocaleString("zh-CN");
   return (
     <Card>
-      <CardHeader><CardTitle className="text-sm">漏洞发现成本（Token）</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle className="text-sm">漏洞发现成本（Token）</CardTitle>
+      </CardHeader>
       <CardContent className="space-y-2">
-        {!loaded ? <p className="text-sm text-muted-foreground">正在汇总意图用量…</p> : error ? (
+        {!loaded ? (
+          <p className="text-sm text-muted-foreground">正在汇总意图用量…</p>
+        ) : error ? (
           <p className="text-sm text-destructive">{error}</p>
         ) : !cost || cost.intent_count === 0 ? (
           <p className="text-sm text-muted-foreground">暂无可归因到发现意图的用量记录。</p>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div><div className="text-xs text-muted-foreground">总计</div><div className="font-mono text-sm tabular-nums">{fmt(cost.input_tokens + cost.output_tokens)}</div></div>
-            <div><div className="text-xs text-muted-foreground">输入</div><div className="font-mono text-sm tabular-nums">{fmt(cost.input_tokens)}</div></div>
-            <div><div className="text-xs text-muted-foreground">输出</div><div className="font-mono text-sm tabular-nums">{fmt(cost.output_tokens)}</div></div>
-            <div><div className="text-xs text-muted-foreground">缓存读取（输入子集）</div><div className="font-mono text-sm tabular-nums">{fmt(cost.cache_read_tokens)}</div></div>
+            <div>
+              <div className="text-xs text-muted-foreground">总计</div>
+              <div className="font-mono text-sm tabular-nums">{fmt(cost.input_tokens + cost.output_tokens)}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">输入</div>
+              <div className="font-mono text-sm tabular-nums">{fmt(cost.input_tokens)}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">输出</div>
+              <div className="font-mono text-sm tabular-nums">{fmt(cost.output_tokens)}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">缓存读取（输入子集）</div>
+              <div className="font-mono text-sm tabular-nums">{fmt(cost.cache_read_tokens)}</div>
+            </div>
           </div>
         )}
         {note && <p className="text-xs text-muted-foreground">{note}</p>}
@@ -148,9 +208,15 @@ function FindingMergePanel({ findingId, onMerged }: { findingId: string; onMerge
   const [saving, setSaving] = React.useState(false);
   const load = React.useCallback(() => {
     setLoaded(false);
-    api.findingMergeCandidates(findingId).then((rows) => setItems(rows)).catch(() => setItems([])).finally(() => setLoaded(true));
+    api
+      .findingMergeCandidates(findingId)
+      .then((rows) => setItems(rows))
+      .catch(() => setItems([]))
+      .finally(() => setLoaded(true));
   }, [findingId]);
-  React.useEffect(() => { load(); }, [load]);
+  React.useEffect(() => {
+    load();
+  }, [load]);
   const merge = async () => {
     if (selected.size === 0 || saving) return;
     setSaving(true);
@@ -163,36 +229,58 @@ function FindingMergePanel({ findingId, onMerged }: { findingId: string; onMerge
       load();
     } catch (error) {
       toast.error("合并失败：" + (error as Error).message);
-    } finally { setSaving(false); }
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Card>
-      <CardHeader><CardTitle className="text-sm">疑似重复记录</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle className="text-sm">疑似重复记录</CardTitle>
+      </CardHeader>
       <CardContent className="space-y-3">
-        {!loaded ? <p className="text-sm text-muted-foreground">正在检查同任务记录…</p> : items.length === 0 ? (
+        {!loaded ? (
+          <p className="text-sm text-muted-foreground">正在检查同任务记录…</p>
+        ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground">没有找到需要人工复核的候选项。</p>
         ) : (
           <>
-            <p className="text-xs text-muted-foreground">系统只按名称/类别或类别/资产交集提出建议；请核对后手动选择。源记录会保留并标记为“重复”，证据和流量迁移到当前漏洞。</p>
+            <p className="text-xs text-muted-foreground">
+              系统只按名称/类别或类别/资产交集提出建议；请核对后手动选择。源记录会保留并标记为“重复”，证据和流量迁移到当前漏洞。
+            </p>
             <div className="space-y-2">
               {items.map(({ finding: candidate, reason: matchReason }) => (
                 <label key={candidate.id} className="flex cursor-pointer items-start gap-3 rounded-md border p-3">
-                  <Checkbox checked={selected.has(candidate.id)} onCheckedChange={(checked) => setSelected((prev) => {
-                    const next = new Set(prev);
-                    if (checked === true) next.add(candidate.id); else next.delete(candidate.id);
-                    return next;
-                  })} />
+                  <Checkbox
+                    checked={selected.has(candidate.id)}
+                    onCheckedChange={(checked) =>
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (checked === true) next.add(candidate.id);
+                        else next.delete(candidate.id);
+                        return next;
+                      })
+                    }
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                      {candidate.name || candidate.vulnclass}<Badge variant="outline">#{candidate.id}</Badge>
+                      {candidate.name || candidate.vulnclass}
+                      <Badge variant="outline">#{candidate.id}</Badge>
                       <StatusBadge domain="severity" value={candidate.severity} />
                     </span>
-                    <span className="mt-1 block text-xs text-muted-foreground">{matchReason} · {candidate.summary || "（无摘要）"}</span>
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      {matchReason} · {candidate.summary || "（无摘要）"}
+                    </span>
                   </span>
                 </label>
               ))}
             </div>
-            <Textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="合并理由（可选），会保存在证据时间线中" rows={2} />
+            <Textarea
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="合并理由（可选），会保存在证据时间线中"
+              rows={2}
+            />
             <Button variant="outline" onClick={merge} disabled={selected.size === 0 || saving}>
               {saving ? "正在合并…" : `将所选 ${selected.size} 条并入当前漏洞`}
             </Button>
@@ -302,13 +390,17 @@ function FindingDetailInner() {
           )}
           {finding.status === "duplicate" && finding.merged_into_id && (
             <Button asChild size="sm" variant="outline" className="h-7">
-              <Link href={`/function/findings/detail?id=${finding.merged_into_id}`}>已合并至漏洞 #{finding.merged_into_id}</Link>
+              <Link href={`/function/findings/detail?id=${finding.merged_into_id}`}>
+                已合并至漏洞 #{finding.merged_into_id}
+              </Link>
             </Button>
           )}
         </div>
         <TabsList>
           <TabsTrigger value="overview">概览</TabsTrigger>
           <TabsTrigger value="lineage">链路图</TabsTrigger>
+          <TabsTrigger value="advice">修复建议</TabsTrigger>
+          <TabsTrigger value="poc">复现脚本</TabsTrigger>
         </TabsList>
       </header>
 
@@ -319,6 +411,7 @@ function FindingDetailInner() {
           <div className="grid gap-4 lg:grid-cols-3">
             {/* 左栏 */}
             <div className="flex flex-col gap-4 lg:col-span-2">
+              {!finding.inherited && <FindingFPBanner findingId={id} status={finding.status} />}
               <Card>
                 <CardHeader>
                   <CardTitle className="text-sm">摘要</CardTitle>
@@ -343,9 +436,19 @@ function FindingDetailInner() {
                 </CardContent>
               </Card>
               <FindingTokenCostPanel findingId={finding.finding_id || finding.id} />
-              <FindingUpdatesPanel key={`updates-${id}-${timelineRevision}`} findingId={finding.finding_id ?? finding.id} />
+              <FindingUpdatesPanel
+                key={`updates-${id}-${timelineRevision}`}
+                findingId={finding.finding_id ?? finding.id}
+              />
               {!finding.inherited && finding.task_id && finding.status !== "duplicate" && (
-                <FindingMergePanel key={`merge-${id}`} findingId={finding.finding_id ?? finding.id} onMerged={() => { load(); setTimelineRevision((n) => n + 1); }} />
+                <FindingMergePanel
+                  key={`merge-${id}`}
+                  findingId={finding.finding_id ?? finding.id}
+                  onMerged={() => {
+                    load();
+                    setTimelineRevision((n) => n + 1);
+                  }}
+                />
               )}
               <FindingEvidencePanel key={`evidence-${id}`} findingId={id} readOnly={finding.inherited} />
               <FindingTrafficPanel
@@ -490,6 +593,14 @@ function FindingDetailInner() {
         {/* 链路图：从任务初始节点回溯到本漏洞节点的攻击链路 */}
         <TabsContent value="lineage" className="mt-0">
           <FindingLineageView findingId={finding.id} />
+        </TabsContent>
+
+        {/* 修复建议：RAG 联动，自动从知识库拉相关 playbook */}
+        <TabsContent value="advice" className="mt-0">
+          <FindingAdvicePanel findingId={finding.id} />
+        </TabsContent>
+        <TabsContent value="poc" className="mt-0">
+          <FindingPoCPanel findingId={finding.id} />
         </TabsContent>
       </div>
     </Tabs>

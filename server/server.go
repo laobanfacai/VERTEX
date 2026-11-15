@@ -56,6 +56,8 @@ type Server struct {
 
 	reportMu   sync.Mutex
 	oob        *oobStore
+	dnsMu      sync.Mutex
+	dnsConn    *net.UDPConn
 	reportJobs map[string]*reportJob
 	enrichMu   sync.Mutex
 	enrichJobs map[int64]*enrichJob
@@ -270,6 +272,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		}
 		go s.evidenceStore().RunGC(s.ctx)
 		s.seedPythonInterpreter()     // 自定义脚本工具:开机检测 python 解释器入库(仅空时)
+		go s.seedKnowledgeBase()      // 内置漏洞方法论/修复 playbook 幂等播种(按标题去重)
 		go newScheduler(s).Run(s.ctx) // P3 触发器调度(定时/finding/目标事件),仅自定义 agent
 		// 漏洞 IM 推送投递引擎。与 Scheduler 并列但独立：推送的实时性要求(3s)
 		// 与触发器的业务节奏不同，且两者失败互不牵连——推送卡住不该影响 agent 触发。
@@ -299,6 +302,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	go s.reconcileConcurrency()
 	s.startTaskArchiveWorker()
 	s.startRescanScheduler()  // #7 持续重扫巡检
+	s.startDNSCatcher()       // #6 DNS 带外捕获器（按配置可选启动，默认关闭）
 	s.wireInterceptReviewer() // LLM 兜底审批:未命中拦截规则的命令交给模型判定
 	return s
 }
@@ -780,11 +784,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/coverage", s.taskCoverage)
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
 	mux.HandleFunc("GET /api/tasks/{id}/attack-paths", s.attackPathsByID)
+	mux.HandleFunc("GET /api/tasks/{id}/exploit-chains", s.exploitChainsByID)
 	mux.HandleFunc("POST /api/payload/mutate", s.payloadMutate)
 	mux.HandleFunc("GET /api/tasks/{id}/rescan", s.rescanGet)                // #7
 	mux.HandleFunc("PUT /api/tasks/{id}/rescan", s.rescanPut)                // #7
 	mux.HandleFunc("POST /api/tasks/{id}/fork", s.taskFork)                  // #10
 	mux.HandleFunc("GET /api/tasks/{id}/orchestration", s.taskOrchestration) // #11
+	mux.HandleFunc("POST /api/tasks/{id}/orchestrate", s.taskOrchestrate)    // #11 编排派生
 	mux.HandleFunc("POST /api/webshell/copilot", s.webshellCopilot)          // #8
 	mux.HandleFunc("GET /api/browser-agent/status", s.browserAgentStatus)    // #14
 	mux.HandleFunc("POST /api/oob/register", s.oobRegister)                  // #6
@@ -793,6 +799,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/oob/tokens/{token}", s.oobRevoke)            // #6
 	mux.HandleFunc("/api/public/oob/{token}", s.oobIngest)                   // #6 public sink (any method)
 	mux.HandleFunc("/api/public/oob/{token}/{rest...}", s.oobIngest)         // #6 public sink w/ subpath
+	mux.HandleFunc("GET /api/oob/dns-config", s.oobDNSConfigGet)             // #6 DNS 带外配置
+	mux.HandleFunc("PUT /api/oob/dns-config", s.oobDNSConfigSet)             // #6 DNS 带外配置
+	mux.HandleFunc("/api/public/oob-dns/{token}", s.oobDNSIngest)           // #6 DNS 转发摄取（免 JWT）
 	mux.HandleFunc("GET /api/tasks/{id}/asset-refs", s.taskAssetRefs)
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)
@@ -863,6 +872,11 @@ func (s *Server) Handler() http.Handler {
 	s.registerFindingTraffic(mux)
 	mux.HandleFunc("GET /api/exploration/findings/{id}", s.getFinding)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/lineage", s.findingLineage)
+	mux.HandleFunc("GET /api/exploration/findings/{id}/advice", s.findingAdvice)
+	mux.HandleFunc("GET /api/exploration/findings/{id}/poc", s.findingPoC)
+	mux.HandleFunc("GET /api/exploration/findings/{id}/fp-suggestion", s.findingFPSuggestion)
+	mux.HandleFunc("GET /api/findings/fp-signatures", s.findingFPSignatures)
+	mux.HandleFunc("DELETE /api/findings/fp-signatures", s.findingFPSignatures)
 	mux.HandleFunc("POST /api/exploration/findings/{id}/deepen", s.deepenFinding)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/retests", s.listFindingRetests)
 	mux.HandleFunc("GET /api/exploration/findings/retests/active", s.listActiveFindingRetests)
