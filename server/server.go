@@ -790,6 +790,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/tasks/{id}/rescan", s.rescanPut)                // #7
 	mux.HandleFunc("POST /api/tasks/{id}/fork", s.taskFork)                  // #10
 	mux.HandleFunc("GET /api/tasks/{id}/orchestration", s.taskOrchestration) // #11
+	mux.HandleFunc("POST /api/tasks/{id}/orchestrate", s.taskOrchestrate)    // #11 编排派生
 	mux.HandleFunc("POST /api/webshell/copilot", s.webshellCopilot)          // #8
 	mux.HandleFunc("GET /api/browser-agent/status", s.browserAgentStatus)    // #14
 	mux.HandleFunc("POST /api/oob/register", s.oobRegister)                  // #6

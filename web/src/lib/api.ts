@@ -9,6 +9,8 @@ import { mockHandle } from "@/lib/mock/handler";
 import type {
   RescanConfig,
   TaskOrchestration,
+  OrchestrateAssignment,
+  OrchestrateResult,
   CopilotSuggestion,
   BrowserAgentStatus,
   OobToken,
@@ -449,6 +451,8 @@ export const api = {
       children: arr(r.children),
       roles: arr(r.roles),
     })),
+  taskOrchestrate: (id: string, body: { strategy: string; note?: string; assignments: OrchestrateAssignment[] }) =>
+    post<OrchestrateResult>(`/tasks/${id}/orchestrate`, body),
   // #8 WebShell copilot
   webshellCopilot: (os: string, stage?: string) =>
     post<{ os: string; suggestions: CopilotSuggestion[] }>(`/webshell/copilot`, { os, stage: stage ?? "all" }).then(

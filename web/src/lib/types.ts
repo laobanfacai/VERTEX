@@ -142,6 +142,18 @@ export interface TaskOrchestration {
   children: OrchestrationChild[];
   roles: OrchestrationRole[];
 }
+export interface OrchestrateAssignment {
+  role_key?: string;
+  role?: string;
+  angle?: string;
+  name?: string;
+}
+export interface OrchestrateResult {
+  parent_id: string;
+  strategy: string;
+  count: number;
+  spawned: { id: string; name: string; role: string; role_key?: string; angle: string }[];
+}
 
 export interface BrowserAgentStatus {
   available: boolean;

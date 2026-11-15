@@ -1163,6 +1163,22 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       seed: "由任务 #" + parent + " 分叉" + (note ? "：" + note : "") + "。换一条路径重新推进。",
     };
   }
+  // #11 编排派生（控制面）
+  if (seg[0] === "tasks" && seg[2] === "orchestrate" && m === "POST") {
+    const assignments = Array.isArray(b.assignments) ? (b.assignments as Record<string, unknown>[]) : [];
+    return {
+      parent_id: seg[1],
+      strategy: typeof b.strategy === "string" ? b.strategy : "parallel",
+      count: assignments.length,
+      spawned: assignments.map((a, i) => ({
+        id: "t-orch-" + Math.random().toString(16).slice(2, 8),
+        name: "编排·第 " + (i + 1) + " 路",
+        role: String(a.role ?? a.role_key ?? `第 ${i + 1} 路`),
+        role_key: String(a.role_key ?? ""),
+        angle: String(a.angle ?? "按角色职责自主推进"),
+      })),
+    };
+  }
   // #11 多 Agent 协作
   if (seg[0] === "tasks" && seg[2] === "orchestration" && m === "GET") {
     return {

@@ -41,6 +41,14 @@ export function OpsTab({ taskId }: { taskId: string }) {
   const [forkNote, setForkNote] = React.useState("");
   const [forking, setForking] = React.useState(false);
 
+  const [strategy, setStrategy] = React.useState("parallel");
+  const [orchNote, setOrchNote] = React.useState("");
+  const [lanes, setLanes] = React.useState<{ role_key: string; angle: string }[]>([
+    { role_key: "", angle: "" },
+    { role_key: "", angle: "" },
+  ]);
+  const [orchestrating, setOrchestrating] = React.useState(false);
+
   const load = React.useCallback(() => {
     api
       .rescanGet(taskId)
@@ -85,6 +93,31 @@ export function OpsTab({ taskId }: { taskId: string }) {
       toast.error(`保存失败：${(e as Error).message}`);
     } finally {
       setSavingRescan(false);
+    }
+  }
+
+  async function doOrchestrate() {
+    const assignments = lanes
+      .map((l) => ({ role_key: l.role_key || undefined, angle: l.angle.trim() || undefined }))
+      .filter((l) => l.role_key || l.angle);
+    if (assignments.length === 0) {
+      toast.error("至少填一路分工（选角色或写方向）");
+      return;
+    }
+    setOrchestrating(true);
+    try {
+      const r = await api.taskOrchestrate(taskId, { strategy, note: orchNote.trim() || undefined, assignments });
+      toast.success(`已编排派生 ${r.count} 路子任务`);
+      setOrchNote("");
+      setLanes([
+        { role_key: "", angle: "" },
+        { role_key: "", angle: "" },
+      ]);
+      load();
+    } catch (e) {
+      toast.error(`编排失败：${(e as Error).message}`);
+    } finally {
+      setOrchestrating(false);
     }
   }
 
@@ -156,6 +189,79 @@ export function OpsTab({ taskId }: { taskId: string }) {
               ))}
             </div>
           )}
+
+          {/* 编排控制面：一次派生多路协同子任务 */}
+          <div className="rounded-lg border border-border/60 bg-card/30 p-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold">编排派生 · 组建作战编队</span>
+              <select
+                className="rounded-md border border-border/60 bg-background/50 px-2 py-1 text-xs outline-none"
+                value={strategy}
+                onChange={(e) => setStrategy(e.target.value)}
+              >
+                <option value="parallel">并行多路</option>
+                <option value="sequential">串行递进</option>
+                <option value="leader_follower">主从协同</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              {lanes.map((lane, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-2">
+                  <select
+                    className="w-40 shrink-0 rounded-md border border-border/60 bg-background/50 px-2 py-1 text-xs outline-none"
+                    value={lane.role_key}
+                    onChange={(e) =>
+                      setLanes((ls) => ls.map((l, j) => (j === i ? { ...l, role_key: e.target.value } : l)))
+                    }
+                  >
+                    <option value="">（不指定角色）</option>
+                    {roles.map((r) => (
+                      <option key={r.key} value={r.key}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    className="min-w-0 flex-1"
+                    placeholder={`第 ${i + 1} 路主攻方向，例如：只打认证与越权`}
+                    value={lane.angle}
+                    onChange={(e) =>
+                      setLanes((ls) => ls.map((l, j) => (j === i ? { ...l, angle: e.target.value } : l)))
+                    }
+                  />
+                  {lanes.length > 1 && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8 shrink-0"
+                      onClick={() => setLanes((ls) => ls.filter((_, j) => j !== i))}
+                    >
+                      ×
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setLanes((ls) => (ls.length >= 8 ? ls : [...ls, { role_key: "", angle: "" }]))}
+                disabled={lanes.length >= 8}
+              >
+                + 加一路
+              </Button>
+              <Input
+                className="min-w-0 flex-1"
+                placeholder="统一要求（可选），例如：授权范围内，禁止破坏性操作"
+                value={orchNote}
+                onChange={(e) => setOrchNote(e.target.value)}
+              />
+              <Button size="sm" onClick={doOrchestrate} disabled={orchestrating}>
+                {orchestrating ? <Loader2Icon className="animate-spin" /> : <UsersIcon />} 派生编队
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
