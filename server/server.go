@@ -755,6 +755,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/files/archive", s.taskFilesArchive)
 	mux.HandleFunc("PATCH /api/tasks/{id}", s.updateTaskMetadata)
 	mux.HandleFunc("PATCH /api/tasks/{id}/category", s.updateTaskCategory)
+	// 任务执行记录外部分享：生成只读 URL 交给外部 Agent 逐步读取（见 task_feed.go）
+	mux.HandleFunc("GET /api/tasks/{id}/share", s.shareGet)
+	mux.HandleFunc("POST /api/tasks/{id}/share", s.shareCreate)
+	mux.HandleFunc("DELETE /api/tasks/{id}/share", s.shareRevoke)
+	mux.HandleFunc("GET /api/public/task-feed/{id}", s.taskFeed)
 	// 任务级资产拦截/允许规则
 	mux.HandleFunc("GET /api/tasks/{id}/intercept-rules", s.taskInterceptListRules)
 	mux.HandleFunc("POST /api/tasks/{id}/intercept-rules", s.taskInterceptCreateRule)

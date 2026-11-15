@@ -5,7 +5,19 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArchiveIcon, ArrowLeftIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  BrainIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  CopyIcon,
+  Link2Icon,
+  PauseIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
@@ -24,6 +36,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
   Popover,
   PopoverContent,
   PopoverDescription,
@@ -37,7 +59,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
-import type { LLMProfile, Task } from "@/lib/types";
+import type { LLMProfile, Task, TaskShare } from "@/lib/types";
 
 import { AssetsTab } from "./_tabs/assets-tab";
 import { ArtifactsTab } from "./_tabs/artifacts-tab";
@@ -203,6 +225,100 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function TaskShareControl({ task }: { task: Task }) {
+  const [open, setOpen] = React.useState(false);
+  const [share, setShare] = React.useState<TaskShare | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) return;
+    api
+      .taskShare(task.id)
+      .then(setShare)
+      .catch((e) => toast.error(`读取分享状态失败：${(e as Error).message}`));
+  }, [open, task.id]);
+
+  async function mint() {
+    setBusy(true);
+    try {
+      setShare(await api.taskShareCreate(task.id));
+      toast.success("已生成 Agent 链接");
+    } catch (e) {
+      toast.error(`生成失败：${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function revoke() {
+    setBusy(true);
+    try {
+      setShare(await api.taskShareRevoke(task.id));
+      toast.success("链接已撤销");
+    } catch (e) {
+      toast.error(`撤销失败：${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function copy(text?: string) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("已复制");
+    } catch {
+      toast.error("复制失败，请手动选择");
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="icon-sm" variant="ghost" aria-label="生成 Agent 链接">
+          <Link2Icon />
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Agent 链接</DialogTitle>
+          <DialogDescription>
+            生成一个只读链接，交给外部 Agent。Agent GET 该 URL 即可读到本任务执行的每一步， 用{" "}
+            <code>after=&lt;游标&gt;</code> 增量拉取后续步骤，持续深入。链接仅限本任务、可随时撤销。
+          </DialogDescription>
+        </DialogHeader>
+        {share?.shared ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <Input readOnly value={share.url ?? ""} onFocus={(e) => e.currentTarget.select()} />
+              <Button size="icon-sm" variant="outline" onClick={() => copy(share.url)} aria-label="复制链接">
+                <CopyIcon />
+              </Button>
+            </div>
+            <div className="flex items-center justify-between">
+              <Button size="sm" variant="outline" onClick={() => copy(share.feed_md)}>
+                复制 Markdown 版链接
+              </Button>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => void mint()} disabled={busy}>
+                  <RefreshCwIcon /> 轮换
+                </Button>
+                <Button size="sm" variant="destructive" onClick={() => void revoke()} disabled={busy}>
+                  <Trash2Icon /> 撤销
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <DialogFooter>
+            <Button onClick={() => void mint()} disabled={busy}>
+              {busy ? <Spinner /> : <Link2Icon />} 生成链接
+            </Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -396,6 +512,7 @@ function TaskDetailInner() {
               <TooltipContent>{archiveDisabledReason}</TooltipContent>
             </Tooltip>
           )}
+          <TaskShareControl task={task} />
           <Button size="sm" variant={controlVariant} onClick={togglePause} disabled={terminal}>
             {controlIcon}
             {controlLabel}

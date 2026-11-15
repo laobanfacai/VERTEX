@@ -99,6 +99,15 @@ export interface TaskArchiveTokenStats {
   cache_write_tokens?: number;
 }
 
+export interface TaskShare {
+  shared: boolean;
+  token?: string;
+  path?: string;
+  url?: string;
+  feed_md?: string;
+  hint?: string;
+}
+
 export interface TaskArchive {
   id: number;
   task_id: number;

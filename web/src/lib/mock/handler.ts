@@ -1044,6 +1044,8 @@ function parseBody(body?: BodyInit | null): Record<string, unknown> {
   }
 }
 
+const mockTaskShares = new Map<string, string>();
+
 export async function mockHandle<T>(method: string, rawPath: string, body?: BodyInit | null): Promise<T> {
   advanceMockRetests();
   await delay();
@@ -1057,6 +1059,30 @@ export async function mockHandle<T>(method: string, rawPath: string, body?: Body
 
 function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Record<string, unknown>): unknown {
   const task = q.get("task") ?? undefined;
+
+  // 任务执行记录外部分享（demo 内存态，随刷新重置）
+  if (seg[0] === "tasks" && seg[2] === "share") {
+    const tid = seg[1];
+    if (m === "DELETE") {
+      mockTaskShares.delete(tid);
+      return { shared: false };
+    }
+    if (m === "POST") {
+      const tok = Math.random().toString(16).slice(2).padEnd(32, "0").slice(0, 32);
+      mockTaskShares.set(tid, tok);
+    }
+    const tok = mockTaskShares.get(tid);
+    if (!tok) return { shared: false };
+    const rel = `/api/public/task-feed/${tid}?token=${tok}`;
+    return {
+      shared: true,
+      token: tok,
+      path: rel,
+      url: (typeof window !== "undefined" ? window.location.origin : "") + rel,
+      feed_md: (typeof window !== "undefined" ? window.location.origin : "") + rel + "&format=md",
+      hint: "把此链接交给外部 Agent，GET 即可读到任务每一步；用 after=<游标> 增量拉取。",
+    };
+  }
 
   if (path === "/chat/mentions" && m === "GET") {
     const kind = q.get("kind") ?? "";

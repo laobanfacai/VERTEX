@@ -109,6 +109,7 @@ import type {
   TCPListener,
   TaskArchive,
   TaskArchivePage,
+  TaskShare,
   TaskAssetMutation,
   TaskAssetScopeMutation,
   TaskCategory,
@@ -375,6 +376,10 @@ export const api = {
   },
   taskArchive: (id: number) => get<TaskArchive>(`/task-archives/${id}`),
   archiveTask: (id: string) => post<TaskArchive>(`/tasks/${id}/archive`),
+  // 任务执行记录外部分享：生成/查询/撤销只读 URL，交给外部 Agent 逐步读取
+  taskShare: (id: string) => get<TaskShare>(`/tasks/${id}/share`),
+  taskShareCreate: (id: string) => post<TaskShare>(`/tasks/${id}/share`),
+  taskShareRevoke: (id: string) => del<TaskShare>(`/tasks/${id}/share`),
   archiveTasks: (taskIds: string[]) =>
     post<{ items: ArchiveBatchItem[] }>("/tasks/archive/batch", { task_ids: taskIds }),
   restoreTaskArchive: (id: number) => post<TaskArchive>(`/task-archives/${id}/restore`),
