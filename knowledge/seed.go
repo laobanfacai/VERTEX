@@ -346,6 +346,225 @@ RsaCtfTool、sage（Coppersmith、small_roots）、FactorDB、gmpy2。
 ## flag
 - 常见位置：/flag、环境变量、数据库、源码常量；格式 flag{...}。`,
 		},
+		{
+			Category: "Web/反序列化",
+			Title:    "不安全反序列化 — 识别与利用 playbook",
+			Content: `# 不安全反序列化
+
+## 原理
+应用把不可信字节流还原成对象，攻击者控制序列化数据即可触发 gadget 链，导致 RCE、SSRF 或权限提升。
+
+## 识别
+- Java：ac ed 00 05 魔数、rO0AB（base64）、ViewState、RMI/JMX、T3。
+- PHP：O:数字:"类名" 结构，__wakeup/__destruct 魔术方法。
+- Python：pickle（c/opcode）、PyYAML 非 safe_load。
+- .NET：BinaryFormatter、Json.NET TypeNameHandling。
+
+## 利用要点
+- Java 用 ysoserial 生成对应库（CommonsCollections/Spring/ROME）gadget。
+- PHP 用 PHPGGC 生成 POP 链；关注 Laravel/Symfony/Monolog。
+- 盲场景用 DNS/HTTP 带外确认反序列化点。
+
+## 修复
+- 不反序列化不可信数据；改用 JSON/protobuf 纯数据格式。
+- 启用类型白名单（ObjectInputFilter、resolveClass 白名单）。
+- PyYAML 用 safe_load；.NET 禁用 BinaryFormatter 并限制 TypeNameHandling=None。`,
+		},
+		{
+			Category: "Web/注入",
+			Title:    "NoSQL 注入 — 识别与修复 playbook",
+			Content: `# NoSQL 注入
+
+## 原理
+把未校验输入拼进 MongoDB/CouchDB 等查询或 JSON 体，利用操作符（$ne/$gt/$regex/$where）改写查询语义，绕过认证或盲注取数。
+
+## 识别
+- 登录处传 {"user":{"$ne":null},"pass":{"$ne":null}} 可绕过。
+- $regex 逐字符盲注；$where 注入 JS。
+- 参数污染 user[$ne]=1 形式（urlencoded body）。
+
+## 修复
+- 强制类型校验，拒绝对象型输入出现在标量字段。
+- 禁用 $where / mapReduce / server-side JS。
+- 使用参数化驱动 API，不手拼查询对象。`,
+		},
+		{
+			Category: "云/SSRF",
+			Title:    "SSRF 打云元数据与内网 — 利用 playbook",
+			Content: `# SSRF 升级为云凭据窃取
+
+## 原理
+SSRF 让服务端代为请求，指向云厂商元数据服务即可取临时凭据，进而横向进入云账户。
+
+## 落点
+- AWS IMDSv1：http://169.254.169.254/latest/meta-data/iam/security-credentials/
+- GCP：http://metadata.google.internal/computeMetadata/v1/（需 Metadata-Flavor: Google 头）。
+- Azure：http://169.254.169.254/metadata/instance?api-version=（需 Metadata: true）。
+- 阿里云/腾讯云：100.100.100.200 / metadata.tencentyun.com。
+
+## 绕过
+- 换表示法：十进制/八进制/十六进制 IP、[::]、短链 302 跳转、DNS rebinding。
+- 协议走私：gopher:// 打内网 Redis/MySQL/FastCGI。
+
+## 修复
+- 强制 IMDSv2（会话令牌 + 跳数限制）。
+- 出站白名单 + 禁止访问链路本地/私网段，解析后再校验（防 rebinding）。`,
+		},
+		{
+			Category: "Web/认证",
+			Title:    "OAuth / SSO 常见缺陷 — 审计 playbook",
+			Content: `# OAuth 2.0 / SSO 缺陷
+
+## 高频问题
+- redirect_uri 校验宽松：允许子串/通配/开放重定向，窃取 code。
+- state 缺失或不校验 → CSRF 绑定攻击。
+- 隐式流 token 泄漏到 Referer / 历史记录。
+- code 可重放、未绑定 PKCE（公共客户端）。
+- id_token 签名不验、alg=none、aud/iss 不校验。
+- 账户接管：邮箱未验证即可用第三方登录合并。
+
+## 修复
+- 精确匹配 redirect_uri（完整 URL 白名单），强制 PKCE。
+- 强制且校验 state；授权码一次性短期有效。
+- 严格校验 JWT 签名/aud/iss/exp，拒绝 alg=none。`,
+		},
+		{
+			Category: "Web/逻辑",
+			Title:    "竞态条件与 TOCTOU — 识别与修复 playbook",
+			Content: `# 竞态条件 / TOCTOU
+
+## 原理
+检查与使用之间存在时间窗，并发请求可让同一额度/优惠/余额被多次消费（超发、重复兑换、负库存）。
+
+## 识别
+- 并发发同一请求（单包多路 / HTTP/2 单帧多请求，"single-packet attack"）。
+- 目标：优惠券核销、提现、投票、库存扣减、邀请奖励。
+
+## 利用
+- 用 Turbo Intruder / ffuf 并发，观察是否突破限额。
+
+## 修复
+- 数据库层加唯一约束 / 乐观锁（版本号）/ SELECT FOR UPDATE。
+- 幂等键约束关键操作；避免"先查后改"非原子序列。`,
+		},
+		{
+			Category: "Web/配置",
+			Title:    "CORS 配置错误 — 识别与修复 playbook",
+			Content: `# CORS 错误配置
+
+## 风险模式
+- Access-Control-Allow-Origin 反射任意 Origin 且 Allow-Credentials: true → 跨站读取带凭据响应。
+- 允许 null origin（沙箱 iframe、file://）。
+- 对 Origin 做前缀/后缀匹配（evil-trusted.com / trusted.com.evil.com）。
+
+## 验证
+- 发自定义 Origin，看响应头是否原样反射且带 credentials。
+
+## 修复
+- 维护精确 Origin 白名单；需要凭据时绝不反射任意 Origin，绝不返回 *。
+- 拒绝 null；用完整主机匹配而非子串。`,
+		},
+		{
+			Category: "Web/走私",
+			Title:    "HTTP 请求走私 — 识别与利用 playbook",
+			Content: `# HTTP 请求走私（Request Smuggling）
+
+## 原理
+前后端对 Content-Length 与 Transfer-Encoding 解析不一致，攻击者把一个请求的尾部"走私"成下一个请求前缀，污染他人响应、绕过前端访问控制。
+
+## 类型
+- CL.TE / TE.CL / TE.TE（obfuscated TE）。
+- HTTP/2 降级走私（h2c、CL/TE 在降级时重现）。
+
+## 识别
+- 用 timing（延迟）探针区分 CL.TE/TE.CL；Burp HTTP Request Smuggler。
+
+## 影响
+- 缓存投毒、凭据/会话窃取、绕过 WAF/鉴权、前端路由污染。
+
+## 修复
+- 前后端统一 HTTP 解析，优先端到端 HTTP/2，拒绝同时含 CL+TE 的请求。`,
+		},
+		{
+			Category: "提权/后渗透",
+			Title:    "Linux 本地提权 — 速查 playbook",
+			Content: `# Linux 提权速查
+
+## 枚举
+- id / sudo -l / uname -a / cat /etc/os-release。
+- SUID：find / -perm -4000 -type f 2>/dev/null。
+- 计划任务：/etc/cron*、可写脚本；capabilities：getcap -r /。
+- 凭据：history、config、.env、私钥、数据库明文。
+- 自动化：linpeas.sh。
+
+## 常见向量
+- sudo 可执行 GTFOBins 程序；可写 PATH/脚本被 root 执行。
+- 内核/发行版已知漏洞（pkexec CVE-2021-4034、dirtypipe、OverlayFS）。
+- Docker 组、可写 docker.sock、特权容器逃逸。
+
+## 授权与留痕
+- 仅在授权范围执行；记录每步命令与产物，便于清理与举证。`,
+		},
+		{
+			Category: "提权/后渗透",
+			Title:    "Windows 本地提权 — 速查 playbook",
+			Content: `# Windows 提权速查
+
+## 枚举
+- whoami /priv、whoami /groups；systeminfo（补丁差）。
+- winPEAS / PowerUp / Seatbelt。
+
+## 常见向量
+- 特权滥用：SeImpersonate → Potato 系列（JuicyPotato/PrintSpoofer）。
+- 服务：unquoted service path、可写服务二进制/注册表、弱服务权限。
+- AlwaysInstallElevated（MSI）、计划任务可写、DLL 劫持。
+- 凭据：SAM/LSASS 转储、GPP cpassword、Unattend.xml、保存的 RDP/浏览器凭据。
+
+## 授权
+- 仅在授权范围；避免破坏性操作，记录可回溯。`,
+		},
+		{
+			Category: "Web/API",
+			Title:    "GraphQL 安全 — 审计 playbook",
+			Content: `# GraphQL 安全
+
+## 攻击面
+- introspection 开放 → 枚举全部类型/字段/mutation。
+- 对象级/字段级越权（BOLA/BFLA）：换 id 读他人数据。
+- 批量查询 / 别名放大 / 深层嵌套 → DoS 与限流绕过。
+- 注入：参数透传到下游 SQL/NoSQL/OS。
+- 变更操作缺 CSRF/鉴权。
+
+## 识别
+- 探测 /graphql、/graphiql；用 introspection + clairvoyance 猜 schema。
+
+## 修复
+- 生产关闭 introspection；查询深度/复杂度限制、持久化查询白名单。
+- 每字段做鉴权，不靠前端隐藏；对别名/批量限流。`,
+		},
+		{
+			Category: "CTF",
+			Title:    "CTF Reverse / Forensics / Misc — 速查清单",
+			Content: `# CTF 逆向 / 取证 / 杂项速查
+
+## Reverse
+- file / strings / nm；IDA / Ghidra / radare2 看逻辑。
+- 动态：ltrace/strace、gdb+pwndbg、Frida hook。
+- 关注比较函数、XOR/base64 变体、VM 解释器、反调试绕过。
+
+## Forensics
+- 文件雕复：binwalk、foremost、file 魔数修复。
+- 流量：Wireshark 跟踪流、导出对象、USB/键盘流量还原。
+- 内存：volatility（pslist/filescan/cmdline）。
+- 隐写：zsteg/steghide/stegsolve、exiftool、LSB、音频频谱。
+
+## Misc
+- 编码：base16/32/58/64/85、brainfuck、摩斯、JSFuck。
+- 二维码/条码修复；压缩包：已知明文攻击、伪加密、掩码爆破。
+
+## flag
+- 格式常为 flag{...}；注意分块拼接与多层嵌套。`,
+		},
 	}
 }
 
