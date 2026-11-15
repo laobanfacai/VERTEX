@@ -1772,6 +1772,59 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/workspace/read") return D.workspaceRead(q.get("path") ?? "");
 
   // ── stats ──
+  if (path === "/payload/mutate" && m === "POST") {
+    const p: string = typeof b.payload === "string" ? b.payload : "";
+    if (!p.trim()) return { variants: [] };
+    const V: { technique: string; group: string; payload: string; note?: string }[] = [];
+    const add = (group: string, technique: string, val: string, note?: string) => {
+      if (val && val !== p) V.push({ group, technique, payload: val, note });
+    };
+    const pctAll = [...p].map((c) => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")).join("");
+    const alt = [...p].map((c, i) => (/[a-z]/i.test(c) ? (i % 2 ? c.toLowerCase() : c.toUpperCase()) : c)).join("");
+    add("编码", "URL 编码", encodeURIComponent(p), "每个特殊字符 %XX");
+    add("编码", "URL 双重编码", encodeURIComponent(encodeURIComponent(p)), "绕过只解码一次的过滤");
+    add("编码", "全量百分号编码", pctAll, "连字母也编码，绕过关键字匹配");
+    add("编码", "HTML 实体（十进制）", [...p].map((c) => "&#" + c.charCodeAt(0) + ";").join(""), "适用于 HTML 上下文");
+    add(
+      "编码",
+      "HTML 实体（十六进制）",
+      [...p].map((c) => "&#x" + c.charCodeAt(0).toString(16) + ";").join(""),
+      "适用于 HTML 上下文",
+    );
+    add(
+      "编码",
+      "Unicode \\u 转义",
+      [...p].map((c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")).join(""),
+      "适用于 JSON / JS 字符串",
+    );
+    try {
+      add("编码", "Base64", btoa(unescape(encodeURIComponent(p))), "配合 atob() 使用");
+    } catch {}
+    add("大小写", "全大写", p.toUpperCase(), "绕过大小写敏感黑名单");
+    add("大小写", "全小写", p.toLowerCase());
+    add("大小写", "交替大小写", alt, "绕过简单关键字正则");
+    add("空白", "空格→Tab", p.replaceAll(" ", "\t"));
+    add("空白", "空格→注释 /**/", p.replaceAll(" ", "/**/"), "SQL 中以内联注释代替空格");
+    add("空白", "空格→+", p.replaceAll(" ", "+"), "URL 查询串中 + 表示空格");
+    if (/select|union| or | and |'|--|\/\*|1=1|sleep\(/i.test(p)) {
+      add("SQL", "尾部注释", p + "-- -", "闭合后续语句");
+      add("SQL", "版本内联注释", "/*!" + p + "*/", "MySQL 可执行内联注释");
+    }
+    if (p.includes("<") && p.includes(">")) {
+      add(
+        "XSS",
+        "标签内大小写混淆",
+        p.replace(/<[^>]+>/g, (t) =>
+          [...t].map((c, i) => (/[a-z]/i.test(c) ? (i % 2 ? c.toLowerCase() : c.toUpperCase()) : c)).join(""),
+        ),
+        "如 <ScRiPt>",
+      );
+    }
+    if (/;|\||&&|`|\$\(|\/bin\/|cat |whoami|wget |curl /.test(p)) {
+      add("命令注入", "IFS 替代空格", p.replaceAll(" ", "${IFS}"), "绕过空格过滤");
+    }
+    return { variants: V };
+  }
   if (path === "/system/metrics") {
     const mk = (pct: number, total: number) => ({
       used_bytes: Math.round((total * pct) / 100),

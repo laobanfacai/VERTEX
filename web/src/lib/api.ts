@@ -111,6 +111,7 @@ import type {
   TaskArchivePage,
   TaskShare,
   AttackPath,
+  PayloadVariant,
   TaskAssetMutation,
   TaskAssetScopeMutation,
   TaskCategory,
@@ -382,6 +383,10 @@ export const api = {
   taskShareCreate: (id: string) => post<TaskShare>(`/tasks/${id}/share`),
   taskShareRevoke: (id: string) => del<TaskShare>(`/tasks/${id}/share`),
   attackPaths: (id: string) => get<{ paths: AttackPath[] }>(`/tasks/${id}/attack-paths`),
+  payloadMutate: (payload: string, context?: string) =>
+    post<{ variants: PayloadVariant[] }>(`/payload/mutate`, { payload, context: context ?? "" }).then((r) => ({
+      variants: arr(r.variants),
+    })),
   archiveTasks: (taskIds: string[]) =>
     post<{ items: ArchiveBatchItem[] }>("/tasks/archive/batch", { task_ids: taskIds }),
   restoreTaskArchive: (id: number) => post<TaskArchive>(`/task-archives/${id}/restore`),

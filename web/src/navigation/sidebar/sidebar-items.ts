@@ -5,6 +5,7 @@ import {
   type LucideIcon,
   MessageSquare,
   Network,
+  FlaskConical,
   Radar,
   Radio,
   Settings2,
@@ -63,6 +64,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "assets", title: "资产", url: "/function/assets", icon: Network },
       { id: "webshell", title: "WebShell", url: "/function/webshell", icon: SquareTerminal },
       { id: "listeners", title: "TCP 监听器", url: "/function/listeners", icon: Radio },
+      { id: "payload-lab", title: "Payload 实验室", url: "/function/payload-lab", icon: FlaskConical, badge: "new" },
       {
         id: "operations",
         title: "运行记录",
