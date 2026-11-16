@@ -119,10 +119,18 @@ function timelineSummary(node: TaskNode): { title: string; detail: string; confi
     return "";
   };
   if (node.type === "finding") {
-    return { title: text("name", "vulnclass", "summary") || "漏洞发现", detail: text("summary", "description"), severity: text("severity") || "info" };
+    return {
+      title: text("name", "vulnclass", "summary") || "漏洞发现",
+      detail: text("summary", "description"),
+      severity: text("severity") || "info",
+    };
   }
   if (node.type === "fact") {
-    return { title: text("summary", "title") || "探索事实", detail: text("detail", "evidence"), confidence: text("confidence") };
+    return {
+      title: text("summary", "title") || "探索事实",
+      detail: text("detail", "evidence"),
+      confidence: text("confidence"),
+    };
   }
   return { title: text("summary", "intent", "goal", "title") || "探索意图", detail: text("reason", "description") };
 }
@@ -136,39 +144,47 @@ function TaskTimeline({ taskId }: { taskId: string }) {
   const [error, setError] = React.useState("");
   const requestSeq = React.useRef(0);
 
-  const load = React.useCallback(async (nextPage: number, append: boolean) => {
-    const seq = ++requestSeq.current;
-    setLoading(true);
-    setError("");
-    try {
-      const result = await api.explorationNodes(taskId, {
-        page: nextPage, size: 100, kinds: ["intent", "fact", "finding"],
-      });
-      if (seq !== requestSeq.current) return;
-      setItems((prev) => {
-        const merged = new Map((append ? prev : []).map((item) => [item.id, item]));
-        for (const item of result.items) merged.set(item.id, item);
-        return [...merged.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
-      });
-      setEdges((prev) => {
-        const merged = new Map((append ? prev : []).map((edge) => [`${edge.src}:${edge.rel}:${edge.dst}`, edge]));
-        for (const edge of result.edges) merged.set(`${edge.src}:${edge.rel}:${edge.dst}`, edge);
-        return [...merged.values()];
-      });
-      setTotal(result.total);
-      setPage(nextPage);
-    } catch {
-      if (seq === requestSeq.current) setError("复盘时间线加载失败，可稍后重试。");
-    } finally {
-      if (seq === requestSeq.current) setLoading(false);
-    }
-  }, [taskId]);
+  const load = React.useCallback(
+    async (nextPage: number, append: boolean) => {
+      const seq = ++requestSeq.current;
+      setLoading(true);
+      setError("");
+      try {
+        const result = await api.explorationNodes(taskId, {
+          page: nextPage,
+          size: 100,
+          kinds: ["intent", "fact", "finding"],
+        });
+        if (seq !== requestSeq.current) return;
+        setItems((prev) => {
+          const merged = new Map((append ? prev : []).map((item) => [item.id, item]));
+          for (const item of result.items) merged.set(item.id, item);
+          return [...merged.values()].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+        });
+        setEdges((prev) => {
+          const merged = new Map((append ? prev : []).map((edge) => [`${edge.src}:${edge.rel}:${edge.dst}`, edge]));
+          for (const edge of result.edges) merged.set(`${edge.src}:${edge.rel}:${edge.dst}`, edge);
+          return [...merged.values()];
+        });
+        setTotal(result.total);
+        setPage(nextPage);
+      } catch {
+        if (seq === requestSeq.current) setError("复盘时间线加载失败，可稍后重试。");
+      } finally {
+        if (seq === requestSeq.current) setLoading(false);
+      }
+    },
+    [taskId],
+  );
 
   React.useEffect(() => {
-    setItems([]); setEdges([]); setPage(0); setTotal(0);
+    setItems([]);
+    setEdges([]);
+    setPage(0);
+    setTotal(0);
     void load(1, false);
-  // taskId changes require a fresh timeline; load is intentionally omitted because it tracks busy state.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // taskId changes require a fresh timeline; load is intentionally omitted because it tracks busy state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
 
   React.useEffect(() => {
@@ -192,44 +208,73 @@ function TaskTimeline({ taskId }: { taskId: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base"><ActivityIcon className="size-4 text-blue-500" />任务复盘时间线</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <ActivityIcon className="size-4 text-blue-500" />
+          任务复盘时间线
+        </CardTitle>
         <CardDescription>按时间串联意图、探索事实和漏洞发现，查看每条发现来自哪个探索方向。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         {items.length === 0 && loading ? <p className="text-sm text-muted-foreground">正在整理任务链路…</p> : null}
-        {items.length === 0 && !loading && !error ? <p className="text-sm text-muted-foreground">暂无意图、事实或漏洞记录。</p> : null}
+        {items.length === 0 && !loading && !error ? (
+          <p className="text-sm text-muted-foreground">暂无意图、事实或漏洞记录。</p>
+        ) : null}
         {items.length > 0 ? (
           <div className="max-h-[640px] overflow-y-auto pr-2">
             <ol className="relative space-y-0 border-l pl-4 sm:pl-5">
               {items.map((node) => {
-              const summary = timelineSummary(node);
-              const linked = linksFor(node);
-              const kindLabel = node.type === "intent" ? "意图" : node.type === "fact" ? "事实" : "漏洞";
-              return (
-                <li key={node.id} className="relative pb-5 last:pb-0">
-                  <span className={`absolute -left-[21px] top-1.5 size-2.5 rounded-full ring-4 ring-background ${node.type === "finding" ? "bg-red-500" : node.type === "fact" ? "bg-amber-500" : "bg-blue-500"}`} />
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                    <span>{new Date(node.ts).toLocaleString("zh-CN")}</span>
-                    <Badge variant="outline">{kindLabel}</Badge>
-                    <span>#{node.id}</span>
-                    {node.type === "intent" && <StatusBadge domain="intent" value={node.state} />}
-                    {node.type === "finding" && <StatusBadge domain="severity" value={summary.severity || "info"} />}
-                    {summary.confidence && <span>{summary.confidence === "observed" ? "直接观察" : summary.confidence === "inferred" ? "推断" : summary.confidence}</span>}
-                  </div>
-                  <p className="mt-1 text-sm font-medium">{summary.title}</p>
-                  {summary.detail && <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-muted-foreground">{summary.detail}</p>}
-                  {linked.length > 0 && <p className="mt-1 text-xs text-blue-600 dark:text-blue-400">{linked.join(" · ")}</p>}
-                </li>
-              );
+                const summary = timelineSummary(node);
+                const linked = linksFor(node);
+                const kindLabel = node.type === "intent" ? "意图" : node.type === "fact" ? "事实" : "漏洞";
+                return (
+                  <li key={node.id} className="relative pb-5 last:pb-0">
+                    <span
+                      className={`absolute -left-[21px] top-1.5 size-2.5 rounded-full ring-4 ring-background ${node.type === "finding" ? "bg-red-500" : node.type === "fact" ? "bg-amber-500" : "bg-blue-500"}`}
+                    />
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      <span>{new Date(node.ts).toLocaleString("zh-CN")}</span>
+                      <Badge variant="outline">{kindLabel}</Badge>
+                      <span>#{node.id}</span>
+                      {node.type === "intent" && <StatusBadge domain="intent" value={node.state} />}
+                      {node.type === "finding" && <StatusBadge domain="severity" value={summary.severity || "info"} />}
+                      {summary.confidence && (
+                        <span>
+                          {summary.confidence === "observed"
+                            ? "直接观察"
+                            : summary.confidence === "inferred"
+                              ? "推断"
+                              : summary.confidence}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-sm font-medium">{summary.title}</p>
+                    {summary.detail && (
+                      <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-muted-foreground">
+                        {summary.detail}
+                      </p>
+                    )}
+                    {linked.length > 0 && (
+                      <p className="mt-1 text-xs text-blue-600 dark:text-blue-400">{linked.join(" · ")}</p>
+                    )}
+                  </li>
+                );
               })}
             </ol>
           </div>
         ) : null}
-        {items.length > 0 && <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
-          <span>已载入 {items.length} / {total} 条</span>
-          {items.length < total && <Button size="sm" variant="outline" disabled={loading} onClick={() => void load(page + 1, true)}>{loading ? "加载中…" : "加载更早记录"}</Button>}
-        </div>}
+        {items.length > 0 && (
+          <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
+            <span>
+              已载入 {items.length} / {total} 条
+            </span>
+            {items.length < total && (
+              <Button size="sm" variant="outline" disabled={loading} onClick={() => void load(page + 1, true)}>
+                {loading ? "加载中…" : "加载更早记录"}
+              </Button>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -688,7 +733,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     </Button>
                   </div>
                 ) : (
-                  <div key={g.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
+                  <div key={g.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
                     <StatusBadge domain="goal" value={g.state} />
                     <span className="min-w-0 flex-1 break-words">{g.text}</span>
                     {g.vulnclass && (
@@ -716,7 +761,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     </Button>
                     {g.criteria && (
                       <span className="text-muted-foreground min-w-0 basis-full pl-7 text-xs leading-relaxed">
-                        <span className="font-medium">验收标准：</span>{g.criteria}
+                        <span className="font-medium">验收标准：</span>
+                        {g.criteria}
                       </span>
                     )}
                   </div>
