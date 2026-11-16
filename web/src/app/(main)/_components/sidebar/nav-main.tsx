@@ -139,7 +139,10 @@ function NavNewIndicator({ id, badge }: { id: string; badge?: NavBadge }) {
     return null;
   }
   return (
-    <SidebarMenuBadge aria-hidden className="top-1/2 right-2.5 h-auto w-auto min-w-0 -translate-y-1/2 p-0">
+    <SidebarMenuBadge
+      aria-hidden
+      className="top-1/2 right-2.5 h-auto w-auto min-w-0 -translate-y-1/2 p-0 peer-data-[size=sm]/menu-button:top-1/2 peer-data-[size=default]/menu-button:top-1/2 peer-data-[size=lg]/menu-button:top-1/2"
+    >
       <span className="block size-1.5 rounded-full bg-emerald-400/90 shadow-[0_0_5px_rgba(52,211,153,0.85)]" />
     </SidebarMenuBadge>
   );
