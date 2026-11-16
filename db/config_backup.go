@@ -56,6 +56,14 @@ var tableNameRe = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 // ValidConfigTable 防御性校验表名（白名单本就安全，这里再兜一层，杜绝拼接注入）。
 func ValidConfigTable(t string) bool { return tableNameRe.MatchString(t) }
 
+// settingsSyncPredicate 把「配置同步自身的簿记键」排除在快照之外：这些键
+// （cfgsync_endpoint / token / passphrase / last_push / last_hash …）是每台机器
+// 本地、且每次推送都会变的状态。若把它们纳入快照：(1) 每次推送后本地 hash 都
+// 变，in_sync 永远为假；(2) 远端/异机会把源机的端点与口令覆盖进来。故导出时过滤、
+// 导入清空时保留本地值。注意：下划线在 LIKE 里是通配符，这里用无下划线的前缀
+// 'cfgsync%' 规避转义问题（本平台所有键均以 cfgsync_ 开头）。
+const settingsSyncExcludeSQL = ` WHERE key NOT LIKE 'cfgsync%'`
+
 // ExportConfigTables 返回 table -> 该表所有行组成的 JSON 数组（json.RawMessage）。
 func (d *DB) ExportConfigTables(tables []string) (map[string]json.RawMessage, error) {
 	out := make(map[string]json.RawMessage, len(tables))
@@ -63,8 +71,12 @@ func (d *DB) ExportConfigTables(tables []string) (map[string]json.RawMessage, er
 		if !ValidConfigTable(t) {
 			return nil, fmt.Errorf("bad table name %q", t)
 		}
+		where := ""
+		if t == "settings" {
+			where = settingsSyncExcludeSQL
+		}
 		var js sql.NullString
-		if err := d.QueryRow(`SELECT COALESCE(jsonb_agg(to_jsonb(x.*)), '[]'::jsonb)::text FROM ` + t + ` x`).Scan(&js); err != nil {
+		if err := d.QueryRow(`SELECT COALESCE(jsonb_agg(to_jsonb(x.*)), '[]'::jsonb)::text FROM ` + t + ` x` + where).Scan(&js); err != nil {
 			return nil, fmt.Errorf("export %s: %w", t, err)
 		}
 		raw := js.String
@@ -96,10 +108,14 @@ func (d *DB) ImportConfigTables(tables []string, data map[string]json.RawMessage
 	}()
 	counts = make(map[string]int, len(tables))
 
-	// 清空：子表在前（逆序）。
+	// 清空：子表在前（逆序）。settings 表保留本地「配置同步簿记键」，与导出端一致。
 	for i := len(tables) - 1; i >= 0; i-- {
 		t := tables[i]
-		if _, e := tx.Exec(`DELETE FROM ` + t); e != nil {
+		where := ""
+		if t == "settings" {
+			where = settingsSyncExcludeSQL
+		}
+		if _, e := tx.Exec(`DELETE FROM ` + t + where); e != nil {
 			err = fmt.Errorf("clear %s: %w", t, e)
 			return
 		}
