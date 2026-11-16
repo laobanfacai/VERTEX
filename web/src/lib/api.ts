@@ -158,6 +158,7 @@ import type {
   CodeSource,
   ProxySub,
   ProxyNode,
+  ProxyNodeTraffic,
   AttackMitreResult,
   AuthzSurfaceResult,
   BlindPlanResult,
@@ -1726,6 +1727,9 @@ export const api = {
     post<{ enabled: boolean; running: boolean }>("/proxy/pool/enable", { enabled }),
   proxyPoolSetWAFSwitch: (enabled: boolean) => post<{ waf_switch: boolean }>("/proxy/pool/waf-switch", { enabled }),
   proxyPoolNodes: () => get<{ ok: boolean; error?: string; nodes: ProxyNode[]; current?: string }>("/proxy/pool/nodes"),
+  proxyPoolTraffic: () =>
+    get<{ ok: boolean; nodes: ProxyNodeTraffic[]; total_up: number; total_down: number }>("/proxy/pool/traffic"),
+  proxyPoolTrafficReset: () => post<{ ok: boolean }>("/proxy/pool/traffic/reset", {}),
   proxyPoolTest: () => post<{ ok: boolean }>("/proxy/pool/test", {}),
   proxyPoolRefresh: () => post<{ ok: boolean }>("/proxy/pool/refresh", {}),
 

@@ -188,6 +188,32 @@ func (s *Server) proxyPoolNodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "nodes": nodes, "current": current})
 }
 
+func (s *Server) proxyPoolTraffic(w http.ResponseWriter, r *http.Request) {
+	if s.pg(w) == nil {
+		return
+	}
+	stats := s.m.ProxyPoolTrafficStats()
+	var up, down int64
+	for _, n := range stats {
+		up += n.Up
+		down += n.Down
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "nodes": stats, "total_up": up, "total_down": down,
+	})
+}
+
+func (s *Server) proxyPoolTrafficReset(w http.ResponseWriter, r *http.Request) {
+	if s.pg(w) == nil {
+		return
+	}
+	if err := s.m.ProxyPoolTrafficReset(); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) proxyPoolTest(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
 		return

@@ -2509,3 +2509,9 @@ export interface ProxyNode {
   alive: boolean;
   current: boolean; // AUTO 组当前选用的节点
 }
+
+export interface ProxyNodeTraffic {
+  name: string;
+  up: number; // 上行累计字节
+  down: number; // 下行累计字节
+}

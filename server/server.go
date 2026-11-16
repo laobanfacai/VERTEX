@@ -1092,6 +1092,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/proxy/pool/enable", s.proxyPoolEnable)
 	mux.HandleFunc("POST /api/proxy/pool/waf-switch", s.proxyPoolSetWAFSwitch)
 	mux.HandleFunc("GET /api/proxy/pool/nodes", s.proxyPoolNodes)
+	mux.HandleFunc("GET /api/proxy/pool/traffic", s.proxyPoolTraffic)
+	mux.HandleFunc("POST /api/proxy/pool/traffic/reset", s.proxyPoolTrafficReset)
 	mux.HandleFunc("POST /api/proxy/pool/test", s.proxyPoolTest)
 	mux.HandleFunc("POST /api/proxy/pool/refresh", s.proxyPoolRefresh)
 	mux.HandleFunc("GET /api/collections", s.listCollections)

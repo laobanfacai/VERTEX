@@ -170,6 +170,24 @@ func (m *Manager) ProxyPoolRefreshNow(ctx context.Context) error {
 	return m.proxyCore.RefreshProviders(ctx, subs)
 }
 
+// ProxyPoolTrafficStats returns per-node traffic counters. Empty when the pool
+// is off.
+func (m *Manager) ProxyPoolTrafficStats() []proxycore.NodeTraffic {
+	if !m.proxyCore.Running() {
+		return nil
+	}
+	return m.proxyCore.TrafficStats()
+}
+
+// ProxyPoolTrafficReset zeroes every per-node traffic counter (一键清零).
+func (m *Manager) ProxyPoolTrafficReset() error {
+	if !m.proxyCore.Running() {
+		return fmt.Errorf("代理池未启用")
+	}
+	m.proxyCore.ResetTraffic()
+	return nil
+}
+
 // ProxyPoolReloadSubs regenerates the core config after the subscription set
 // changed (add / remove / enable / disable). No-op when the pool is off.
 func (m *Manager) ProxyPoolReloadSubs() error {

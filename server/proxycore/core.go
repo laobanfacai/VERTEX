@@ -92,6 +92,14 @@ type Core struct {
 	desired  bool
 	lastSubs []Subscription
 	restarts int
+
+	// per-node traffic accounting (see traffic.go)
+	trafMu      sync.Mutex
+	nodeUp      map[string]int64
+	nodeDown    map[string]int64
+	connUp      map[string]int64
+	connDown    map[string]int64
+	samplerStop chan struct{}
 }
 
 // New builds a Core rooted at <dataDir>/proxycore. Nothing is extracted or
@@ -195,6 +203,7 @@ func (c *Core) Start(subs []Subscription, set Settings) error {
 	}
 	c.cmd = cmd
 	c.running = true
+	c.startSampler()
 	go func() { _ = cmd.Wait(); c.markStopped(cmd) }()
 	return nil
 }
@@ -247,6 +256,7 @@ func (c *Core) Stop() {
 	c.cmd = nil
 	c.running = false
 	c.desired = false // deliberate stop: suppress watchdog relaunch
+	c.stopSampler()
 	c.mu.Unlock()
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()

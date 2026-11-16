@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { Loader2, Plus, RefreshCw, Trash2, Waypoints, Zap } from "lucide-react";
+import { Activity, Eraser, Loader2, Plus, RefreshCw, Trash2, Waypoints, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -10,11 +10,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import type { ProxyNode, ProxySub } from "@/lib/types";
+import type { ProxyNode, ProxyNodeTraffic, ProxySub } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div className={cn("vx-glass rounded-xl border border-border/60 p-4", className)}>{children}</div>;
+}
+
+function fmtBytes(n: number): string {
+  if (!n || n < 0) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(i === 0 ? 0 : 2)} ${u[i]}`;
 }
 
 type Status = {
@@ -37,6 +49,8 @@ export default function ProxyPoolPage() {
   const [subs, setSubs] = React.useState<ProxySub[]>([]);
   const [nodes, setNodes] = React.useState<ProxyNode[]>([]);
   const [current, setCurrent] = React.useState("");
+  const [traffic, setTraffic] = React.useState<ProxyNodeTraffic[]>([]);
+  const [trafTotal, setTrafTotal] = React.useState<{ up: number; down: number }>({ up: 0, down: 0 });
   const [name, setName] = React.useState("");
   const [url, setUrl] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -73,6 +87,18 @@ export default function ProxyPoolPage() {
     }
   }, []);
 
+  const loadTraffic = React.useCallback(async () => {
+    try {
+      const r = await api.proxyPoolTraffic();
+      if (r.ok) {
+        setTraffic(r.nodes ?? []);
+        setTrafTotal({ up: r.total_up ?? 0, down: r.total_down ?? 0 });
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   React.useEffect(() => {
     void loadStatus();
     void loadSubs();
@@ -81,6 +107,14 @@ export default function ProxyPoolPage() {
   React.useEffect(() => {
     if (status?.running) void loadNodes();
   }, [status?.running, loadNodes]);
+
+  // Poll per-node traffic while the pool runs.
+  React.useEffect(() => {
+    if (!status?.running) return;
+    void loadTraffic();
+    const t = setInterval(() => void loadTraffic(), 4000);
+    return () => clearInterval(t);
+  }, [status?.running, loadTraffic]);
 
   async function togglePool(on: boolean) {
     setBusy(true);
@@ -173,6 +207,18 @@ export default function ProxyPoolPage() {
       toast.error(`拉取失败：${(e as Error).message}`);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function resetTraffic() {
+    try {
+      await api.proxyPoolTrafficReset();
+      setTraffic([]);
+      setTrafTotal({ up: 0, down: 0 });
+      toast.success("流量统计已清零");
+      setTimeout(() => void loadTraffic(), 500);
+    } catch (e) {
+      toast.error(`清零失败：${(e as Error).message}`);
     }
   }
 
@@ -336,6 +382,63 @@ export default function ProxyPoolPage() {
                         {n.alive ? "存活" : "不可用"}
                       </span>
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+
+      {/* 节点流量统计 */}
+      <Panel className="flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Activity className="size-4 text-primary" />
+            <div className="font-medium text-sm">节点流量统计</div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-muted-foreground text-xs">
+              总计 ↑ {fmtBytes(trafTotal.up)} · ↓ {fmtBytes(trafTotal.down)}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={resetTraffic}
+              disabled={!status?.running}
+              aria-label="一键清零"
+            >
+              <Eraser className="size-4" />
+              一键清零
+            </Button>
+          </div>
+        </div>
+        {!status?.running ? (
+          <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground text-sm">
+            代理池未运行，启用后按节点累计上下行流量。
+          </div>
+        ) : traffic.length === 0 ? (
+          <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground text-sm">
+            暂无流量，等目标流量经过节点后自动累计（每 4 秒刷新）。
+          </div>
+        ) : (
+          <div className="max-h-96 overflow-auto rounded-lg border border-border/60">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-background/80 backdrop-blur">
+                <tr className="text-left text-muted-foreground text-xs">
+                  <th className="px-3 py-2">节点</th>
+                  <th className="px-3 py-2">上行</th>
+                  <th className="px-3 py-2">下行</th>
+                  <th className="px-3 py-2">合计</th>
+                </tr>
+              </thead>
+              <tbody>
+                {traffic.map((n) => (
+                  <tr key={n.name} className="border-border/40 border-t">
+                    <td className="max-w-[18rem] truncate px-3 py-2">{n.name}</td>
+                    <td className="px-3 py-2 text-muted-foreground">{fmtBytes(n.up)}</td>
+                    <td className="px-3 py-2 text-muted-foreground">{fmtBytes(n.down)}</td>
+                    <td className="px-3 py-2 font-medium">{fmtBytes(n.up + n.down)}</td>
                   </tr>
                 ))}
               </tbody>

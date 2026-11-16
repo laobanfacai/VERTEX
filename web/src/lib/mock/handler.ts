@@ -3690,6 +3690,19 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     };
   }
 
+  if (path === "/proxy/pool/traffic" && m === "GET") {
+    return {
+      ok: true,
+      total_up: 3_412_880,
+      total_down: 48_221_904,
+      nodes: [
+        { name: "🇺🇸美国 广播IP 22", up: 2_210_440, down: 31_882_112 },
+        { name: "🇳🇱荷兰 广播IP 1.61", up: 902_180, down: 12_441_020 },
+        { name: "🇯🇵日本 BGP", up: 300_260, down: 3_898_772 },
+      ],
+    };
+  }
+
   // ── 写操作兜底：成功但不落库 ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };
 
