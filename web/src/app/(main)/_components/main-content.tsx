@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
 
+import { MotionDirector } from "@/components/motion-director";
 import { PointerLight } from "@/components/pointer-light";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -100,6 +101,7 @@ export function MainContent({ children }: { children: ReactNode }) {
   return (
     <>
       <PointerLight />
+      <MotionDirector />
       <a href="#main-content" className="vx-skip">
         跳到主要内容
       </a>

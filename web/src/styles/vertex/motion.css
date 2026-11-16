@@ -1,0 +1,224 @@
+/* =========================================================================
+   VERTEX — motion: one bold, coherent motion language, applied site-wide.
+
+   Everything here is additive and progressive: the hidden-until-seen states
+   only ever activate once the MotionDirector has opted an element in with
+   [data-vx-reveal]; if JS never runs, nothing is hidden. Reduced-motion users
+   get the still frame (base.css neutralises durations globally).
+
+   Layered last in globals.css so these refinements win over the base fx.
+   ========================================================================= */
+
+:root {
+  --vx-ease-spring: cubic-bezier(0.22, 1.2, 0.3, 1);
+  --vx-sweep: 7.5s;
+}
+
+/* -------------------------------------------------------------------------
+   1. SCROLL-REVEAL — every card / panel / metric rises into place, staggered
+   within its batch. Opt-in flag set by MotionDirector; a 16px lift + micro
+   scale + blur gives real presence without shifting layout width.
+   ------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: no-preference) {
+  html.od-shell [data-vx-reveal]:not([data-vx-in]) {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.985);
+    filter: blur(5px);
+  }
+  html.od-shell [data-vx-reveal][data-vx-in] {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    transition:
+      opacity 560ms var(--vx-ease-out),
+      transform 640ms var(--vx-ease-spring),
+      filter 480ms var(--vx-ease-out);
+    transition-delay: calc(var(--vx-i, 0) * 65ms);
+  }
+}
+
+/* -------------------------------------------------------------------------
+   2. SECTION HEADERS — a signal bar draws itself in under every page title,
+   and the title carries a touch more weight and negative tracking. Bolder,
+   unmistakable hierarchy.
+   ------------------------------------------------------------------------- */
+html.od-shell .vx-main h1.text-xl,
+html.od-shell .vx-main h1.text-2xl,
+html.od-shell .vx-page-head h1 {
+  position: relative;
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  padding-bottom: 2px;
+}
+html.od-shell .vx-main h1.text-xl::after,
+html.od-shell .vx-main h1.text-2xl::after,
+html.od-shell .vx-page-head h1::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -6px;
+  height: 2px;
+  width: clamp(40px, 12%, 96px);
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--vx-signal), oklch(0.925 0.205 123 / 0));
+  box-shadow: 0 0 14px -2px oklch(0.925 0.205 123 / 0.6);
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.od-shell .vx-main h1.text-xl::after,
+  html.od-shell .vx-main h1.text-2xl::after,
+  html.od-shell .vx-page-head h1::after {
+    animation: vx-draw-bar 760ms var(--vx-ease-spring) 120ms both;
+  }
+}
+@keyframes vx-draw-bar {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+/* -------------------------------------------------------------------------
+   3. CARD HOVER — the existing lift gains a travelling rim-sweep: a bright
+   seam runs around the border on hover, reading as "live / selectable".
+   ------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: no-preference) {
+  html.od-shell .vx-main [data-slot="card"]:hover,
+  html.od-shell .vx-panel:hover {
+    border-color: oklch(0.925 0.205 123 / 0.28);
+  }
+  html.od-shell .vx-main [data-slot="card"]:has(table):hover,
+  html.od-shell .vx-panel:has(table):hover {
+    transform: none;
+  }
+}
+
+/* -------------------------------------------------------------------------
+   4. PRIMARY BUTTON — a slow sheen sweeps across the signal CTA, on top of
+   its breathing glow. The machine looks powered on.
+   ------------------------------------------------------------------------- */
+html.od-shell .vx-main [data-slot="button"][data-variant="default"]:not(:disabled),
+html.od-shell .vx-cta {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.od-shell .vx-main [data-slot="button"][data-variant="default"]:not(:disabled)::after,
+  html.od-shell .vx-cta::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 20%,
+      oklch(1 0 0 / 0.38) 42%,
+      oklch(1 0 0 / 0.5) 50%,
+      oklch(1 0 0 / 0.38) 58%,
+      transparent 80%
+    );
+    transform: translateX(-120%);
+    animation: vx-sheen var(--vx-sweep) var(--vx-ease-in-out) 1.2s infinite;
+  }
+}
+@keyframes vx-sheen {
+  0% {
+    transform: translateX(-120%);
+  }
+  18%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+/* press feedback everywhere */
+html.od-shell [data-slot="button"]:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.978);
+}
+
+/* -------------------------------------------------------------------------
+   5. SWITCH / TOGGLE — a checked switch glows signal, so active state reads
+   from across the room.
+   ------------------------------------------------------------------------- */
+html.od-shell [data-slot="switch"][data-state="checked"] {
+  box-shadow:
+    0 0 0 1px oklch(0.925 0.205 123 / 0.4),
+    0 0 16px -4px oklch(0.925 0.205 123 / 0.6);
+}
+
+/* -------------------------------------------------------------------------
+   6. LIVE / RUNNING ROWS — a faint scanline sweeps across anything marked
+   .vx-stream (running tasks, active nodes), signalling data in motion.
+   ------------------------------------------------------------------------- */
+html.od-shell .vx-stream {
+  position: relative;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.od-shell .vx-stream::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, oklch(0.925 0.205 123 / 0.09), transparent);
+    transform: translateX(-100%);
+    animation: vx-scanline 3.4s var(--vx-ease-in-out) infinite;
+  }
+}
+@keyframes vx-scanline {
+  0% {
+    transform: translateX(-100%);
+  }
+  60%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* -------------------------------------------------------------------------
+   7. METRIC NUMERALS — the big readouts get a faint signal halo and roll up
+   from a soft blur when revealed (count-up handled by MotionDirector).
+   ------------------------------------------------------------------------- */
+html.od-shell .wsa-metric__value,
+html.od-shell [data-vx-count] {
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: -0.02em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.od-shell .wsa-metric[data-vx-in] .wsa-metric__value {
+    animation: vx-rollup 620ms var(--vx-ease-spring) both;
+  }
+}
+@keyframes vx-rollup {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+/* -------------------------------------------------------------------------
+   8. BREATHING ROOM — push section rhythm a notch bolder on wide screens so
+   the layout feels composed, not packed.
+   ------------------------------------------------------------------------- */
+@media (min-width: 1024px) {
+  html.od-shell .vx-main > div > section + section,
+  html.od-shell .vx-main > div > div + div {
+    margin-top: clamp(20px, 2vw, 34px);
+  }
+}
+
+/* labels / eyebrows: more tracking, bolder caps — editorial confidence */
+html.od-shell .vx-main [class*="uppercase"] {
+  letter-spacing: 0.1em;
+}

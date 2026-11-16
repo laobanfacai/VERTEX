@@ -12,8 +12,8 @@ import {
   Swords,
   Radar,
   Radio,
+  RefreshCw,
   Settings2,
-  Waypoints,
   SquareTerminal,
   Target,
   TerminalSquare,
@@ -27,6 +27,8 @@ export interface NavSubItem {
   url: string;
   icon?: LucideIcon;
   badge?: NavBadge;
+  /** 鼠标悬停时在侧栏右侧弹出的一行说明，告诉用户这个页面做什么用。 */
+  desc?: string;
   disabled?: boolean;
   newTab?: boolean;
 }
@@ -36,6 +38,8 @@ interface NavItemBase {
   title: string;
   icon?: LucideIcon;
   badge?: NavBadge;
+  /** 鼠标悬停时在侧栏右侧弹出的一行说明，告诉用户这个页面做什么用。 */
+  desc?: string;
   disabled?: boolean;
   newTab?: boolean;
 }
@@ -62,24 +66,80 @@ export const sidebarItems: NavGroup[] = [
     id: 1,
     label: "工作台",
     items: [
-      { id: "dashboard", title: "仪表盘", url: "/dashboard", icon: LayoutDashboard },
-      { id: "warroom", title: "作战室", url: "/function/warroom", icon: Radar, badge: "new" },
-      { id: "chat", title: "对话", url: "/chat", icon: MessageSquare },
-      { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
-      { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
-      { id: "assets", title: "资产", url: "/function/assets", icon: Network },
-      { id: "webshell", title: "WebShell", url: "/function/webshell", icon: SquareTerminal },
-      { id: "listeners", title: "TCP 监听器", url: "/function/listeners", icon: Radio },
-      { id: "payload-lab", title: "Payload 实验室", url: "/function/payload-lab", icon: FlaskConical, badge: "new" },
-      { id: "oob", title: "OOB 监测", url: "/function/oob", icon: Antenna, badge: "new" },
-      { id: "copilot", title: "Shell Copilot", url: "/function/copilot", icon: TerminalSquare, badge: "new" },
-      { id: "browser-agent", title: "浏览器 Agent", url: "/function/browser-agent", icon: Globe, badge: "new" },
-      { id: "attack-lab", title: "攻击工坊", url: "/function/attack-lab", icon: Swords, badge: "new" },
-      { id: "code-audit", title: "源码审计", url: "/function/code-audit", icon: FileCode2, badge: "new" },
+      { id: "dashboard", title: "仪表盘", url: "/dashboard", icon: LayoutDashboard, desc: "全局态势与关键指标总览" },
+      {
+        id: "warroom",
+        title: "作战室",
+        url: "/function/warroom",
+        icon: Radar,
+        badge: "new",
+        desc: "多任务实时协同的作战视图",
+      },
+      { id: "chat", title: "对话", url: "/chat", icon: MessageSquare, desc: "与 Agent 直接对话、下达指令" },
+      { id: "tasks", title: "任务", url: "/function/tasks", icon: Target, desc: "渗透任务的创建与全程跟踪" },
+      { id: "findings", title: "发现", url: "/function/findings", icon: Bug, desc: "漏洞与风险发现的统一清单" },
+      { id: "assets", title: "资产", url: "/function/assets", icon: Network, desc: "目标资产测绘与关系图谱" },
+      {
+        id: "webshell",
+        title: "WebShell",
+        url: "/function/webshell",
+        icon: SquareTerminal,
+        desc: "管理已获取的 WebShell 会话",
+      },
+      { id: "listeners", title: "TCP 监听器", url: "/function/listeners", icon: Radio, desc: "反连监听与会话接管" },
+      {
+        id: "payload-lab",
+        title: "Payload 实验室",
+        url: "/function/payload-lab",
+        icon: FlaskConical,
+        badge: "new",
+        desc: "载荷生成、变异与编码调试",
+      },
+      {
+        id: "oob",
+        title: "OOB 监测",
+        url: "/function/oob",
+        icon: Antenna,
+        badge: "new",
+        desc: "带外交互（DNS/HTTP）回连捕获",
+      },
+      {
+        id: "copilot",
+        title: "Shell Copilot",
+        url: "/function/copilot",
+        icon: TerminalSquare,
+        badge: "new",
+        desc: "命令行智能辅助与下一步建议",
+      },
+      {
+        id: "browser-agent",
+        title: "浏览器 Agent",
+        url: "/function/browser-agent",
+        icon: Globe,
+        badge: "new",
+        desc: "自动化浏览器操作与取证",
+      },
+      {
+        id: "attack-lab",
+        title: "攻击工坊",
+        url: "/function/attack-lab",
+        icon: Swords,
+        badge: "new",
+        desc: "攻击链规划与利用编排",
+      },
+      {
+        id: "code-audit",
+        title: "源码审计",
+        url: "/function/code-audit",
+        icon: FileCode2,
+        badge: "new",
+        desc: "白盒源码审查与漏洞挖掘",
+      },
       {
         id: "operations",
         title: "运行记录",
         icon: Activity,
+        desc: "流量、工具、LLM 等运行留痕",
         subItems: [
           { id: "traffic", title: "流量", url: "/function/traffic" },
           { id: "commands", title: "工具执行", url: "/function/commands" },
@@ -98,6 +158,7 @@ export const sidebarItems: NavGroup[] = [
         id: "system",
         title: "系统设置",
         icon: Settings2,
+        desc: "平台与 Agent 的全部配置",
         subItems: [
           { id: "llm", title: "LLM", url: "/system/llm" },
           { id: "agents", title: "Agent", url: "/system/agents" },
@@ -110,7 +171,21 @@ export const sidebarItems: NavGroup[] = [
           { id: "approvals", title: "审批记录", url: "/system/intercept/approvals" },
           { id: "logs", title: "日志", url: "/system/logs" },
           { id: "settings", title: "系统配置", url: "/system/settings" },
-          { id: "proxy-pool", title: "代理池", url: "/system/proxy-pool", icon: Waypoints, badge: "new" },
+          {
+            id: "proxy-pool",
+            title: "代理池",
+            url: "/system/proxy-pool",
+            badge: "new",
+            desc: "订阅代理池与出口节点管理",
+          },
+          {
+            id: "cfgsync",
+            title: "配置同步",
+            url: "/system/config-sync",
+            icon: RefreshCw,
+            badge: "new",
+            desc: "配置加密导出、远端同步与迁移",
+          },
           { id: "knowledge", title: "知识库", url: "/system/knowledge" },
           { id: "vulnintel", title: "漏洞情报", url: "/system/vulnintel" },
           { id: "rbac", title: "用户与权限", url: "/system/rbac" },

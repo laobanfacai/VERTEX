@@ -3716,6 +3716,52 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     };
   }
 
+  // ── 配置同步 ──
+  if (path === "/config-sync/status" || path === "/config-sync/settings") {
+    return {
+      enabled: true,
+      endpoint: "https://example.com/vxsync/sync.php",
+      has_token: true,
+      has_passphrase: true,
+      slot: "default",
+      auto: false,
+      include_knowledge: false,
+      include_vuln: false,
+      last_push: "2026-11-16T06:40:00Z",
+      last_pull: "",
+      tables: 25,
+      local_size: 184_320,
+      local_hash: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+      remote_size: 184_320,
+      remote_hash: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+      remote_updated: "2026-11-16T06:40:00Z",
+      remote_chunks: 1,
+      remote_reachable: true,
+      in_sync: true,
+    };
+  }
+  if (path === "/config-sync/test") return { ok: true };
+  if (path === "/config-sync/push") return { job: "push-mock0001" };
+  if (path === "/config-sync/pull") return { job: "pull-mock0001" };
+  if (path === "/config-sync/progress") {
+    return {
+      id: "push-mock0001",
+      kind: "push",
+      phase: "完成",
+      done: 1,
+      total: 1,
+      skipped: 0,
+      bytes: 184_320,
+      bytes_total: 184_320,
+      speed_bps: 1_240_000,
+      finished: true,
+      ok: true,
+      summary: "已同步 1 个分片（跳过未变化 0 个），配置约 180.0 KB",
+      started_at: "2026-11-16T06:40:00Z",
+      updated_at: "2026-11-16T06:40:02Z",
+    };
+  }
+
   // ── 写操作兜底：成功但不落库 ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };
 
