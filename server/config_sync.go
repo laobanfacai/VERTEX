@@ -234,11 +234,12 @@ func (s *Server) cfgBuildBundle() ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	// 刻意不放 created_at / version 这类易变字段：bundle 的 sha256 既用于传输完整性
+	// 校验，也用于「是否已同步(in_sync)」比对。若掺入当前时间，每次计算 hash 都变，
+	// in_sync 永远为假。清单(manifest)另有自己的 CreatedAt 记录推送时刻。
 	b := map[string]any{
 		"v":            1,
-		"created_at":   time.Now().UTC().Format(time.RFC3339),
 		"source":       "vertex",
-		"version":      BuildVersion,
 		"tables_order": tables,
 		"tables":       data,
 	}
