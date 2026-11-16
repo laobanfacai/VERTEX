@@ -281,8 +281,10 @@ func remapArray(raw json.RawMessage, ref string, maps idMaps) json.RawMessage {
 	return b
 }
 
-// tasksFromArray 取一行某 kIntArr(tasks) 列重映射后的 id 列表（用于 assets 合并）。
-func tasksFromArray(r map[string]json.RawMessage, col string, maps idMaps) []int64 {
+// tasksFromArray 读取一行某列里已重映射的 task id 列表（用于 assets 合并）。
+// 调用点在 remapRefs 之后，task_ids 已是目标机 id，这里不能再次 remap：
+// 再 remap 会拿目标 id 去源映射表里查、查不到而整列丢弃，导致 task_ids 并集失效。
+func tasksFromArray(r map[string]json.RawMessage, col string) []int64 {
 	var arr []json.RawMessage
 	if json.Unmarshal(r[col], &arr) != nil {
 		return nil
@@ -290,9 +292,7 @@ func tasksFromArray(r map[string]json.RawMessage, col string, maps idMaps) []int
 	var out []int64
 	for _, e := range arr {
 		if sv, ok := asInt(e); ok {
-			if nv, ok := maps.get("tasks", sv); ok {
-				out = append(out, nv)
-			}
+			out = append(out, sv)
 		}
 	}
 	return out
@@ -452,7 +452,7 @@ func (d *DB) ImportRuntimeUnion(data map[string]json.RawMessage) (counts map[str
 				if found {
 					maps.put(t, sid, tid)
 					if t == "assets" {
-						for _, ntid := range tasksFromArray(r, "task_ids", maps) {
+						for _, ntid := range tasksFromArray(r, "task_ids") {
 							if assetTaskMerge[tid] == nil {
 								assetTaskMerge[tid] = map[int64]bool{}
 							}
