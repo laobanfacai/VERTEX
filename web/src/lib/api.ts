@@ -717,6 +717,54 @@ export const api = {
       body,
     ),
   codeSourceDelete: (sid: number) => del<{ ok: boolean }>(`/code-source/${sid}`),
+  // 直接新建审计任务（不挂已有任务）：摸清技术栈 → 自动建任务 → 挂源码 → 唤醒 agent
+  codeAuditNewGithub: (body: { url: string; ref?: string; token?: string }) =>
+    post<{
+      ok: boolean;
+      task_id: string;
+      source_id: number;
+      stack: string;
+      file_count: number;
+      byte_size: number;
+      note: string;
+    }>(`/code-audit/new/github`, body),
+  codeAuditNewZip: async (file: File) => {
+    if (MOCK)
+      return {
+        ok: true,
+        task_id: "t-codeaudit-mock",
+        source_id: Math.floor(Math.random() * 1e6),
+        stack: "PHP / MySQL",
+        file_count: 42,
+        byte_size: 123456,
+        note: "",
+      };
+    const fd = new FormData();
+    fd.append("file", file);
+    const token = getToken();
+    const r = await fetch(`/api/code-audit/new/zip`, {
+      method: "POST",
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: fd,
+    });
+    if (!r.ok) {
+      let msg = `上传失败: ${r.status}`;
+      try {
+        const p = (await r.json()) as { error?: string };
+        if (p.error) msg = p.error;
+      } catch {}
+      throw new Error(msg);
+    }
+    return r.json() as Promise<{
+      ok: boolean;
+      task_id: string;
+      source_id: number;
+      stack: string;
+      file_count: number;
+      byte_size: number;
+      note: string;
+    }>;
+  },
   codeSourceZip: async (taskId: string, file: File) => {
     if (MOCK) return { ok: true, id: Math.floor(Math.random() * 1e6), file_count: 42, byte_size: 123456, note: "" };
     const fd = new FormData();

@@ -1149,6 +1149,17 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (seg[0] === "code-source" && seg.length === 2 && m === "DELETE") {
     return { ok: true };
   }
+  if (seg[0] === "code-audit" && seg[1] === "new" && m === "POST") {
+    return {
+      ok: true,
+      task_id: "t-acme-web",
+      source_id: Math.floor(Math.random() * 1e6),
+      stack: seg[2] === "github" ? "PHP / MySQL" : "Python / SQL",
+      file_count: 128,
+      byte_size: 345678,
+      note: "",
+    };
+  }
   if (seg[0] === "tasks" && seg[2] === "rescan") {
     const id = seg[1];
     if (m === "PUT") {

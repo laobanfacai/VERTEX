@@ -2,7 +2,9 @@
 
 import * as React from "react";
 
-import { FileCode2, GitBranch, Loader2, Trash2, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
+
+import { FileCode2, GitBranch, Loader2, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +24,8 @@ function humanBytes(n: number): string {
 }
 
 export default function CodeAuditPage() {
+  const router = useRouter();
+  const [mode, setMode] = React.useState<"new" | "attach">("new");
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [taskId, setTaskId] = React.useState("");
   const [sources, setSources] = React.useState<CodeSource[]>([]);
@@ -57,12 +61,21 @@ export default function CodeAuditPage() {
   }, [taskId, loadSources]);
 
   const onPickFile = async (file: File | undefined) => {
-    if (!file || !taskId) return;
+    if (!file) return;
+    if (mode === "attach" && !taskId) return;
     setBusy(true);
     try {
-      const r = await api.codeSourceZip(taskId, file);
-      toast.success(`已附加 ${file.name}（${r.file_count} 文件，${humanBytes(r.byte_size)}）`);
-      await loadSources(taskId);
+      if (mode === "new") {
+        const r = await api.codeAuditNewZip(file);
+        toast.success(
+          `已建审计任务（技术栈 ${r.stack}，${r.file_count} 文件，${humanBytes(r.byte_size)}），Agent 开审`,
+        );
+        router.push(`/tasks/${r.task_id}`);
+      } else {
+        const r = await api.codeSourceZip(taskId, file);
+        toast.success(`已附加 ${file.name}（${r.file_count} 文件，${humanBytes(r.byte_size)}）`);
+        await loadSources(taskId);
+      }
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -72,19 +85,35 @@ export default function CodeAuditPage() {
   };
 
   const onClone = async () => {
-    if (!taskId || !ghUrl.trim()) return;
+    if (!ghUrl.trim()) return;
+    if (mode === "attach" && !taskId) return;
     setBusy(true);
     try {
-      const r = await api.codeSourceGithub(taskId, {
-        url: ghUrl.trim(),
-        ref: ghRef.trim() || undefined,
-        token: ghToken.trim() || undefined,
-      });
-      toast.success(`已 clone（${r.file_count} 文件，${humanBytes(r.byte_size)}）`);
-      setGhUrl("");
-      setGhRef("");
-      setGhToken("");
-      await loadSources(taskId);
+      if (mode === "new") {
+        const r = await api.codeAuditNewGithub({
+          url: ghUrl.trim(),
+          ref: ghRef.trim() || undefined,
+          token: ghToken.trim() || undefined,
+        });
+        toast.success(
+          `已建审计任务（技术栈 ${r.stack}，${r.file_count} 文件，${humanBytes(r.byte_size)}），Agent 开审`,
+        );
+        setGhUrl("");
+        setGhRef("");
+        setGhToken("");
+        router.push(`/tasks/${r.task_id}`);
+      } else {
+        const r = await api.codeSourceGithub(taskId, {
+          url: ghUrl.trim(),
+          ref: ghRef.trim() || undefined,
+          token: ghToken.trim() || undefined,
+        });
+        toast.success(`已 clone（${r.file_count} 文件，${humanBytes(r.byte_size)}）`);
+        setGhUrl("");
+        setGhRef("");
+        setGhToken("");
+        await loadSources(taskId);
+      }
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -116,24 +145,58 @@ export default function CodeAuditPage() {
         </div>
       </div>
 
-      <Panel>
-        <label className="text-muted-foreground text-xs font-medium">关联任务</label>
-        <select
-          value={taskId}
-          onChange={(e) => setTaskId(e.target.value)}
-          className="border-border/60 bg-background/40 mt-1.5 w-full rounded-md border px-3 py-2 text-sm"
-        >
-          {tasks.length === 0 && <option value="">（暂无任务，请先在「任务」页创建）</option>}
-          {tasks.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name || t.goal || t.id}
-            </option>
-          ))}
-        </select>
-        <p className="text-muted-foreground mt-2 text-xs">
-          附加后会给该任务挂一条审计提示并唤醒规划者；Agent 随即用 list_source_tree / grep_source / read_source
-          开审，命中写入该任务的「发现」。
-        </p>
+      <Panel className="flex flex-col gap-3">
+        <div className="vx-glass inline-flex w-fit gap-1 rounded-lg border border-border/60 p-1">
+          <button
+            type="button"
+            onClick={() => setMode("new")}
+            className={cn(
+              "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors",
+              mode === "new" ? "bg-primary/15 text-primary font-medium" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Plus className="size-3.5" /> 直接新建审计任务
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("attach")}
+            className={cn(
+              "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors",
+              mode === "attach"
+                ? "bg-primary/15 text-primary font-medium"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <FileCode2 className="size-3.5" /> 附加到已有任务
+          </button>
+        </div>
+        {mode === "new" ? (
+          <p className="text-muted-foreground text-xs">
+            只需传 ZIP 或填
+            GitHub，系统会先摸清技术栈、自动建一个白盒审计任务（任务名/目标按识别出的语言栈生成），再挂源码并唤醒 Agent
+            开审，完成后自动跳转到任务页。
+          </p>
+        ) : (
+          <>
+            <label className="text-muted-foreground text-xs font-medium">关联任务</label>
+            <select
+              value={taskId}
+              onChange={(e) => setTaskId(e.target.value)}
+              className="border-border/60 bg-background/40 w-full rounded-md border px-3 py-2 text-sm"
+            >
+              {tasks.length === 0 && <option value="">（暂无任务，请先在「任务」页创建）</option>}
+              {tasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name || t.goal || t.id}
+                </option>
+              ))}
+            </select>
+            <p className="text-muted-foreground text-xs">
+              附加后会给该任务挂一条审计提示并唤醒规划者；Agent 随即用 list_source_tree / grep_source / read_source
+              开审，命中写入该任务的「发现」。
+            </p>
+          </>
+        )}
       </Panel>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -148,7 +211,11 @@ export default function CodeAuditPage() {
             className="hidden"
             onChange={(e) => void onPickFile(e.target.files?.[0])}
           />
-          <Button variant="outline" disabled={!taskId || busy} onClick={() => fileRef.current?.click()}>
+          <Button
+            variant="outline"
+            disabled={busy || (mode === "attach" && !taskId)}
+            onClick={() => fileRef.current?.click()}
+          >
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
             选择 .zip 文件
           </Button>
@@ -180,9 +247,13 @@ export default function CodeAuditPage() {
               className="text-sm"
             />
           </div>
-          <Button variant="outline" disabled={!taskId || busy || !ghUrl.trim()} onClick={() => void onClone()}>
+          <Button
+            variant="outline"
+            disabled={busy || !ghUrl.trim() || (mode === "attach" && !taskId)}
+            onClick={() => void onClone()}
+          >
             {busy ? <Loader2 className="size-4 animate-spin" /> : <GitBranch className="size-4" />}
-            浅克隆并附加
+            {mode === "new" ? "浅克隆并开审" : "浅克隆并附加"}
           </Button>
           <p className="text-muted-foreground text-xs">
             仅 --depth=1 浅克隆；token 不落盘、不回显，clone 后删除 .git。
@@ -190,38 +261,40 @@ export default function CodeAuditPage() {
         </Panel>
       </div>
 
-      <Panel>
-        <div className="mb-3 text-sm font-medium">已附加源码</div>
-        {sources.length === 0 ? (
-          <p className="text-muted-foreground text-sm">暂无。上传 ZIP 或 clone 仓库后出现在这里。</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {sources.map((c) => (
-              <div
-                key={c.id}
-                className="border-border/60 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm"
-              >
-                <span
-                  className={cn(
-                    "rounded px-1.5 py-0.5 text-xs",
-                    c.kind === "github" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
-                  )}
+      {mode === "attach" && (
+        <Panel>
+          <div className="mb-3 text-sm font-medium">已附加源码</div>
+          {sources.length === 0 ? (
+            <p className="text-muted-foreground text-sm">暂无。上传 ZIP 或 clone 仓库后出现在这里。</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {sources.map((c) => (
+                <div
+                  key={c.id}
+                  className="border-border/60 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm"
                 >
-                  {c.kind === "github" ? "GitHub" : "ZIP"}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
-                <span className="text-muted-foreground text-xs">
-                  {c.file_count} 文件 · {humanBytes(c.byte_size)}
-                </span>
-                {c.note && <span className="text-amber-500 basis-full text-xs">{c.note}</span>}
-                <Button size="sm" variant="ghost" className="h-7 shrink-0 px-1.5" onClick={() => void onDelete(c.id)}>
-                  <Trash2 className="size-3.5 text-red-500" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </Panel>
+                  <span
+                    className={cn(
+                      "rounded px-1.5 py-0.5 text-xs",
+                      c.kind === "github" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
+                    )}
+                  >
+                    {c.kind === "github" ? "GitHub" : "ZIP"}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {c.file_count} 文件 · {humanBytes(c.byte_size)}
+                  </span>
+                  {c.note && <span className="text-amber-500 basis-full text-xs">{c.note}</span>}
+                  <Button size="sm" variant="ghost" className="h-7 shrink-0 px-1.5" onClick={() => void onDelete(c.id)}>
+                    <Trash2 className="size-3.5 text-red-500" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+      )}
     </div>
   );
 }

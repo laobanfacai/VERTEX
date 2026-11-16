@@ -18,6 +18,10 @@ const nextConfig = {
   compiler: {
     removeConsole: process.env.NODE_ENV === "production",
   },
+  // 内存吃紧的构建机上，可用 SKIP_TS_CHECK=1 跳过 build 内置的 tsc/eslint 检查
+  // （请在 CI/本地另跑 `tsc --noEmit` + `biome` 保证质量）。默认关闭，不影响常规构建。
+  typescript: { ignoreBuildErrors: process.env.SKIP_TS_CHECK === "1" },
+  eslint: { ignoreDuringBuilds: process.env.SKIP_TS_CHECK === "1" },
   ...(isExport
     ? {
         // 纯静态导出：无 Node 运行时；图片不经优化；每个路由产出 <route>/index.html。
