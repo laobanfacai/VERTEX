@@ -785,36 +785,36 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
 	mux.HandleFunc("GET /api/tasks/{id}/attack-paths", s.attackPathsByID)
 	mux.HandleFunc("GET /api/tasks/{id}/exploit-chains", s.exploitChainsByID)
-	mux.HandleFunc("GET /api/tasks/{id}/attack-graph", s.attackGraphByID)         // A1 多父血缘图
-	mux.HandleFunc("GET /api/tasks/{id}/loot", s.taskLoot)                        // D1 战利品库
-	mux.HandleFunc("POST /api/tasks/{id}/loot", s.taskLoot)                       // D1 战利品库
-	mux.HandleFunc("DELETE /api/loot/{lid}", s.lootDelete)                        // D1 删除战利品
-	mux.HandleFunc("GET /api/tasks/{id}/board", s.taskBoard)                      // A2 共享黑板
-	mux.HandleFunc("POST /api/tasks/{id}/board", s.taskBoard)                     // A2 共享黑板写入
-	mux.HandleFunc("POST /api/tasks/{id}/claim", s.taskClaim)                     // A2 资产认领锁
-	mux.HandleFunc("POST /api/claims/{cid}/release", s.claimRelease)              // A2 释放认领
-	mux.HandleFunc("GET /api/tasks/{id}/hypotheses", s.taskHypotheses)            // A3 假设账本
-	mux.HandleFunc("POST /api/tasks/{id}/hypotheses", s.taskHypotheses)           // A3 新增假设
-	mux.HandleFunc("POST /api/tasks/{id}/hypotheses/generate", s.hypothesesGenerate) // A3 生成假设
-	mux.HandleFunc("PATCH /api/hypotheses/{hid}", s.hypothesisMut)               // A3 更新假设
-	mux.HandleFunc("DELETE /api/hypotheses/{hid}", s.hypothesisMut)              // A3 删除假设
-	mux.HandleFunc("POST /api/blind/plan", s.blindPlan)                           // B2 盲注规划
-	mux.HandleFunc("POST /api/fuzz/cluster", s.fuzzCluster)                       // B3 反馈式 fuzz 聚类
-	mux.HandleFunc("POST /api/recon/plan", s.reconPlan)                           // C1 侦察规划
-	mux.HandleFunc("POST /api/cve/match", s.cveMatch)                             // C2 指纹→CVE
+	mux.HandleFunc("GET /api/tasks/{id}/attack-graph", s.attackGraphByID)               // A1 多父血缘图
+	mux.HandleFunc("GET /api/tasks/{id}/loot", s.taskLoot)                              // D1 战利品库
+	mux.HandleFunc("POST /api/tasks/{id}/loot", s.taskLoot)                             // D1 战利品库
+	mux.HandleFunc("DELETE /api/loot/{lid}", s.lootDelete)                              // D1 删除战利品
+	mux.HandleFunc("GET /api/tasks/{id}/board", s.taskBoard)                            // A2 共享黑板
+	mux.HandleFunc("POST /api/tasks/{id}/board", s.taskBoard)                           // A2 共享黑板写入
+	mux.HandleFunc("POST /api/tasks/{id}/claim", s.taskClaim)                           // A2 资产认领锁
+	mux.HandleFunc("POST /api/claims/{cid}/release", s.claimRelease)                    // A2 释放认领
+	mux.HandleFunc("GET /api/tasks/{id}/hypotheses", s.taskHypotheses)                  // A3 假设账本
+	mux.HandleFunc("POST /api/tasks/{id}/hypotheses", s.taskHypotheses)                 // A3 新增假设
+	mux.HandleFunc("POST /api/tasks/{id}/hypotheses/generate", s.hypothesesGenerate)    // A3 生成假设
+	mux.HandleFunc("PATCH /api/hypotheses/{hid}", s.hypothesisMut)                      // A3 更新假设
+	mux.HandleFunc("DELETE /api/hypotheses/{hid}", s.hypothesisMut)                     // A3 删除假设
+	mux.HandleFunc("POST /api/blind/plan", s.blindPlan)                                 // B2 盲注规划
+	mux.HandleFunc("POST /api/fuzz/cluster", s.fuzzCluster)                             // B3 反馈式 fuzz 聚类
+	mux.HandleFunc("POST /api/recon/plan", s.reconPlan)                                 // C1 侦察规划
+	mux.HandleFunc("POST /api/cve/match", s.cveMatch)                                   // C2 指纹→CVE
 	mux.HandleFunc("GET /api/exploration/findings/{id}/poc-verify", s.findingPoCVerify) // B1 PoC 就绪度
-	mux.HandleFunc("POST /api/exploit/exec-plan", s.exploitExecPlan)              // B4 利用链门控执行
-	mux.HandleFunc("POST /api/privesc/plan", s.privescPlan)                       // D3 提权清单
-	mux.HandleFunc("GET /api/tasks/{id}/lateral", s.taskLateral)                  // D2 横向移动规划
-	mux.HandleFunc("GET /api/tasks/{id}/authz-surface", s.authzSurfaceByID)       // C3 越权攻击面
-	mux.HandleFunc("GET /api/tasks/{id}/attack-mitre", s.attackMitreByID)         // E1 ATT&CK 映射
-	mux.HandleFunc("GET /api/tasks/{id}/target-scope", s.taskTargetScope)         // E2 范围规则
-	mux.HandleFunc("POST /api/tasks/{id}/target-scope", s.taskTargetScope)        // E2 范围规则
-	mux.HandleFunc("GET /api/tasks/{id}/target-scope/check", s.taskTargetScopeCheck) // E2 范围校验
-	mux.HandleFunc("DELETE /api/target-scope/{sid}", s.targetScopeDelete)         // E2 删除范围规则
-	mux.HandleFunc("GET /api/tasks/{id}/persistence", s.taskPersistence)          // D4 持久化登记
-	mux.HandleFunc("POST /api/tasks/{id}/persistence", s.taskPersistence)         // D4 持久化登记
-	mux.HandleFunc("PATCH /api/persistence/{pid}", s.persistenceMut)              // D4 标记清理
+	mux.HandleFunc("POST /api/exploit/exec-plan", s.exploitExecPlan)                    // B4 利用链门控执行
+	mux.HandleFunc("POST /api/privesc/plan", s.privescPlan)                             // D3 提权清单
+	mux.HandleFunc("GET /api/tasks/{id}/lateral", s.taskLateral)                        // D2 横向移动规划
+	mux.HandleFunc("GET /api/tasks/{id}/authz-surface", s.authzSurfaceByID)             // C3 越权攻击面
+	mux.HandleFunc("GET /api/tasks/{id}/attack-mitre", s.attackMitreByID)               // E1 ATT&CK 映射
+	mux.HandleFunc("GET /api/tasks/{id}/target-scope", s.taskTargetScope)               // E2 范围规则
+	mux.HandleFunc("POST /api/tasks/{id}/target-scope", s.taskTargetScope)              // E2 范围规则
+	mux.HandleFunc("GET /api/tasks/{id}/target-scope/check", s.taskTargetScopeCheck)    // E2 范围校验
+	mux.HandleFunc("DELETE /api/target-scope/{sid}", s.targetScopeDelete)               // E2 删除范围规则
+	mux.HandleFunc("GET /api/tasks/{id}/persistence", s.taskPersistence)                // D4 持久化登记
+	mux.HandleFunc("POST /api/tasks/{id}/persistence", s.taskPersistence)               // D4 持久化登记
+	mux.HandleFunc("PATCH /api/persistence/{pid}", s.persistenceMut)                    // D4 标记清理
 	// 源码审计（白盒）：上传 ZIP / clone GitHub，交给 LLM agent 自己挖
 	mux.HandleFunc("POST /api/tasks/{id}/code-source/zip", s.codeSourceZip)
 	mux.HandleFunc("POST /api/tasks/{id}/code-source/github", s.codeSourceGithub)
@@ -838,7 +838,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/public/oob/{token}/{rest...}", s.oobIngest)         // #6 public sink w/ subpath
 	mux.HandleFunc("GET /api/oob/dns-config", s.oobDNSConfigGet)             // #6 DNS 带外配置
 	mux.HandleFunc("PUT /api/oob/dns-config", s.oobDNSConfigSet)             // #6 DNS 带外配置
-	mux.HandleFunc("/api/public/oob-dns/{token}", s.oobDNSIngest)           // #6 DNS 转发摄取（免 JWT）
+	mux.HandleFunc("/api/public/oob-dns/{token}", s.oobDNSIngest)            // #6 DNS 转发摄取（免 JWT）
 	mux.HandleFunc("GET /api/tasks/{id}/asset-refs", s.taskAssetRefs)
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)
@@ -1094,6 +1094,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/proxy/pool/nodes", s.proxyPoolNodes)
 	mux.HandleFunc("GET /api/proxy/pool/traffic", s.proxyPoolTraffic)
 	mux.HandleFunc("POST /api/proxy/pool/traffic/reset", s.proxyPoolTrafficReset)
+	mux.HandleFunc("GET /api/proxy/pool/settings", s.proxyPoolGetSettings)
+	mux.HandleFunc("POST /api/proxy/pool/settings", s.proxyPoolSaveSettings)
 	mux.HandleFunc("POST /api/proxy/pool/test", s.proxyPoolTest)
 	mux.HandleFunc("POST /api/proxy/pool/refresh", s.proxyPoolRefresh)
 	mux.HandleFunc("GET /api/collections", s.listCollections)

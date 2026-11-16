@@ -3690,6 +3690,19 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     };
   }
 
+  if (path === "/proxy/pool/settings") {
+    if (m === "POST") {
+      const hi = Number(b.health_interval_s) || 0;
+      const pi = Number(b.pull_interval_s) || 0;
+      return {
+        ok: true,
+        health_interval_s: hi > 0 ? hi : 300,
+        pull_interval_s: pi > 0 ? pi : 1800,
+      };
+    }
+    return { ok: true, health_interval_s: 300, pull_interval_s: 1800 };
+  }
+
   if (path === "/proxy/pool/traffic" && m === "GET") {
     return {
       ok: true,

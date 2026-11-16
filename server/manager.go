@@ -311,6 +311,9 @@ const (
 	// settingProxyWAFSwitch 决定命中 WAF/封锁信号时是否自动切换节点。两者默认关闭。
 	settingProxyPoolOn    = "proxy_pool_enabled"
 	settingProxyWAFSwitch = "proxy_pool_waf_switch"
+	// 核调优：测活间隔(url-test health-check)与订阅自动拉取间隔，单位秒。0/缺省=核内默认。
+	settingProxyHealthInterval = "proxy_pool_health_interval_s"
+	settingProxyPullInterval   = "proxy_pool_pull_interval_s"
 )
 
 // ConcurrencyLimit returns whether the simultaneous-running-task cap is enabled and

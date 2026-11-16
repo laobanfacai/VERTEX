@@ -1730,6 +1730,10 @@ export const api = {
   proxyPoolTraffic: () =>
     get<{ ok: boolean; nodes: ProxyNodeTraffic[]; total_up: number; total_down: number }>("/proxy/pool/traffic"),
   proxyPoolTrafficReset: () => post<{ ok: boolean }>("/proxy/pool/traffic/reset", {}),
+  proxyPoolSettings: () =>
+    get<{ ok: boolean; health_interval_s: number; pull_interval_s: number }>("/proxy/pool/settings"),
+  proxyPoolSaveSettings: (body: { health_interval_s?: number; pull_interval_s?: number }) =>
+    post<{ ok: boolean; health_interval_s: number; pull_interval_s: number }>("/proxy/pool/settings", body),
   proxyPoolTest: () => post<{ ok: boolean }>("/proxy/pool/test", {}),
   proxyPoolRefresh: () => post<{ ok: boolean }>("/proxy/pool/refresh", {}),
 

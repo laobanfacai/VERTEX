@@ -214,6 +214,42 @@ func (s *Server) proxyPoolTrafficReset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) proxyPoolGetSettings(w http.ResponseWriter, r *http.Request) {
+	if s.pg(w) == nil {
+		return
+	}
+	health, pull := s.m.ProxyPoolIntervals()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                true,
+		"health_interval_s": health,
+		"pull_interval_s":   pull,
+	})
+}
+
+func (s *Server) proxyPoolSaveSettings(w http.ResponseWriter, r *http.Request) {
+	if s.pg(w) == nil {
+		return
+	}
+	var in struct {
+		HealthIntervalS int `json:"health_interval_s"`
+		PullIntervalS   int `json:"pull_interval_s"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if err := s.m.SetProxyPoolIntervals(in.HealthIntervalS, in.PullIntervalS); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	health, pull := s.m.ProxyPoolIntervals()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                true,
+		"health_interval_s": health,
+		"pull_interval_s":   pull,
+	})
+}
+
 func (s *Server) proxyPoolTest(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
 		return

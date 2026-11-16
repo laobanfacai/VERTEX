@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { Activity, Eraser, Loader2, Plus, RefreshCw, Trash2, Waypoints, Zap } from "lucide-react";
+import { Activity, Eraser, Loader2, Plus, RefreshCw, Save, Timer, Trash2, Waypoints, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +55,9 @@ export default function ProxyPoolPage() {
   const [url, setUrl] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
+  const [healthInt, setHealthInt] = React.useState("");
+  const [pullInt, setPullInt] = React.useState("");
+  const [savingCfg, setSavingCfg] = React.useState(false);
 
   const loadStatus = React.useCallback(async () => {
     try {
@@ -99,10 +102,23 @@ export default function ProxyPoolPage() {
     }
   }, []);
 
+  const loadSettings = React.useCallback(async () => {
+    try {
+      const r = await api.proxyPoolSettings();
+      if (r.ok) {
+        setHealthInt(String(r.health_interval_s || ""));
+        setPullInt(String(r.pull_interval_s || ""));
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   React.useEffect(() => {
     void loadStatus();
     void loadSubs();
-  }, [loadStatus, loadSubs]);
+    void loadSettings();
+  }, [loadStatus, loadSubs, loadSettings]);
 
   React.useEffect(() => {
     if (status?.running) void loadNodes();
@@ -210,6 +226,33 @@ export default function ProxyPoolPage() {
     }
   }
 
+  async function saveSettings() {
+    const hi = Number(healthInt);
+    const pi = Number(pullInt);
+    if (healthInt && (!Number.isFinite(hi) || hi < 30 || hi > 3600)) {
+      toast.error("测活间隔需在 30–3600 秒之间");
+      return;
+    }
+    if (pullInt && (!Number.isFinite(pi) || pi < 300 || pi > 86400)) {
+      toast.error("拉取间隔需在 300–86400 秒之间");
+      return;
+    }
+    setSavingCfg(true);
+    try {
+      const r = await api.proxyPoolSaveSettings({
+        health_interval_s: healthInt ? hi : 0,
+        pull_interval_s: pullInt ? pi : 0,
+      });
+      setHealthInt(String(r.health_interval_s || ""));
+      setPullInt(String(r.pull_interval_s || ""));
+      toast.success(status?.running ? "已保存，并已热重载到代理核" : "已保存，下次启用时生效");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+    } finally {
+      setSavingCfg(false);
+    }
+  }
+
   async function resetTraffic() {
     try {
       await api.proxyPoolTrafficReset();
@@ -223,6 +266,14 @@ export default function ProxyPoolPage() {
   }
 
   const aliveCount = nodes.filter((n) => n.alive).length;
+  const trafMax = Math.max(1, ...traffic.map((n) => n.up + n.down));
+
+  function delayTone(ms: number): string {
+    if (ms <= 0) return "text-muted-foreground";
+    if (ms < 300) return "text-emerald-500";
+    if (ms < 800) return "text-amber-500";
+    return "text-rose-500";
+  }
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
@@ -269,6 +320,49 @@ export default function ProxyPoolPage() {
           <span>订阅：{status?.sub_count ?? 0} 条</span>
           <span>节点：{status?.node_count ?? 0} 个</span>
           {status?.running && <span>存活：{aliveCount} 个</span>}
+        </div>
+      </Panel>
+
+      {/* 核调优 */}
+      <Panel className="flex flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <Timer className="size-4 text-primary" />
+          <div className="font-medium text-sm">核调优</div>
+          <span className="text-muted-foreground text-xs">改动后自动热重载到代理核，无需重启</span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-muted-foreground text-xs">测活间隔（秒，30–3600）</span>
+            <Input
+              type="number"
+              min={30}
+              max={3600}
+              inputMode="numeric"
+              placeholder="300"
+              value={healthInt}
+              onChange={(e) => setHealthInt(e.target.value)}
+            />
+            <span className="text-muted-foreground text-[11px]">每隔这么久自动 url-test 一遍节点延迟与存活</span>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-muted-foreground text-xs">订阅拉取间隔（秒，300–86400）</span>
+            <Input
+              type="number"
+              min={300}
+              max={86400}
+              inputMode="numeric"
+              placeholder="1800"
+              value={pullInt}
+              onChange={(e) => setPullInt(e.target.value)}
+            />
+            <span className="text-muted-foreground text-[11px]">每隔这么久自动从分享链接重新拉取最新节点</span>
+          </label>
+        </div>
+        <div className="flex justify-end">
+          <Button size="sm" onClick={saveSettings} disabled={savingCfg}>
+            {savingCfg ? <Loader2 className="animate-spin" /> : <Save />}
+            保存并应用
+          </Button>
         </div>
       </Panel>
 
@@ -376,7 +470,9 @@ export default function ProxyPoolPage() {
                       )}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{n.type}</td>
-                    <td className="px-3 py-2">{n.delay_ms > 0 ? `${n.delay_ms} ms` : "—"}</td>
+                    <td className={cn("px-3 py-2 tabular-nums", delayTone(n.delay_ms))}>
+                      {n.delay_ms > 0 ? `${n.delay_ms} ms` : "—"}
+                    </td>
                     <td className="px-3 py-2">
                       <span className={n.alive ? "text-emerald-500" : "text-muted-foreground"}>
                         {n.alive ? "存活" : "不可用"}
@@ -433,14 +529,24 @@ export default function ProxyPoolPage() {
                 </tr>
               </thead>
               <tbody>
-                {traffic.map((n) => (
-                  <tr key={n.name} className="border-border/40 border-t">
-                    <td className="max-w-[18rem] truncate px-3 py-2">{n.name}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{fmtBytes(n.up)}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{fmtBytes(n.down)}</td>
-                    <td className="px-3 py-2 font-medium">{fmtBytes(n.up + n.down)}</td>
-                  </tr>
-                ))}
+                {traffic.map((n) => {
+                  const tot = n.up + n.down;
+                  return (
+                    <tr key={n.name} className="border-border/40 border-t">
+                      <td className="relative max-w-[18rem] truncate px-3 py-2">
+                        <span
+                          aria-hidden
+                          className="absolute inset-y-1 left-0 rounded-r bg-primary/10"
+                          style={{ width: `${Math.round((tot / trafMax) * 100)}%` }}
+                        />
+                        <span className="relative">{n.name}</span>
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground tabular-nums">{fmtBytes(n.up)}</td>
+                      <td className="px-3 py-2 text-muted-foreground tabular-nums">{fmtBytes(n.down)}</td>
+                      <td className="px-3 py-2 font-medium tabular-nums">{fmtBytes(tot)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

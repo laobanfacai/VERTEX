@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,10 +16,76 @@ import (
 // 一条订阅 = 一个分享链接。节点解析/测活/自动拉取/多节点选路全部交给内置 mihomo 核；本层
 // 只负责：把启用的订阅喂给核、把全局出口指向核的本地入口、在 WAF 命中时让核切换节点。
 
-// proxyPoolSettings reads the tunables from settings (currently defaults only;
-// the ports stay internal so they never collide with anything the user runs).
+// Interval bounds (seconds). Keep health-checks from hammering the controller and
+// keep provider pulls from spamming the subscription host, while still allowing
+// a snappy cadence for small pools.
+const (
+	minHealthIntervalS = 30
+	maxHealthIntervalS = 3600
+	minPullIntervalS   = 300
+	maxPullIntervalS   = 86400
+)
+
+// proxyPoolIntervalS reads a persisted interval (seconds) for key, returning 0
+// when unset or unparyable so the core's withDefaults() can fill it in.
+func (m *Manager) proxyPoolIntervalS(key string) int {
+	if m.pg == nil {
+		return 0
+	}
+	raw, ok, err := m.pg.GetSetting(key)
+	if err != nil || !ok {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// proxyPoolSettings reads the tunables from settings. Ports stay internal so
+// they never collide with anything the user runs; the two intervals are
+// user-configurable (0 → core default via withDefaults()).
 func (m *Manager) proxyPoolSettings() proxycore.Settings {
-	return proxycore.Settings{} // withDefaults() fills everything
+	return proxycore.Settings{
+		HealthIntervalS: m.proxyPoolIntervalS(settingProxyHealthInterval),
+		PullIntervalS:   m.proxyPoolIntervalS(settingProxyPullInterval),
+	}
+}
+
+// ProxyPoolIntervals returns the effective (post-default) health-check and
+// subscription-pull intervals in seconds, for the settings UI.
+func (m *Manager) ProxyPoolIntervals() (healthS, pullS int) {
+	eff := m.proxyPoolSettings().EffectiveIntervals()
+	return eff.HealthIntervalS, eff.PullIntervalS
+}
+
+// SetProxyPoolIntervals persists the two intervals (seconds, clamped to sane
+// bounds) and live-reloads the running core so the new cadence takes effect
+// without a restart. A 0 argument means "leave this one unchanged".
+func (m *Manager) SetProxyPoolIntervals(healthS, pullS int) error {
+	if healthS > 0 {
+		if healthS < minHealthIntervalS {
+			healthS = minHealthIntervalS
+		} else if healthS > maxHealthIntervalS {
+			healthS = maxHealthIntervalS
+		}
+		if err := m.pg.SetSetting(settingProxyHealthInterval, strconv.Itoa(healthS)); err != nil {
+			return err
+		}
+	}
+	if pullS > 0 {
+		if pullS < minPullIntervalS {
+			pullS = minPullIntervalS
+		} else if pullS > maxPullIntervalS {
+			pullS = maxPullIntervalS
+		}
+		if err := m.pg.SetSetting(settingProxyPullInterval, strconv.Itoa(pullS)); err != nil {
+			return err
+		}
+	}
+	// Apply live when the pool is running; harmless no-op when it is off.
+	return m.ProxyPoolReloadSubs()
 }
 
 func (m *Manager) loadProxySubs() ([]proxycore.Subscription, error) {

@@ -77,6 +77,11 @@ func (s Settings) withDefaults() Settings {
 	return s
 }
 
+// EffectiveIntervals returns the settings with defaults applied, so callers in
+// other packages can read the real health-check / pull cadence that a Start or
+// Reload would use.
+func (s Settings) EffectiveIntervals() Settings { return s.withDefaults() }
+
 // Core supervises one mihomo process and talks to its RESTful controller.
 type Core struct {
 	mu      sync.Mutex
