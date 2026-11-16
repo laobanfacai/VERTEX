@@ -2488,3 +2488,24 @@ export interface CodeSource {
   note?: string;
   created_at: string;
 }
+
+// 订阅代理池：一条订阅 = 一个分享链接。节点解析/测活/自动拉取/多节点选路由内置 mihomo 核托管。
+export interface ProxySub {
+  id: number;
+  name: string;
+  url: string;
+  enabled: boolean;
+  node_count: number; // 上次拉取解析出的节点数（展示用）
+  last_fetched: string; // 零值时间 = 从未拉取
+  note?: string;
+  created_at: string;
+}
+
+// 代理池中单个节点的测活结果（由 mihomo 核的健康检查给出）。
+export interface ProxyNode {
+  name: string;
+  type: string;
+  delay_ms: number; // 最近一次健康检查延迟；0 = 失败/未测
+  alive: boolean;
+  current: boolean; // AUTO 组当前选用的节点
+}

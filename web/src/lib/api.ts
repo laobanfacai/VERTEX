@@ -156,6 +156,8 @@ import type {
   WorkspaceListing,
   AttackGraphResult,
   CodeSource,
+  ProxySub,
+  ProxyNode,
   AttackMitreResult,
   AuthzSurfaceResult,
   BlindPlanResult,
@@ -1501,6 +1503,9 @@ export const api = {
     retry?: LLMRetryOverride; // 本配置的重试覆盖；各项留 0 = 跟随全局重试策略
   }) => post<{ id: number }>("/llm/profiles", p),
   deleteLLMProfile: (id: string) => del<{ deleted: number }>(`/llm/profiles/${id}`),
+  // 复制整档：后端克隆含已存 API Key（前端拿不到 key，故必须在后端复制）。name 可选。
+  duplicateLLMProfile: (id: string, name?: string) =>
+    post<{ id: number }>(`/llm/profiles/${id}/duplicate`, name ? { name } : {}),
   activateLLMProfile: (id: string) => post<{ ok: boolean }>("/llm/profiles/active", { id: Number(id) }),
   // 轮询链的实际顺序 + 各配置的熔断状态。
   llmPool: () => get<LLMPoolStatus>("/llm/pool"),
@@ -1698,6 +1703,31 @@ export const api = {
   proxy711Test: () => post<{ ok: boolean; exit_ip: string }>("/proxy/711/test", {}),
   proxy711Activate: () => post<{ active: boolean }>("/proxy/711/activate", {}),
   proxy711Deactivate: () => post<{ active: boolean }>("/proxy/711/deactivate", {}),
+
+  // ---- 订阅代理池（内置 mihomo 核：多节点订阅 + 测活 + 自动拉取 + WAF 自动切换）----
+  proxyPoolStatus: () =>
+    get<{
+      enabled: boolean;
+      waf_switch: boolean;
+      running: boolean;
+      local_proxy: string;
+      sub_count: number;
+      node_count: number;
+    }>("/proxy/pool/status"),
+  proxyPoolSubs: () =>
+    get<{ subscriptions: ProxySub[] }>("/proxy/pool/subscriptions").then((r) => arr(r.subscriptions)),
+  proxyPoolAddSub: (body: { name: string; url: string; enabled?: boolean }) =>
+    post<{ id: number; reload_error?: string }>("/proxy/pool/subscriptions", body),
+  proxyPoolSetSubEnabled: (id: number, enabled: boolean) =>
+    post<{ ok: boolean; reload_error?: string }>(`/proxy/pool/subscriptions/${id}/enabled`, { enabled }),
+  proxyPoolDeleteSub: (id: number) =>
+    del<{ deleted: number; reload_error?: string }>(`/proxy/pool/subscriptions/${id}`),
+  proxyPoolEnable: (enabled: boolean) =>
+    post<{ enabled: boolean; running: boolean }>("/proxy/pool/enable", { enabled }),
+  proxyPoolSetWAFSwitch: (enabled: boolean) => post<{ waf_switch: boolean }>("/proxy/pool/waf-switch", { enabled }),
+  proxyPoolNodes: () => get<{ ok: boolean; error?: string; nodes: ProxyNode[]; current?: string }>("/proxy/pool/nodes"),
+  proxyPoolTest: () => post<{ ok: boolean }>("/proxy/pool/test", {}),
+  proxyPoolRefresh: () => post<{ ok: boolean }>("/proxy/pool/refresh", {}),
 
   // ---- 资产合集 ----
   collections: () => get<{ collections: Collection[] }>("/collections").then((r) => arr(r.collections)),

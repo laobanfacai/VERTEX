@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import {
+  CopyIcon,
   Loader2Icon,
   PlugZapIcon,
   PlusIcon,
@@ -363,6 +364,27 @@ function ProfileSheet({
   }, [open, profile]);
 
   const profileId = profile ? Number(profile.id) : undefined;
+
+  // 打开一个已存档（有已存密钥）时，静默预拉模型列表，这样「复制整档→只改模型」一步到位：
+  // 下拉里已经是该端点的可用模型，不用先点「拉取模型」。新建配置或无密钥的不预拉。
+  React.useEffect(() => {
+    if (!open || !profile || !profile.api_key_hint || profileId === undefined) return;
+    let cancelled = false;
+    (async () => {
+      setLoadingModels(true);
+      try {
+        const r = await api.fetchLLMModels(profile.format, profile.base_url ?? "", "", profile.proxy ?? "", profileId);
+        if (!cancelled && r.ok && r.models && r.models.length > 0) setModels(r.models);
+      } catch {
+        // 预拉失败就静默，用户仍可手动点「拉取模型」。
+      } finally {
+        if (!cancelled) setLoadingModels(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, profile, profileId]);
 
   async function loadModels() {
     if (loadingModels) return;
@@ -850,6 +872,20 @@ export default function LLMPage() {
     }
   }
 
+  // 复制整档：克隆含已存密钥/base_url，克隆后打开编辑器，方便你只改模型。
+  async function duplicate(p: LLMProfile) {
+    try {
+      const { id } = await api.duplicateLLMProfile(p.id, `${p.name} 副本`);
+      toast.success(`已复制：${p.name} 副本`);
+      const list = await api.llmProfiles();
+      setProfiles(list);
+      const created = list.find((x) => Number(x.id) === Number(id));
+      if (created) openEditor(created);
+    } catch (e) {
+      toast.error(`复制失败：${(e as Error).message}`);
+    }
+  }
+
   const poolOn = pool?.enabled ?? false;
 
   return (
@@ -953,6 +989,18 @@ export default function LLMPage() {
                         }}
                       >
                         {p.is_default ? "已激活" : "设为激活"}
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="outline"
+                        aria-label="复制配置"
+                        title="复制整档（含密钥），只改模型即可"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void duplicate(p);
+                        }}
+                      >
+                        <CopyIcon />
                       </Button>
                       <Button
                         size="icon"
