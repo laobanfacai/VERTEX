@@ -1,0 +1,115 @@
+/* ============================================================================
+   VERTEX — Bold layer
+   A site-wide "HUD / instrument console" treatment layered on top of the base
+   design system. Purely presentational: no layout reflow, no positioning
+   changes to arbitrary children. Scoped so it elevates every surface at once
+   without per-page rewrites.
+
+   What it adds:
+   - A brighter signal hairline + deeper ring on every card surface.
+   - HUD corner brackets on the primary feature panels (.vx-glass / .vx-panel).
+   - A bold lime "spine" on the active nav item.
+   - Heavier, wider-tracked card titles for a more editorial hierarchy.
+   ============================================================================ */
+
+:root {
+  --vx-bold-signal: 190 242 100; /* lime signal */
+  --vx-bold-arm: 15px; /* corner bracket arm length */
+}
+
+/* ---- 1. Every card: signal hairline on top + a touch more depth ----------
+   box-shadow only, so no containing-block / positioning side effects. */
+[data-slot="card"] {
+  box-shadow:
+    inset 0 1px 0 rgb(var(--vx-bold-signal) / 0.05),
+    0 1px 2px rgb(0 0 0 / 0.35),
+    0 8px 24px -16px rgb(0 0 0 / 0.6);
+  transition:
+    box-shadow 240ms var(--vx-ease-out, ease),
+    border-color 240ms var(--vx-ease-out, ease);
+}
+
+[data-slot="card"]:hover {
+  box-shadow:
+    inset 0 1px 0 rgb(var(--vx-bold-signal) / 0.12),
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 14px 34px -18px rgb(0 0 0 / 0.7);
+}
+
+/* Bolder, more editorial card titles. */
+[data-slot="card-title"] {
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+/* ---- 2. HUD corner brackets on the primary feature panels ----------------
+   .vx-glass and .vx-panel are self-contained console panels; giving them a
+   relative containing block for a decorative, non-interactive overlay is safe.
+   Brackets are drawn just inside the rounded corners. */
+@media (prefers-reduced-motion: no-preference), (prefers-reduced-motion: reduce) {
+  .vx-glass,
+  .vx-panel {
+    position: relative;
+  }
+
+  .vx-glass::after,
+  .vx-panel::after {
+    content: "";
+    position: absolute;
+    inset: 9px;
+    pointer-events: none;
+    z-index: 2;
+    border-radius: 6px;
+    /* four corner brackets via layered conic-ish gradients using masks is
+       overkill; use two gradients per corner through border + clip. Simpler:
+       draw arms with background gradients confined to the corners. */
+    background:
+      linear-gradient(to right, rgb(var(--vx-bold-signal) / 0.55), rgb(var(--vx-bold-signal) / 0)) top left /
+      var(--vx-bold-arm) 1px no-repeat,
+      linear-gradient(to bottom, rgb(var(--vx-bold-signal) / 0.55), rgb(var(--vx-bold-signal) / 0)) top left / 1px
+      var(--vx-bold-arm) no-repeat,
+      linear-gradient(to left, rgb(var(--vx-bold-signal) / 0.55), rgb(var(--vx-bold-signal) / 0)) top right /
+      var(--vx-bold-arm) 1px no-repeat,
+      linear-gradient(to bottom, rgb(var(--vx-bold-signal) / 0.55), rgb(var(--vx-bold-signal) / 0)) top right / 1px
+      var(--vx-bold-arm) no-repeat,
+      linear-gradient(to right, rgb(var(--vx-bold-signal) / 0.55), rgb(var(--vx-bold-signal) / 0)) bottom left /
+      var(--vx-bold-arm) 1px no-repeat,
+      linear-gradient(to top, rgb(var(--vx-bold-signal) / 0.55), rgb(var(--vx-bold-signal) / 0)) bottom left / 1px
+      var(--vx-bold-arm) no-repeat,
+      linear-gradient(to left, rgb(var(--vx-bold-signal) / 0.55), rgb(var(--vx-bold-signal) / 0)) bottom right /
+      var(--vx-bold-arm) 1px no-repeat,
+      linear-gradient(to top, rgb(var(--vx-bold-signal) / 0.55), rgb(var(--vx-bold-signal) / 0)) bottom right / 1px
+      var(--vx-bold-arm) no-repeat;
+    opacity: 0.6;
+    transition: opacity 260ms var(--vx-ease-out, ease);
+  }
+
+  .vx-glass:hover::after,
+  .vx-panel:hover::after {
+    opacity: 1;
+  }
+}
+
+/* ---- 3. Active nav item: bold lime spine ---------------------------------- */
+[data-slot="sidebar-menu-button"][data-active="true"] {
+  position: relative;
+}
+
+[data-slot="sidebar-menu-button"][data-active="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  translate: 0 -50%;
+  width: 3px;
+  height: 60%;
+  border-radius: 0 3px 3px 0;
+  background: rgb(var(--vx-bold-signal));
+  box-shadow: 0 0 10px rgb(var(--vx-bold-signal) / 0.7);
+}
+
+/* ---- 4. Section dividers get a signal tick at their head ------------------ */
+.vx-rule,
+hr.vx-divider {
+  position: relative;
+}

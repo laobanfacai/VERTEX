@@ -18,6 +18,7 @@
 @import "../styles/vertex/palette.css";
 @import "../styles/vertex/fx.css";
 @import "../styles/vertex/motion.css";
+@import "../styles/vertex/bold.css";
 
 @custom-variant dark (&:is(.dark *));
 

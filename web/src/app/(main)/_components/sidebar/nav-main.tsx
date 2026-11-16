@@ -9,6 +9,7 @@ import { ChevronRight, MailIcon, PlusCircleIcon } from "lucide-react";
 import { api } from "@/lib/api";
 
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   DropdownMenu,
@@ -88,18 +89,33 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
 export function NavMain({ items }: NavMainProps) {
   const { t } = useTranslation();
   const navText: Record<string, string> = {
-    operations: "operations", workspace: "workspace", commands: "commands", "llm-records": "llmRecords",
-    system: "system", "asset-intercept": "assetIntercept", knowledge: "knowledge", reports: "reports", rbac: "rbac",
+    operations: "operations",
+    workspace: "workspace",
+    commands: "commands",
+    "llm-records": "llmRecords",
+    system: "system",
+    "asset-intercept": "assetIntercept",
+    knowledge: "knowledge",
+    reports: "reports",
+    rbac: "rbac",
   };
   const localized = items.map((group) => ({
     ...group,
-    label: group.id === 1 ? t("nav.workbench", { defaultValue: group.label }) : t("nav.configuration", { defaultValue: group.label }),
+    label:
+      group.id === 1
+        ? t("nav.workbench", { defaultValue: group.label })
+        : t("nav.configuration", { defaultValue: group.label }),
     items: group.items.map((item) => ({
       ...item,
       title: t(`nav.${navText[item.id] ?? item.id}`, { defaultValue: item.title }),
-      ...(item.subItems ? { subItems: item.subItems.map((sub) => ({
-        ...sub, title: t(`nav.${navText[sub.id] ?? sub.id}`, { defaultValue: sub.title }),
-      })) } : {}),
+      ...(item.subItems
+        ? {
+            subItems: item.subItems.map((sub) => ({
+              ...sub,
+              title: t(`nav.${navText[sub.id] ?? sub.id}`, { defaultValue: sub.title }),
+            })),
+          }
+        : {}),
     })),
   }));
   const rawPath = usePathname();
@@ -188,11 +204,16 @@ function InterceptPendingBadge() {
       try {
         const list = await api.interceptPending();
         if (live) setCount(list.length);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
     poll();
     const t = setInterval(poll, 5000);
-    return () => { live = false; clearInterval(t); };
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
   }, []);
   if (count === 0) return null;
   return (
@@ -202,20 +223,45 @@ function InterceptPendingBadge() {
   );
 }
 
+// NavTip shows a one-line explanation on hover (works in both expanded and
+// collapsed rail). Replaces the old redundant title-only tooltip and the NEW
+// badges — the menu stays clean, the context arrives only on hover.
+function NavTip({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+  if (!description) {
+    return <>{children}</>;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right" align="center" className="max-w-[224px]">
+        <p className="text-[13px] font-semibold leading-tight">{title}</p>
+        <p className="mt-1 text-xs leading-snug text-muted-foreground">{description}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild aria-disabled={item.disabled} tooltip={item.title} isActive={isActive}>
-        <Link
-          prefetch={false}
-          href={item.url}
-          target={item.newTab ? "_blank" : undefined}
-          rel={item.newTab ? "noreferrer" : undefined}
+      <NavTip title={item.title} description={item.description}>
+        <SidebarMenuButton
+          asChild
+          aria-disabled={item.disabled}
+          tooltip={item.description ? undefined : item.title}
+          isActive={isActive}
         >
-          <NavLinkIcon item={item} showFallback={showIconFallback} />
-          <span>{item.title}</span>
-        </Link>
-      </SidebarMenuButton>
+          <Link
+            prefetch={false}
+            href={item.url}
+            target={item.newTab ? "_blank" : undefined}
+            rel={item.newTab ? "noreferrer" : undefined}
+          >
+            <NavLinkIcon item={item} showFallback={showIconFallback} />
+            <span>{item.title}</span>
+          </Link>
+        </SidebarMenuButton>
+      </NavTip>
       {item.id === "approvals" ? <InterceptPendingBadge /> : <NavItemBadge badge={item.badge} />}
     </SidebarMenuItem>
   );
