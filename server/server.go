@@ -815,6 +815,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/persistence", s.taskPersistence)          // D4 持久化登记
 	mux.HandleFunc("POST /api/tasks/{id}/persistence", s.taskPersistence)         // D4 持久化登记
 	mux.HandleFunc("PATCH /api/persistence/{pid}", s.persistenceMut)              // D4 标记清理
+	// 源码审计（白盒）：上传 ZIP / clone GitHub，交给 LLM agent 自己挖
+	mux.HandleFunc("POST /api/tasks/{id}/code-source/zip", s.codeSourceZip)
+	mux.HandleFunc("POST /api/tasks/{id}/code-source/github", s.codeSourceGithub)
+	mux.HandleFunc("GET /api/tasks/{id}/code-source", s.codeSourceList)
+	mux.HandleFunc("DELETE /api/code-source/{sid}", s.codeSourceDelete)
 	mux.HandleFunc("POST /api/payload/mutate", s.payloadMutate)
 	mux.HandleFunc("GET /api/tasks/{id}/rescan", s.rescanGet)                // #7
 	mux.HandleFunc("PUT /api/tasks/{id}/rescan", s.rescanPut)                // #7

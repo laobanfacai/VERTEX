@@ -7,6 +7,7 @@ import {
   type LucideIcon,
   MessageSquare,
   Network,
+  FileCode2,
   FlaskConical,
   Swords,
   Radar,
@@ -73,6 +74,7 @@ export const sidebarItems: NavGroup[] = [
       { id: "copilot", title: "Shell Copilot", url: "/function/copilot", icon: TerminalSquare, badge: "new" },
       { id: "browser-agent", title: "浏览器 Agent", url: "/function/browser-agent", icon: Globe, badge: "new" },
       { id: "attack-lab", title: "攻击工坊", url: "/function/attack-lab", icon: Swords, badge: "new" },
+      { id: "code-audit", title: "源码审计", url: "/function/code-audit", icon: FileCode2, badge: "new" },
       {
         id: "operations",
         title: "运行记录",
