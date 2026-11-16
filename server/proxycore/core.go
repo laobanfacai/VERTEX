@@ -376,9 +376,11 @@ type NodeStatus struct {
 }
 
 type ctlProxy struct {
+	Name    string   `json:"name"`
 	Type    string   `json:"type"`
 	Now     string   `json:"now"`
 	All     []string `json:"all"`
+	Alive   bool     `json:"alive"`
 	History []struct {
 		Time  string `json:"time"`
 		Delay int    `json:"delay"`
@@ -389,10 +391,46 @@ type ctlProxies struct {
 	Proxies map[string]ctlProxy `json:"proxies"`
 }
 
+// ctlProviders mirrors GET /providers/proxies. Unlike the flat /proxies view,
+// provider entries here carry each node's live alive flag and delay history —
+// /proxies lists the group members by name but without their health state.
+type ctlProviders struct {
+	Providers map[string]struct {
+		VehicleType string     `json:"vehicleType"`
+		Proxies     []ctlProxy `json:"proxies"`
+	} `json:"providers"`
+}
+
+func lastDelay(p ctlProxy) int {
+	if n := len(p.History); n > 0 {
+		return p.History[n-1].Delay
+	}
+	return 0
+}
+
 // Nodes returns the AUTO group's members with their latest health-check latency,
 // sorted alive-first by latency. This is the "测活" view.
 func (c *Core) Nodes(ctx context.Context) ([]NodeStatus, string, error) {
-	resp, err := c.ctlDo(ctx, http.MethodGet, "/proxies", nil)
+	// The node liveness (alive flag + delay history) lives under the provider
+	// view; the flat /proxies view only lists group members by name without
+	// health state. So read health from /providers/proxies and the currently
+	// selected node from the AUTO group in /proxies.
+	current := ""
+	if resp, err := c.ctlDo(ctx, http.MethodGet, "/proxies", nil); err == nil {
+		func() {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var data ctlProxies
+				if json.NewDecoder(resp.Body).Decode(&data) == nil {
+					if auto, ok := data.Proxies["AUTO"]; ok {
+						current = auto.Now
+					}
+				}
+			}
+		}()
+	}
+
+	resp, err := c.ctlDo(ctx, http.MethodGet, "/providers/proxies", nil)
 	if err != nil {
 		return nil, "", err
 	}
@@ -400,29 +438,30 @@ func (c *Core) Nodes(ctx context.Context) ([]NodeStatus, string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("读取节点失败 HTTP %d", resp.StatusCode)
 	}
-	var data ctlProxies
+	var data ctlProviders
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
 		return nil, "", err
 	}
-	auto, ok := data.Proxies["AUTO"]
-	if !ok {
-		return nil, "", fmt.Errorf("代理核尚未装载节点组")
-	}
-	current := auto.Now
 	var out []NodeStatus
-	for _, name := range auto.All {
-		p := data.Proxies[name]
-		delay := 0
-		if n := len(p.History); n > 0 {
-			delay = p.History[n-1].Delay
+	seen := map[string]bool{}
+	for _, prov := range data.Providers {
+		if prov.VehicleType != "HTTP" { // only subscription providers, not built-in groups
+			continue
 		}
-		out = append(out, NodeStatus{
-			Name:    name,
-			Type:    p.Type,
-			DelayMS: delay,
-			Alive:   delay > 0,
-			Current: name == current,
-		})
+		for _, p := range prov.Proxies {
+			if p.Name == "" || seen[p.Name] {
+				continue
+			}
+			seen[p.Name] = true
+			delay := lastDelay(p)
+			out = append(out, NodeStatus{
+				Name:    p.Name,
+				Type:    p.Type,
+				DelayMS: delay,
+				Alive:   p.Alive,
+				Current: p.Name == current,
+			})
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Alive != out[j].Alive {
