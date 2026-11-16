@@ -146,14 +146,28 @@ func (d *DB) ImportConfigTables(tables []string, data map[string]json.RawMessage
 	}
 
 	// 复位各表的 id 序列，避免后续自增主键撞上导入的既有 id。
+	// 注意：部分表没有整型 id 列（如 tools / scheduler_state / rbac 关联表，主键为
+	// 文本或复合键），对它们调用 pg_get_serial_sequence(_, 'id') 会抛「column id
+	// does not exist」。在事务里，任何一条语句报错都会把整个事务打成 aborted，
+	// 随后所有语句（含 COMMIT）都失败——表现为「commit unexpectedly resulted in
+	// rollback」。因此这里给每张表套一个 SAVEPOINT：出错只回滚到存点，事务整体
+	// 存活；setval 若因权限等失败同样被隔离。
 	for _, t := range tables {
+		if _, e := tx.Exec(`SAVEPOINT seqrst`); e != nil {
+			continue
+		}
 		var seq sql.NullString
 		if e := tx.QueryRow(`SELECT pg_get_serial_sequence($1,'id')`, t).Scan(&seq); e != nil {
+			_, _ = tx.Exec(`ROLLBACK TO SAVEPOINT seqrst`)
 			continue
 		}
 		if seq.Valid && seq.String != "" {
-			_, _ = tx.Exec(`SELECT setval($1, (SELECT GREATEST(COALESCE(MAX(id),1),1) FROM `+t+`))`, seq.String)
+			if _, e := tx.Exec(`SELECT setval($1, (SELECT GREATEST(COALESCE(MAX(id),1),1) FROM `+t+`))`, seq.String); e != nil {
+				_, _ = tx.Exec(`ROLLBACK TO SAVEPOINT seqrst`)
+				continue
+			}
 		}
+		_, _ = tx.Exec(`RELEASE SAVEPOINT seqrst`)
 	}
 
 	err = tx.Commit()
