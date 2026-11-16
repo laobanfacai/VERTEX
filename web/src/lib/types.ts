@@ -2515,3 +2515,57 @@ export interface ProxyNodeTraffic {
   up: number; // 上行累计字节
   down: number; // 下行累计字节
 }
+
+// ---- 配置同步 ----
+export interface ConfigSyncStatus {
+  enabled: boolean;
+  endpoint: string;
+  has_token: boolean;
+  has_passphrase: boolean;
+  slot: string;
+  auto: boolean;
+  include_knowledge: boolean;
+  include_vuln: boolean;
+  last_push: string;
+  last_pull: string;
+  tables: number;
+  local_size?: number;
+  local_hash?: string;
+  remote_size?: number;
+  remote_hash?: string;
+  remote_updated?: string;
+  remote_chunks?: number;
+  remote_reachable?: boolean;
+  remote_empty?: boolean;
+  remote_error?: string;
+  in_sync?: boolean;
+}
+
+export interface ConfigSyncSettingsInput {
+  enabled?: boolean;
+  endpoint?: string;
+  token?: string;
+  passphrase?: string;
+  slot?: string;
+  auto?: boolean;
+  include_knowledge?: boolean;
+  include_vuln?: boolean;
+}
+
+export interface ConfigSyncJob {
+  id: string;
+  kind: "push" | "pull";
+  phase: string;
+  done: number;
+  total: number;
+  skipped: number;
+  bytes: number;
+  bytes_total: number;
+  speed_bps: number;
+  finished: boolean;
+  ok: boolean;
+  error?: string;
+  summary?: string;
+  started_at: string;
+  updated_at: string;
+}

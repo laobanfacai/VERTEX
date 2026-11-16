@@ -159,6 +159,9 @@ import type {
   ProxySub,
   ProxyNode,
   ProxyNodeTraffic,
+  ConfigSyncStatus,
+  ConfigSyncSettingsInput,
+  ConfigSyncJob,
   AttackMitreResult,
   AuthzSurfaceResult,
   BlindPlanResult,
@@ -1738,6 +1741,14 @@ export const api = {
     post<{ ok: boolean; health_interval_s: number; pull_interval_s: number }>("/proxy/pool/settings", body),
   proxyPoolTest: () => post<{ ok: boolean }>("/proxy/pool/test", {}),
   proxyPoolRefresh: () => post<{ ok: boolean }>("/proxy/pool/refresh", {}),
+
+  // ---- 配置同步 ----
+  configSyncStatus: () => get<ConfigSyncStatus>("/config-sync/status"),
+  configSyncSave: (body: ConfigSyncSettingsInput) => post<ConfigSyncStatus>("/config-sync/settings", body),
+  configSyncTest: () => post<{ ok: boolean; error?: string }>("/config-sync/test", {}),
+  configSyncPush: () => post<{ job: string }>("/config-sync/push", {}),
+  configSyncPull: () => post<{ job: string }>("/config-sync/pull", {}),
+  configSyncProgress: (job: string) => get<ConfigSyncJob>(`/config-sync/progress?job=${encodeURIComponent(job)}`),
 
   // ---- 资产合集 ----
   collections: () => get<{ collections: Collection[] }>("/collections").then((r) => arr(r.collections)),

@@ -280,7 +280,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// Probe every enabled MCP and refresh tool cache asynchronously; startup
 		// does not wait on potentially slow stdio/remote servers.
 		go s.discoverEnabledMCPsOnStartup()
-		logSink.SetDB(ctx, m.pg) // restore last 100 log rows and enable async persistence
+		go s.runConfigSyncAuto(s.ctx) // 配置同步：可选的定时自动推送（默认关闭）
+		logSink.SetDB(ctx, m.pg)      // restore last 100 log rows and enable async persistence
 	}
 	// precedence: persisted DB config > env.
 	if cfg, ok := s.loadLLMConfig(); ok {
@@ -1099,6 +1100,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/proxy/pool/settings", s.proxyPoolSaveSettings)
 	mux.HandleFunc("POST /api/proxy/pool/test", s.proxyPoolTest)
 	mux.HandleFunc("POST /api/proxy/pool/refresh", s.proxyPoolRefresh)
+	// 配置同步（加密导出/远端 sync.php/迁移）。
+	mux.HandleFunc("GET /api/config-sync/status", s.cfgSyncStatus)
+	mux.HandleFunc("POST /api/config-sync/settings", s.cfgSyncSaveSettings)
+	mux.HandleFunc("POST /api/config-sync/test", s.cfgSyncTest)
+	mux.HandleFunc("POST /api/config-sync/push", s.cfgSyncPush)
+	mux.HandleFunc("POST /api/config-sync/pull", s.cfgSyncPull)
+	mux.HandleFunc("GET /api/config-sync/progress", s.cfgSyncProgress)
 	mux.HandleFunc("GET /api/collections", s.listCollections)
 	mux.HandleFunc("DELETE /api/collections/{id}", s.deleteCollection)
 	// Skill CRUD (文件系统)
