@@ -155,6 +155,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   AttackGraphResult,
+  CodeSource,
   AttackMitreResult,
   AuthzSurfaceResult,
   BlindPlanResult,
@@ -707,6 +708,35 @@ export const api = {
   },
 
   // ---- workspace file manager (workDir) ----
+  // 源码审计（白盒）
+  codeSources: (taskId: string) =>
+    get<{ items: CodeSource[] }>(`/tasks/${taskId}/code-source`).then((r) => ({ items: arr(r.items) })),
+  codeSourceGithub: (taskId: string, body: { url: string; ref?: string; token?: string }) =>
+    post<{ ok: boolean; id: number; file_count: number; byte_size: number; note: string }>(
+      `/tasks/${taskId}/code-source/github`,
+      body,
+    ),
+  codeSourceDelete: (sid: number) => del<{ ok: boolean }>(`/code-source/${sid}`),
+  codeSourceZip: async (taskId: string, file: File) => {
+    if (MOCK) return { ok: true, id: Math.floor(Math.random() * 1e6), file_count: 42, byte_size: 123456, note: "" };
+    const fd = new FormData();
+    fd.append("file", file);
+    const token = getToken();
+    const r = await fetch(`/api/tasks/${taskId}/code-source/zip`, {
+      method: "POST",
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: fd,
+    });
+    if (!r.ok) {
+      let msg = `上传失败: ${r.status}`;
+      try {
+        const p = (await r.json()) as { error?: string };
+        if (p.error) msg = p.error;
+      } catch {}
+      throw new Error(msg);
+    }
+    return r.json() as Promise<{ ok: boolean; id: number; file_count: number; byte_size: number; note: string }>;
+  },
   workspaceList: (path = "") => get<WorkspaceListing>(`/workspace/list?path=${encodeURIComponent(path)}`),
   workspaceRead: (path: string) => get<WorkspaceFile>(`/workspace/read?path=${encodeURIComponent(path)}`),
   workspaceWrite: (path: string, content: string) =>

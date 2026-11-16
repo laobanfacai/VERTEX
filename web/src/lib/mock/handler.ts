@@ -1139,6 +1139,16 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
 
   // ===== Agent 平台功能（#6/#7/#8/#10/#11/#14）demo 分支 =====
   // #7 持续重扫
+  // 源码审计（白盒）mock
+  if (seg[0] === "tasks" && seg[2] === "code-source" && seg.length === 3 && m === "GET") {
+    return { items: [] };
+  }
+  if (seg[0] === "tasks" && seg[2] === "code-source" && seg[3] === "github" && m === "POST") {
+    return { ok: true, id: Math.floor(Math.random() * 1e6), file_count: 128, byte_size: 345678, note: "" };
+  }
+  if (seg[0] === "code-source" && seg.length === 2 && m === "DELETE") {
+    return { ok: true };
+  }
   if (seg[0] === "tasks" && seg[2] === "rescan") {
     const id = seg[1];
     if (m === "PUT") {

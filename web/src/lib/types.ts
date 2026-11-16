@@ -2473,3 +2473,18 @@ export interface PersistenceResult {
   marks: PersistenceMark[];
   active: number;
 }
+
+// 源码审计（白盒）来源登记
+export interface CodeSource {
+  id: number;
+  task_id: string;
+  kind: string; // zip | github
+  name: string;
+  origin: string;
+  slug: string;
+  file_count: number;
+  byte_size: number;
+  status: string;
+  note?: string;
+  created_at: string;
+}
