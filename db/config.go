@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -181,6 +182,30 @@ VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),$5,NULLIF($6,''),NULLIF($7,''),$8,$9,$
 		p.Name, p.Format, p.BaseURL, p.Proxy, p.Model, p.APIKey, hint, p.RatePerSecond, p.RatePerMinute, p.ContextWindowK, p.ReasoningEffort, p.Priority, p.PoolExclude, p.ThinkingType, p.Streaming, p.MaxTokens, p.MaxTokensField, p.SessionHeaderKey,
 		r.Connect.Attempts, r.Connect.IntervalMS, r.Empty.Attempts, r.Empty.IntervalMS, r.Stream.Attempts, r.Stream.IntervalMS, p.ID)
 	return p.ID, err
+}
+
+// DuplicateProfile clones an existing profile — API key, base_url, proxy, model
+// and every tuning field included — under a new name, as a non-default,
+// non-excluded entry. This is the one path that carries the stored API key
+// forward: the UI never sees it (api_key is json:"-"), so a front-end "copy"
+// would lose it. Returns the new profile's id. The caller supplies the name.
+func (d *DB) DuplicateProfile(srcID int64, newName string) (int64, error) {
+	src, err := d.ProfileByID(srcID)
+	if err != nil {
+		return 0, err
+	}
+	if src == nil {
+		return 0, ErrLLMProfileNotFound
+	}
+	clone := *src
+	clone.ID = 0
+	clone.Name = strings.TrimSpace(newName)
+	if clone.Name == "" {
+		clone.Name = src.Name + " 副本"
+	}
+	clone.IsDefault = false // a copy never steals the active slot
+	clone.PoolExclude = true // stay out of the failover chain until the user opts in
+	return d.SaveProfile(&clone)
 }
 
 var (

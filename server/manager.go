@@ -22,6 +22,7 @@ import (
 	"wsartex/guard"
 	"wsartex/intercept"
 	actool "wsartex/norma/tool"
+	"wsartex/server/proxycore"
 	"wsartex/traffic"
 	"wsartex/vulnintel"
 )
@@ -259,6 +260,13 @@ type Manager struct {
 	// capture is on it becomes the MITM's upstream; when capture is off it is
 	// injected into agent bash env / WebFetch directly. See ProxyAddr.
 	globalProxy string
+	// proxyCore supervises the embedded mihomo subscription proxy core. Non-nil
+	// always (constructed in NewManager); the process only runs while the pool is
+	// active, during which globalProxy points at its local inbound.
+	proxyCore *proxycore.Core
+	// proxyWAFCooldown holds the unix-nano time before which auto node-rotation is
+	// suppressed, so a burst of blocked responses rotates once, not per response.
+	proxyWAFCooldown atomic.Int64
 }
 
 // Settings keys the UI toggles at runtime.
@@ -299,6 +307,10 @@ const (
 	// defaultConcurrencyLimit is the simultaneous-running-task cap when the feature
 	// is enabled but no explicit limit was saved.
 	defaultConcurrencyLimit = 5
+	// 订阅代理池（§proxycore）。settingProxyPoolOn 决定目标流量是否经内置 mihomo 核出站；
+	// settingProxyWAFSwitch 决定命中 WAF/封锁信号时是否自动切换节点。两者默认关闭。
+	settingProxyPoolOn    = "proxy_pool_enabled"
+	settingProxyWAFSwitch = "proxy_pool_waf_switch"
 )
 
 // ConcurrencyLimit returns whether the simultaneous-running-task cap is enabled and
@@ -458,6 +470,16 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// WebShell builds its payloads outside the Manager lock; give it the same
 	// egress value so a session's "actual exit" label matches reality.
 	setWebshellPlatformEgress(m.globalProxy)
+	// 订阅代理池：构造内置 mihomo 核（进程此刻不启动）。若上次开启过代理池，异步拉起核并
+	// 把全局出口指向其本地入口；拉起失败不阻塞启动，仅记日志。
+	m.proxyCore = proxycore.New(dir)
+	if m.pg.GetBool(settingProxyPoolOn, false) {
+		go func() {
+			if err := m.startProxyPool(); err != nil {
+				log.Printf("[proxypool] 启动失败（已跳过）: %v", err)
+			}
+		}()
+	}
 	m.enrich = enrich.New(m.assets, m.ProxyAddr, 4)
 	m.startVulnIntelSync()
 	// Reconcile the seeded browser MCP with the persisted capture state, so a

@@ -3650,6 +3650,46 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/notify/channels" && m === "GET") return { channels: [] };
   if (path === "/notify/deliveries" && m === "GET") return { items: [], total: 0, page: 1, page_size: 20 };
 
+  // ── 订阅代理池（内置 mihomo 核）：读接口给演示数据，写接口走兜底 ──
+  if (path === "/proxy/pool/status" && m === "GET") {
+    return {
+      enabled: true,
+      waf_switch: true,
+      running: true,
+      local_proxy: "socks5://127.0.0.1:7899",
+      sub_count: 1,
+      node_count: 519,
+    };
+  }
+  if (path === "/proxy/pool/subscriptions" && m === "GET") {
+    return {
+      subscriptions: [
+        {
+          id: 1,
+          name: "演示订阅",
+          url: "https://sub.example.com/c/?token=demo",
+          enabled: true,
+          node_count: 519,
+          last_fetched: new Date().toISOString(),
+          note: "",
+          created_at: new Date().toISOString(),
+        },
+      ],
+    };
+  }
+  if (path === "/proxy/pool/nodes" && m === "GET") {
+    return {
+      ok: true,
+      current: "🇺🇸美国 广播IP 22",
+      nodes: [
+        { name: "🇺🇸美国 广播IP 22", type: "Trojan", delay_ms: 182, alive: true, current: true },
+        { name: "🇳🇱荷兰 广播IP 1.61", type: "Vless", delay_ms: 243, alive: true, current: false },
+        { name: "🇯🇵日本 BGP", type: "Shadowsocks", delay_ms: 310, alive: true, current: false },
+        { name: "🇸🇬新加坡 直连", type: "Hysteria2", delay_ms: 0, alive: false, current: false },
+      ],
+    };
+  }
+
   // ── 写操作兜底：成功但不落库 ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };
 

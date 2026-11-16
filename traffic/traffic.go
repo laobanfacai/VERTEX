@@ -171,6 +171,54 @@ type Traffic struct {
 	// transparent-passthrough paths honor it (go-mitmproxy's getUpstreamConn),
 	// so no host escapes it. Hot-swappable at runtime via SetUpstreamProxy.
 	upstream atomic.Pointer[url.URL]
+	// blockHook, when set, is called (off the record path) for every response that
+	// looks like a WAF/edge block — the subscription proxy pool wires it to auto
+	// rotate to another exit node. nil = no hook. See SetBlockHook / isBlockSignal.
+	blockHook atomic.Pointer[blockHookFn]
+}
+
+// blockHookFn is notified of a blocked response: the target host and the status.
+type blockHookFn = func(host string, status int)
+
+// SetBlockHook installs (or clears, with nil) the WAF/block notifier. Safe to
+// call at runtime; the hook runs in its own goroutine so it never stalls the
+// recording path.
+func (t *Traffic) SetBlockHook(fn blockHookFn) {
+	if fn == nil {
+		t.blockHook.Store(nil)
+		return
+	}
+	t.blockHook.Store(&fn)
+}
+
+// isBlockSignal reports whether a response looks like a WAF / edge block rather
+// than an ordinary 4xx. 429 (rate limit) always counts; 403/406/503 count only
+// when a known WAF fingerprint is present, so plain auth 403s don't trigger a
+// pointless node switch.
+func isBlockSignal(status int, h http.Header) bool {
+	switch status {
+	case 429:
+		return true
+	case 403, 406, 503:
+	default:
+		return false
+	}
+	if h == nil {
+		return false
+	}
+	if h.Get("cf-ray") != "" || h.Get("cf-mitigated") != "" ||
+		h.Get("x-sucuri-id") != "" || h.Get("x-sucuri-block") != "" ||
+		h.Get("x-waf-event-info") != "" || h.Get("x-akamai-transformed") != "" ||
+		h.Get("x-iinfo") != "" || h.Get("x-datadome") != "" || h.Get("server-timing") == "cdn-cache" {
+		return true
+	}
+	srv := strings.ToLower(h.Get("Server"))
+	for _, m := range []string{"cloudflare", "akamai", "mod_security", "modsecurity", "awselb", "sucuri", "barracuda", "fortiweb", "f5", "big-ip", "incapsula", "wallarm", "safeline"} {
+		if strings.Contains(srv, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // Open initializes the traffic tree, blob store and SQLite index under dir.
@@ -396,6 +444,14 @@ func (s *sink) Response(f *mproxy.Flow) {
 	}
 	_, redact := s.t.redactFlows.LoadAndDelete(f.Id.String())
 	s.t.recordWithRedaction(f, redact)
+	// WAF / edge block → notify the proxy pool (off the record path) so it can
+	// rotate to another exit node for subsequent requests.
+	if hp := s.t.blockHook.Load(); hp != nil && isBlockSignal(f.Response.StatusCode, f.Response.Header) {
+		host := f.Request.URL.Hostname()
+		status := f.Response.StatusCode
+		fn := *hp
+		go fn(host, status)
+	}
 }
 
 func (s *sink) Request(f *mproxy.Flow) {

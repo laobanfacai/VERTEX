@@ -1854,6 +1854,34 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"id": id})
 }
 
+// pgDuplicateProfile 克隆一个已有配置（含已存的 API Key、base_url、代理、模型等全部字段）
+// 为一个新名字下的非激活、不参与轮询的副本。前端的「复制」拿不到 Key（api_key 不回读），
+// 所以克隆必须在后端做。克隆后重建受影响的 agent。
+func (s *Server) pgDuplicateProfile(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, _ := pathInt(r, "id")
+	var body struct {
+		Name string `json:"name"`
+	}
+	_ = decode(r, &body) // name is optional; empty → "<原名> 副本"
+	newID, err := pg.DuplicateProfile(id, body.Name)
+	if err != nil {
+		if errors.Is(err, db.ErrLLMProfileNotFound) {
+			writeErr(w, 404, "源配置不存在")
+			return
+		}
+		writeErr(w, 500, err.Error())
+		return
+	}
+	// A new profile can reshape the failover chain when pooling is on; rebuild.
+	s.invalidateProfileAgents()
+	s.reapplyActiveProfile()
+	writeJSON(w, 200, map[string]any{"id": newID})
+}
+
 // pgGetLLMRetryPolicy 返回全局重试策略(五层各自的次数+间隔)。未配置过 → 全零，
 // 前端把零显示成「默认」。
 func (s *Server) pgGetLLMRetryPolicy(w http.ResponseWriter, r *http.Request) {

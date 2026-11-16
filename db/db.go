@@ -172,6 +172,7 @@ func Open(dsn string) (*DB, error) {
 		d.ensureHypothesisSchema()      // A3 攻击假设账本
 		d.ensureScopePersistSchema()    // E2 范围规则 + D4 持久化登记
 		d.ensureCodeSourceSchema()      // 源码审计来源登记（白盒）
+		d.ensureProxySubSchema()        // 代理订阅登记（节点池由内置 mihomo 核托管）
 		return nil
 	})
 	if err != nil {
