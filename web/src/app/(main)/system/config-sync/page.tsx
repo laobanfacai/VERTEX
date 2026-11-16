@@ -266,6 +266,14 @@ export default function ConfigSyncPage() {
             />
             <span>含漏洞情报库</span>
           </label>
+          <label className="flex items-center gap-2 text-xs">
+            <Switch
+              checked={!!st?.include_runtime}
+              disabled={saving}
+              onCheckedChange={(v) => void save({ include_runtime: v })}
+            />
+            <span>含运行数据（并集并入，不覆盖）</span>
+          </label>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" disabled={saving} onClick={() => void save({ endpoint, token, passphrase: pass, slot })}>

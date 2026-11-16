@@ -2539,6 +2539,7 @@ export interface ConfigSyncStatus {
   auto: boolean;
   include_knowledge: boolean;
   include_vuln: boolean;
+  include_runtime: boolean;
   last_push: string;
   last_pull: string;
   tables: number;
@@ -2563,6 +2564,7 @@ export interface ConfigSyncSettingsInput {
   auto?: boolean;
   include_knowledge?: boolean;
   include_vuln?: boolean;
+  include_runtime?: boolean;
 }
 
 export interface ConfigSyncJob {

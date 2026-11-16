@@ -48,6 +48,7 @@ const (
 	kCfgAuto     = "cfgsync_auto"
 	kCfgInclKnow = "cfgsync_include_knowledge"
 	kCfgInclVuln = "cfgsync_include_vuln"
+	kCfgInclRun  = "cfgsync_include_runtime"
 	kCfgLastPush = "cfgsync_last_push"
 	kCfgLastPull = "cfgsync_last_pull"
 	kCfgLastHash = "cfgsync_last_hash"
@@ -223,6 +224,9 @@ func (s *Server) cfgSyncTables() []string {
 	}
 	if s.m.pg.GetBool(kCfgInclVuln, false) {
 		t = append(t, db.ConfigTablesVuln...)
+	}
+	if s.m.pg.GetBool(kCfgInclRun, false) {
+		t = append(t, db.ConfigTablesRuntime...)
 	}
 	return t
 }
@@ -613,22 +617,57 @@ func (s *Server) cfgRunPull(j *cfgSyncJob) {
 		return
 	}
 
+	// 把运行数据表与其余（config/knowledge/vuln）表分开：其余走整体覆盖导入，
+	// 运行数据走并集位移导入（不删目标机既有行）。
+	runtimeSet := make(map[string]bool, len(db.ConfigTablesRuntime))
+	for _, t := range db.ConfigTablesRuntime {
+		runtimeSet[t] = true
+	}
+	var cfgOrder []string
+	hasRuntime := false
+	for _, t := range bundle.TablesOrder {
+		if runtimeSet[t] {
+			hasRuntime = true
+			continue
+		}
+		cfgOrder = append(cfgOrder, t)
+	}
+
 	j.set("导入配置（事务）")
-	counts, err := s.m.pg.ImportConfigTables(bundle.TablesOrder, bundle.Tables)
+	counts, err := s.m.pg.ImportConfigTables(cfgOrder, bundle.Tables)
 	if err != nil {
 		j.fail(fmt.Errorf("导入失败（已回滚，本机配置未变）: %w", err))
 		return
+	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+
+	var runOff int64
+	runTotal := 0
+	if hasRuntime {
+		j.set("并入运行数据（并集）")
+		rc, off, re := s.m.pg.ImportRuntimeUnion(bundle.Tables)
+		if re != nil {
+			j.fail(fmt.Errorf("运行数据并入失败（配置已导入、运行数据已回滚）: %w", re))
+			return
+		}
+		runOff = off
+		for _, n := range rc {
+			runTotal += n
+		}
 	}
 
 	j.set("热重载")
 	s.cfgReloadAfterImport()
 
 	_ = s.m.pg.SetSetting(kCfgLastPull, time.Now().UTC().Format(time.RFC3339))
-	total := 0
-	for _, n := range counts {
-		total += n
+	if hasRuntime {
+		j.done(fmt.Sprintf("已导入 %d 张配置表、%d 行配置；并入运行数据 %d 行（id 位移 +%d，目标机原有数据保留）。部分改动需重启服务完全生效。", len(counts), total, runTotal, runOff))
+	} else {
+		j.done(fmt.Sprintf("已导入 %d 张表、%d 行配置。部分改动需重启服务完全生效。", len(counts), total))
 	}
-	j.done(fmt.Sprintf("已导入 %d 张表、%d 行配置。部分改动需重启服务完全生效。", len(counts), total))
 }
 
 // cfgReloadAfterImport 尽力热重载依赖配置的运行态（LLM、代理池）。其余（拦截规则、
@@ -721,6 +760,7 @@ func (s *Server) cfgSyncStatus(w http.ResponseWriter, r *http.Request) {
 		"auto":              s.m.pg.GetBool(kCfgAuto, false),
 		"include_knowledge": s.m.pg.GetBool(kCfgInclKnow, false),
 		"include_vuln":      s.m.pg.GetBool(kCfgInclVuln, false),
+		"include_runtime":   s.m.pg.GetBool(kCfgInclRun, false),
 		"last_push":         lastPush,
 		"last_pull":         lastPull,
 		"tables":            len(s.cfgSyncTables()),
@@ -765,6 +805,7 @@ func (s *Server) cfgSyncSaveSettings(w http.ResponseWriter, r *http.Request) {
 		Auto             *bool   `json:"auto"`
 		IncludeKnowledge *bool   `json:"include_knowledge"`
 		IncludeVuln      *bool   `json:"include_vuln"`
+		IncludeRuntime   *bool   `json:"include_runtime"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
@@ -801,6 +842,9 @@ func (s *Server) cfgSyncSaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.IncludeVuln != nil {
 		_ = s.m.pg.SetBool(kCfgInclVuln, *in.IncludeVuln)
+	}
+	if in.IncludeRuntime != nil {
+		_ = s.m.pg.SetBool(kCfgInclRun, *in.IncludeRuntime)
 	}
 	s.cfgSyncStatus(w, r)
 }

@@ -3749,6 +3749,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       auto: false,
       include_knowledge: false,
       include_vuln: false,
+      include_runtime: false,
       last_push: "2026-11-16T06:40:00Z",
       last_pull: "",
       tables: 25,
