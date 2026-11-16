@@ -456,6 +456,8 @@ export const api = {
   taskShareRevoke: (id: string) => del<TaskShare>(`/tasks/${id}/share`),
   attackPaths: (id: string) => get<{ paths: AttackPath[] }>(`/tasks/${id}/attack-paths`),
   exploitChains: (id: string) => get<ExploitChainsResult>(`/tasks/${id}/exploit-chains`),
+  exploitChainVerify: (id: string, body: ExploitChain) =>
+    post<{ ok: boolean; message: string }>(`/tasks/${id}/exploit-chains/verify`, body),
   // ── 攻击路线图扩建（A1-E2）────────────────────────────────
   attackGraph: (id: string) => get<AttackGraphResult>(`/tasks/${id}/attack-graph`),
   taskLoot: (id: string) => get<{ items: LootItem[] }>(`/tasks/${id}/loot`).then((r) => ({ items: arr(r.items) })),

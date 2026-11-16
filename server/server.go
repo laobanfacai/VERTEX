@@ -785,6 +785,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
 	mux.HandleFunc("GET /api/tasks/{id}/attack-paths", s.attackPathsByID)
 	mux.HandleFunc("GET /api/tasks/{id}/exploit-chains", s.exploitChainsByID)
+	mux.HandleFunc("POST /api/tasks/{id}/exploit-chains/verify", s.exploitChainVerify) // 把一条利用链交回 agent 实打验证
 	mux.HandleFunc("GET /api/tasks/{id}/attack-graph", s.attackGraphByID)               // A1 多父血缘图
 	mux.HandleFunc("GET /api/tasks/{id}/loot", s.taskLoot)                              // D1 战利品库
 	mux.HandleFunc("POST /api/tasks/{id}/loot", s.taskLoot)                             // D1 战利品库
