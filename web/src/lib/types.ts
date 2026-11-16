@@ -247,6 +247,18 @@ export interface ExploitChain {
   summary: string;
   steps: ExploitStep[];
   knowledge_hint: string;
+  chain_key?: string;
+  verification?: ChainVerification | null;
+}
+
+export interface ChainVerification {
+  chain_key: string;
+  title: string;
+  status: string; // usable | not_usable | partial | pending
+  impact: string;
+  evidence: string;
+  poc: string;
+  updated_at: string;
 }
 
 export interface ExploitChainsResult {
@@ -254,6 +266,7 @@ export interface ExploitChainsResult {
   single_count: number;
   combo_count: number;
   finding_count: number;
+  verified_count?: number;
 }
 
 export interface TaskShare {

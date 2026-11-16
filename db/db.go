@@ -173,6 +173,7 @@ func Open(dsn string) (*DB, error) {
 		d.ensureScopePersistSchema()    // E2 范围规则 + D4 持久化登记
 		d.ensureCodeSourceSchema()      // 源码审计来源登记（白盒）
 		d.ensureProxySubSchema()        // 代理订阅登记（节点池由内置 mihomo 核托管）
+		d.ensureChainVerifySchema()     // 利用链真实验证结论（是否可用 + PoC）
 		return nil
 	})
 	if err != nil {

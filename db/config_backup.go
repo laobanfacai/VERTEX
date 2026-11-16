@@ -1,6 +1,7 @@
 package db
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -56,6 +57,51 @@ var tableNameRe = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 // ValidConfigTable 防御性校验表名（白名单本就安全，这里再兜一层，杜绝拼接注入）。
 func ValidConfigTable(t string) bool { return tableNameRe.MatchString(t) }
 
+// jsonArrayBatches 把一个 JSON 数组（整表的行）切成若干个较小的 JSON 数组文本，
+// 每批不超过 maxRows 行、也不超过 maxBytes 字节。用于导入时分批喂给
+// jsonb_populate_recordset，避免单个 jsonb 值超过 256MB 上限（vuln_cves 等大表）。
+// 用流式 Decoder 逐元素解析，内存占用与单行成正比而非整表。空数组返回零批。
+func jsonArrayBatches(raw json.RawMessage, maxRows, maxBytes int) ([]string, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '[' {
+		return nil, fmt.Errorf("expected JSON array, got %v", tok)
+	}
+	var out []string
+	var buf bytes.Buffer
+	rows := 0
+	reset := func() { buf.Reset(); buf.WriteByte('['); rows = 0 }
+	reset()
+	for dec.More() {
+		var el json.RawMessage
+		if err := dec.Decode(&el); err != nil {
+			return nil, err
+		}
+		// 当前批已有内容且加上这行会超限 → 先收尾本批，另起一批。
+		if rows > 0 && (rows >= maxRows || buf.Len()+len(el)+2 >= maxBytes) {
+			buf.WriteByte(']')
+			out = append(out, buf.String())
+			reset()
+		}
+		if rows > 0 {
+			buf.WriteByte(',')
+		}
+		buf.Write(el)
+		rows++
+	}
+	buf.WriteByte(']')
+	if rows > 0 {
+		out = append(out, buf.String())
+	}
+	return out, nil
+}
+
 // settingsSyncPredicate 把「配置同步自身的簿记键」排除在快照之外：这些键
 // （cfgsync_endpoint / token / passphrase / last_push / last_hash …）是每台机器
 // 本地、且每次推送都会变的状态。若把它们纳入快照：(1) 每次推送后本地 hash 都
@@ -65,6 +111,11 @@ func ValidConfigTable(t string) bool { return tableNameRe.MatchString(t) }
 const settingsSyncExcludeSQL = ` WHERE key NOT LIKE 'cfgsync%'`
 
 // ExportConfigTables 返回 table -> 该表所有行组成的 JSON 数组（json.RawMessage）。
+//
+// 每行用 to_jsonb(row)::text 单独取出，再在 Go 侧拼成一个 JSON 数组。之前的做法是
+// 在 PG 里 jsonb_agg 成单个 jsonb 值再 ::text——但单个 jsonb 值有 256MB（268435455
+// 字节）硬上限，vuln_cves 这种大表会 54000 溢出报错。改为按行流式取出后在应用层
+// 聚合，就绕开了这个上限（每行远小于 256MB）。
 func (d *DB) ExportConfigTables(tables []string) (map[string]json.RawMessage, error) {
 	out := make(map[string]json.RawMessage, len(tables))
 	for _, t := range tables {
@@ -75,17 +126,44 @@ func (d *DB) ExportConfigTables(tables []string) (map[string]json.RawMessage, er
 		if t == "settings" {
 			where = settingsSyncExcludeSQL
 		}
-		var js sql.NullString
-		if err := d.QueryRow(`SELECT COALESCE(jsonb_agg(to_jsonb(x.*)), '[]'::jsonb)::text FROM ` + t + ` x` + where).Scan(&js); err != nil {
+		raw, err := d.exportTableRows(t, where)
+		if err != nil {
 			return nil, fmt.Errorf("export %s: %w", t, err)
 		}
-		raw := js.String
-		if raw == "" {
-			raw = "[]"
-		}
-		out[t] = json.RawMessage(raw)
+		out[t] = raw
 	}
 	return out, nil
+}
+
+// exportTableRows 逐行取 to_jsonb(row)::text，在 Go 侧拼成 JSON 数组。
+func (d *DB) exportTableRows(table, where string) (json.RawMessage, error) {
+	rows, err := d.Query(`SELECT to_jsonb(x.*)::text FROM ` + table + ` x` + where)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var buf bytes.Buffer
+	buf.WriteByte('[')
+	first := true
+	for rows.Next() {
+		var js sql.NullString
+		if err := rows.Scan(&js); err != nil {
+			return nil, err
+		}
+		if !js.Valid || js.String == "" {
+			continue
+		}
+		if !first {
+			buf.WriteByte(',')
+		}
+		first = false
+		buf.WriteString(js.String)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	buf.WriteByte(']')
+	return json.RawMessage(buf.Bytes()), nil
 }
 
 // ImportConfigTables 在单个事务内，用 data 原样替换 tables 列出的各表内容：
@@ -127,22 +205,27 @@ func (d *DB) ImportConfigTables(tables []string, data map[string]json.RawMessage
 		if !ok {
 			continue
 		}
-		js := string(raw)
-		if js == "" {
-			js = "[]"
+		// 分批插入：单个 jsonb 值有 256MB 硬上限，vuln_cves 等大表整表作为一个
+		// $1::jsonb 传入会 54000 溢出。按行数/字节切成小批，每批一个 jsonb 数组参数。
+		batches, be := jsonArrayBatches(raw, 2000, 32<<20)
+		if be != nil {
+			err = fmt.Errorf("decode %s rows: %w", t, be)
+			return
 		}
-		if t == "agents" {
-			// 打破环：先插 agents 但 current_prompt_id 置空，稍后回填。
-			if _, e := tx.Exec(`INSERT INTO agents SELECT * FROM jsonb_populate_recordset(NULL::agents,
-				(SELECT COALESCE(jsonb_agg(e || '{"current_prompt_id":null}'::jsonb), '[]'::jsonb)
-				 FROM jsonb_array_elements($1::jsonb) e))`, js); e != nil {
-				err = fmt.Errorf("insert agents: %w", e)
-				return
-			}
-		} else {
-			if _, e := tx.Exec(`INSERT INTO `+t+` SELECT * FROM jsonb_populate_recordset(NULL::`+t+`, $1::jsonb)`, js); e != nil {
-				err = fmt.Errorf("insert %s: %w", t, e)
-				return
+		for _, js := range batches {
+			if t == "agents" {
+				// 打破环：先插 agents 但 current_prompt_id 置空，稍后回填。
+				if _, e := tx.Exec(`INSERT INTO agents SELECT * FROM jsonb_populate_recordset(NULL::agents,
+					(SELECT COALESCE(jsonb_agg(e || '{"current_prompt_id":null}'::jsonb), '[]'::jsonb)
+					 FROM jsonb_array_elements($1::jsonb) e))`, js); e != nil {
+					err = fmt.Errorf("insert agents: %w", e)
+					return
+				}
+			} else {
+				if _, e := tx.Exec(`INSERT INTO `+t+` SELECT * FROM jsonb_populate_recordset(NULL::`+t+`, $1::jsonb)`, js); e != nil {
+					err = fmt.Errorf("insert %s: %w", t, e)
+					return
+				}
 			}
 		}
 		var n int
