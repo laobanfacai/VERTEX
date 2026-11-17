@@ -2902,6 +2902,29 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     const items = mockActivity.filter((item) => item.seq > since).slice(0, limit);
     return { items, cursor: items.length ? items[items.length - 1].seq : since };
   }
+  if (path === "/exploration/activity/history") {
+    // 倒序分页历史:before=0 → 最新一页;before=<seq> → 更旧一页。
+    // session: all=全部 lane 合并 | main=主 Agent | plan=规划 | intent:<id>=单意图。
+    const before = Number(q.get("before") ?? 0);
+    const limit = Math.max(1, Number(q.get("limit") ?? 200));
+    const session = q.get("session") ?? "all";
+    const bySession = (a: (typeof mockActivity)[number]) => {
+      if (session === "all") return true;
+      if (session === "main") return a.worker === "mainagent";
+      if (session === "plan") return a.worker === "planner";
+      if (session.startsWith("intent:")) return String(a.intent_id ?? "") === session.slice("intent:".length);
+      return true;
+    };
+    const sorted = mockActivity.filter(bySession).sort((a, b) => a.seq - b.seq);
+    const upto = before > 0 ? sorted.filter((a) => a.seq < before) : sorted;
+    const page = upto.slice(-limit);
+    return {
+      items: page,
+      snapshot_cursor: sorted.length ? sorted[sorted.length - 1].seq : 0,
+      earliest_cursor: page.length ? page[0].seq : 0,
+      has_more: upto.length > page.length,
+    };
+  }
   if (seg[0] === "exploration" && seg[1] === "activity" && seg.length === 3) {
     const a = mockActivity.find((x) => x.seq === Number(seg[2]));
     return { detail: a?.detail ?? a?.summary ?? "" };

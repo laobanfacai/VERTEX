@@ -77,9 +77,11 @@ import { OverviewTab } from "./_tabs/overview-tab";
 import { ReportTab } from "./_tabs/report-tab";
 import { RetestsTab } from "./_tabs/retests-tab";
 import { SessionsTab } from "./_tabs/sessions-tab";
+import { TrajectoryTab } from "./_tabs/trajectory-tab";
 
 const TABS = [
   { value: "sessions", label: "会话" },
+  { value: "trajectory", label: "执行轨迹" },
   { value: "overview", label: "总览" },
   { value: "graph", label: "探索链路" },
   { value: "attack", label: "攻击路径" },
@@ -555,6 +557,9 @@ function TaskDetailInner() {
       <div className="flex-1 p-4 lg:p-6">
         <TabsContent value="sessions" className="mt-0">
           <SessionsTab taskId={id} />
+        </TabsContent>
+        <TabsContent value="trajectory" className="mt-0">
+          {tab === "trajectory" && <TrajectoryTab taskId={id} />}
         </TabsContent>
         <TabsContent value="overview" className="mt-0">
           <OverviewTab taskId={id} />

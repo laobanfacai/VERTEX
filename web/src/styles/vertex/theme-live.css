@@ -1,0 +1,156 @@
+/* =========================================================================
+   VERTEX — "Live Activity" skin (可选主题)
+   Opt-in only. Mounted by (main)/layout via <html data-vx-skin="live">.
+   Rebinds the fixed graphite primitives + shape + shadow tokens that the
+   semantic layer (tokens.css) already points at, so every surface that reads
+   --background / --card / --vx-graphite-* / --vx-r-* inherits the new look
+   without touching a single component. Removing the attribute restores the
+   stock graphite instrument 1:1 — fully reversible, no API/data change.
+
+   Aesthetic source: ai-app-widgets (graphite stage #1D1D20, near-black rounded
+   cards #050506, hairline inner highlight + soft drop shadow, one accent per
+   module, tabular hero numerals, shimmer progress).
+   ========================================================================= */
+
+html.od-shell[data-vx-skin="live"],
+.dark[data-vx-skin="live"] {
+  /* ---- stage + card primitives (re-point the fixed graphite ramp) ------ */
+  --vx-graphite-0: #050506; /* sidebar / deepest */
+  --vx-graphite-1: #1d1d20; /* app stage */
+  --vx-graphite-2: #050506; /* cards sit darker than the stage */
+  --vx-graphite-3: #121214;
+  --vx-graphite-4: #1b1b1f;
+  --vx-graphite-5: #2a2a30;
+
+  --vx-bone: #f4f5f7;
+  --vx-bone-2: #a6a8ae;
+  --vx-steel: #a6a8ae;
+  --vx-steel-2: #6e7076;
+
+  /* chartreuse signal — keep its meaning (machine acting / primary) */
+  --vx-signal: #b6f03a;
+  --vx-signal-2: #a6e02f;
+  --vx-signal-ink: #0a0f04;
+  --vx-signal-wash: rgba(182, 240, 58, 0.1);
+
+  /* per-module accents (used by .vx-accent-* helpers below) */
+  --vx-acc-blue: #4c8dff;
+  --vx-acc-violet: #a78bfa;
+  --vx-acc-orange: #fb923c;
+  --vx-acc-teal: #2dd4bf;
+  --vx-acc-amber: #f5c451;
+  --vx-acc-pink: #f472b6;
+  --vx-acc-mint: #6ee7a8;
+
+  /* hairlines on near-black read a touch brighter */
+  --vx-line: rgba(255, 255, 255, 0.075);
+  --vx-line-2: rgba(255, 255, 255, 0.14);
+  --vx-line-3: rgba(255, 255, 255, 0.22);
+
+  /* ---- shape — the signature pillowy cards ----------------------------- */
+  --vx-r-xs: 10px;
+  --vx-r-sm: 14px;
+  --vx-r-md: 20px;
+  --vx-r-lg: 26px;
+  --radius: 1.25rem;
+
+  /* ---- the Live Activity float: inner highlight + deep soft drop ------- */
+  --vx-shadow-float:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 28px 70px -30px rgba(0, 0, 0, 0.85), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* The stage gets a top-down vignette so the floating cards read as lifted. */
+html.od-shell[data-vx-skin="live"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(130% 110% at 50% 0%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
+}
+
+/* ---- Cards float on near-black with the hairline + soft shadow --------- */
+html.od-shell[data-vx-skin="live"] .vx-panel,
+html.od-shell[data-vx-skin="live"] .vx-glass {
+  background: var(--vx-graphite-2);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-r-lg);
+  box-shadow: var(--vx-shadow-float);
+  backdrop-filter: none;
+}
+html.od-shell[data-vx-skin="live"] .vx-panel {
+  background: linear-gradient(180deg, #08080a, #050506);
+}
+
+/* Panel footers lose the heavy top rule; the card edge already divides. */
+html.od-shell[data-vx-skin="live"] .vx-panel__foot {
+  border-top-color: var(--vx-line);
+}
+
+/* ---- Hero / readout numerals: mono, tabular, tight -------------------- */
+html.od-shell[data-vx-skin="live"] .vx-readout__value,
+html.od-shell[data-vx-skin="live"] .vx-total,
+html.od-shell[data-vx-skin="live"] .vx-metric__num {
+  font-family: var(--vx-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+/* ---- Primary CTA becomes the solid signal pill ----------------------- */
+html.od-shell[data-vx-skin="live"] .vx-cta {
+  border-radius: 999px;
+  background: var(--vx-signal);
+  color: var(--vx-signal-ink);
+  border: none;
+  box-shadow:
+    0 0 0 1px rgba(182, 240, 58, 0.3),
+    0 8px 24px -10px rgba(182, 240, 58, 0.45);
+}
+
+/* ---- Shimmer progress — a signal sweep for anything "in motion" ------- */
+html.od-shell[data-vx-skin="live"] .vx-shimmer {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+html.od-shell[data-vx-skin="live"] .vx-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(182, 240, 58, 0.85), transparent);
+  animation: vx-shimmer-slide 1.6s var(--vx-ease-in-out) infinite;
+}
+@keyframes vx-shimmer-slide {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+/* ---- Per-module accent helpers (opt-in class on a card) --------------- */
+html.od-shell[data-vx-skin="live"] .vx-accent-blue {
+  --vx-signal: var(--vx-acc-blue);
+}
+html.od-shell[data-vx-skin="live"] .vx-accent-violet {
+  --vx-signal: var(--vx-acc-violet);
+}
+html.od-shell[data-vx-skin="live"] .vx-accent-orange {
+  --vx-signal: var(--vx-acc-orange);
+}
+html.od-shell[data-vx-skin="live"] .vx-accent-teal {
+  --vx-signal: var(--vx-acc-teal);
+}
+html.od-shell[data-vx-skin="live"] .vx-accent-amber {
+  --vx-signal: var(--vx-acc-amber);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.od-shell[data-vx-skin="live"] .vx-shimmer::after {
+    animation: none;
+  }
+}

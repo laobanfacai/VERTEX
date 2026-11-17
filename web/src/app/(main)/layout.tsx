@@ -14,6 +14,7 @@ import {
   type SidebarVariant,
 } from "@/lib/preferences/layout";
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
+import { applySkin, readSkin } from "@/lib/preferences/skin";
 import { cn } from "@/lib/utils";
 
 import { MainContent } from "./_components/main-content";
@@ -52,6 +53,9 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
     // `dark` is added alongside `od-shell` so legacy `dark:` utility variants
     // resolve consistently while the dossier skin rebinds the semantic tokens.
     document.documentElement.classList.add("od-shell", "dark");
+    // Restore the saved UI skin (graphite ⇄ live). Visual only — toggles a
+    // `data-vx-skin` attribute the vertex stylesheet keys off; no data change.
+    applySkin(readSkin());
     return () => document.documentElement.classList.remove("od-shell", "dark");
   }, []);
 

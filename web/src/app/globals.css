@@ -19,6 +19,7 @@
 @import "../styles/vertex/fx.css";
 @import "../styles/vertex/motion.css";
 @import "../styles/vertex/bold.css";
+@import "../styles/vertex/theme-live.css";
 
 @custom-variant dark (&:is(.dark *));
 

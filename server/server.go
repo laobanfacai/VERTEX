@@ -3011,6 +3011,10 @@ func parseActivitySession(sess string) (db.ActivitySessionFilter, bool) {
 	case sess == "" || sess == "main":
 		// bare "main" = the current segment; caller resolves MainSeg via the store.
 		return db.ActivitySessionFilter{Main: true}, true
+	case sess == "all":
+		// 零值过滤器 = 整个任务全部 lane 合并(见 ActivitySessionFilter.cond 的 default 分支)。
+		// 供「执行轨迹」页把 mainagent/planner/各 work#N 汇成单一时间线。
+		return db.ActivitySessionFilter{}, true
 	case strings.HasPrefix(sess, "main:"):
 		seg, err := strconv.Atoi(strings.TrimPrefix(sess, "main:"))
 		if err != nil || seg < 0 {

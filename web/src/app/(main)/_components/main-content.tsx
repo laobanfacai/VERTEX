@@ -17,6 +17,7 @@ import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 import { AccountSwitcher } from "./sidebar/account-switcher";
 import { LayoutControls } from "./sidebar/layout-controls";
 import { SearchDialog } from "./sidebar/search-dialog";
+import { SkinSwitcher } from "./sidebar/skin-switcher";
 import { ThemeSwitcher } from "./sidebar/theme-switcher";
 import { LanguageSwitcher } from "./sidebar/language-switcher";
 
@@ -133,6 +134,7 @@ export function MainContent({ children }: { children: ReactNode }) {
             <span className="vx-topbar__tools">
               <LayoutControls />
               <LanguageSwitcher />
+              <SkinSwitcher />
               <ThemeSwitcher />
             </span>
             <AccountSwitcher users={[currentUser]} />
