@@ -10,7 +10,9 @@ const isMock = process.env.NEXT_PUBLIC_MOCK === "1";
 const nextConfig = {
   // 避免父目录的 lockfile 影响根目录推断及资源路径生成。
   turbopack: { root: fileURLToPath(new URL(".", import.meta.url)) },
-  reactCompiler: true,
+  // React Compiler 默认开启;内存吃紧的构建机可用 NO_REACT_COMPILER=1 临时关掉以降低编译
+  // 峰值内存(仅影响自动 memo 优化,不改变功能)。默认保持开启。
+  reactCompiler: process.env.NO_REACT_COMPILER !== "1",
   // 允许从局域网 IP 访问 dev 资源（HMR），按需增删。
   // dev 阶段放开任意 IPv4 来源访问 /_next/* 与 HMR（局域网 IP 变动也不受影响）。
   // 注意：Next 出于安全禁止裸 "*"，需用分段通配；"*.*.*.*" 匹配任意 IPv4。

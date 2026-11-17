@@ -51,6 +51,7 @@ type TaskDTO struct {
 	GoalsTotal         int                `json:"goals_total"`
 	GoalsMet           int                `json:"goals_met"`
 	InFlight           int                `json:"in_flight"`                // 运行中 Worker 数（state=running 的意图）
+	EngineMode         string             `json:"engine_mode,omitempty"`    // 列表用:引擎真实态 exploring|idle|stalled|paused;空=用 status
 	Findings           FindingSeverityDTO `json:"findings"`                 // 该任务已登记的漏洞数（findings 表，按严重度分档）
 	LLMProfileID       *int64             `json:"llm_profile_id,omitempty"` // LLM profile used for this task; nil = default
 	LLMProfileIDs      []int64            `json:"llm_profile_ids"`

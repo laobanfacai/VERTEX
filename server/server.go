@@ -786,7 +786,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
 	mux.HandleFunc("GET /api/tasks/{id}/attack-paths", s.attackPathsByID)
 	mux.HandleFunc("GET /api/tasks/{id}/exploit-chains", s.exploitChainsByID)
-	mux.HandleFunc("POST /api/tasks/{id}/exploit-chains/verify", s.exploitChainVerify) // 把一条利用链交回 agent 实打验证
+	mux.HandleFunc("POST /api/tasks/{id}/exploit-chains/verify", s.exploitChainVerify)  // 把一条利用链交回 agent 实打验证
 	mux.HandleFunc("GET /api/tasks/{id}/attack-graph", s.attackGraphByID)               // A1 多父血缘图
 	mux.HandleFunc("GET /api/tasks/{id}/loot", s.taskLoot)                              // D1 战利品库
 	mux.HandleFunc("POST /api/tasks/{id}/loot", s.taskLoot)                             // D1 战利品库
@@ -1295,6 +1295,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 		dto.GoalsTotal = metric.Goals.Total
 		dto.GoalsMet = metric.Goals.Met
 		dto.InFlight = metric.RunningIntents
+		dto.EngineMode = s.resolvedEngineMode(t, dto.InFlight, dto.LastActivity)
 		dto.Findings = FindingSeverityDTO{
 			Critical: metric.Findings.Critical,
 			High:     metric.Findings.High,
@@ -1327,6 +1328,31 @@ func (s *Server) resolvedTaskStatus(t *Task) string {
 	default:
 		return "created"
 	}
+}
+
+// resolvedEngineMode 报告任务的**真实执行态**,给列表区分「真·运行中(有 worker 在跑)」
+// 「引擎挂着但没活(idle)」「停滞(有在跑意图但长时间无 LLM 调用)」。只有当
+// resolvedTaskStatus=="running"(引擎 loop 已挂)时才有意义;其余返回 "" 让前端回落到 status。
+// 与 /active_task 的 engine_mode 口径一致,但逐任务、按列表已算好的 in_flight/last_activity 计算,
+// 零额外查询。
+func (s *Server) resolvedEngineMode(t *Task, inFlight int, lastActivity int64) string {
+	if t == nil {
+		return ""
+	}
+	if t.lifecycleSnapshot().Paused || s.engine.IsPaused(t.ID) {
+		return "paused"
+	}
+	// 引擎 loop 未挂(created/terminal/queued)—— 列表直接用 status,不标引擎态。
+	if !(s.engine.ReadyFor(t) && s.engine.Started(t.ID)) {
+		return ""
+	}
+	if inFlight <= 0 {
+		return "idle" // 引擎挂着但没有在跑的意图=空闲,不是真运行
+	}
+	if s.engine.ActiveLLMCalls(t.ID) == 0 && lastActivity > 0 && time.Now().Unix()-lastActivity > 120 {
+		return "stalled" // 有在跑意图却长时间没有 LLM 调用=卡住
+	}
+	return "exploring"
 }
 
 func (s *Server) setActive(w http.ResponseWriter, r *http.Request) {
@@ -1519,6 +1545,15 @@ func (s *Server) rerunBlocked(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Printf("[task] #%s 批量重开 %d 条 blocked 意图", t.ID, n)
+	} else if !isTerminalStatus(t.lifecycleSnapshot().Status) {
+		// 没有 blocked 可重开时,此按钮退化为「唤醒」:nudge 一个已空闲(planner 跑完一轮没产出、
+		// 只等 10min 心跳)的任务立刻重规划。admitTask(resume) 对已准入任务是幂等 wake-up。
+		queued, err = s.admitTask(t, "resume")
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		log.Printf("[task] #%s 无 blocked 可重开,已唤醒 planner", t.ID)
 	}
 	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": n, "queued": queued})
 }

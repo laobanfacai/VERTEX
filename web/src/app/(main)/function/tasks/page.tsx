@@ -33,6 +33,7 @@ import {
   PinOffIcon,
   PlayIcon,
   PlusIcon,
+  RotateCwIcon,
   SaveIcon,
   SearchIcon,
   SlidersHorizontalIcon,
@@ -248,6 +249,7 @@ const UNCATEGORIZED_VALUE = "uncategorized";
 // 两边不会出现一个可点、另一个不可点的分歧。
 const PAUSABLE_STATUSES = new Set<TaskStatus>(["created", "queued", "running"]);
 const ARCHIVABLE_STATUSES = new Set<TaskStatus>(["paused", "done", "failed", "timeout"]);
+const TERMINAL_TASK_STATUSES = new Set<TaskStatus>(["done", "failed", "timeout"]);
 
 function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
   if (status === "paused") return "resume";
@@ -558,6 +560,27 @@ export default function TasksPage() {
         toast.error(`${action === "pause" ? "暂停" : "继续"}失败：${(e as Error).message}`);
       } finally {
         // 无论成败都刷新:失败多半是状态已变化,重新拉取才能让按钮回到正确形态。
+        lastRef.current = "";
+        load();
+      }
+    },
+    [load],
+  );
+
+  // wakeTask 唤醒/重跑被阻:把本任务全部 blocked 意图置回 open 并复活;若没有 blocked,
+  // 退化为唤醒一个空闲(planner 跑完一轮没产出、只等心跳)的任务立刻重规划。
+  const wakeTask = React.useCallback(
+    async (task: Task) => {
+      try {
+        const result = await api.rerunBlocked(task.id);
+        toast.success(
+          result.reopened > 0
+            ? `任务 #${task.id} 已重开 ${result.reopened} 条被阻意图${result.queued ? "，已进入队列" : ""}`
+            : `任务 #${task.id} 无被阻意图，已唤醒重新规划${result.queued ? "，已进入队列" : ""}`,
+        );
+      } catch (e) {
+        toast.error(`唤醒失败：${(e as Error).message}`);
+      } finally {
         lastRef.current = "";
         load();
       }
@@ -993,6 +1016,7 @@ export default function TasksPage() {
                       nowSec={task.status === "running" ? nowSec : 0}
                       onDelete={deleteTask}
                       onControl={controlTask}
+                      onWake={wakeTask}
                       onRename={renameTask}
                       onTogglePinned={toggleTaskPinned}
                       onArchive={queueTaskArchive}
@@ -1168,6 +1192,7 @@ const TaskRow = React.memo(function TaskRow({
   nowSec,
   onDelete,
   onControl,
+  onWake,
   onRename,
   onTogglePinned,
   onArchive,
@@ -1178,6 +1203,7 @@ const TaskRow = React.memo(function TaskRow({
   nowSec: number;
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
   onControl: (id: string, action: "pause" | "resume") => Promise<void>;
+  onWake: (task: Task) => Promise<void>;
   onRename: (task: Task, name: string) => Promise<void>;
   onTogglePinned: (task: Task) => Promise<void>;
   onArchive: (task: Task) => Promise<void>;
@@ -1216,7 +1242,13 @@ const TaskRow = React.memo(function TaskRow({
         {task.goal}
       </TableCell>
       <TableCell>
-        <StatusBadge domain="task" value={task.status} dot />
+        {task.status === "running" && (task.engine_mode === "idle" || task.engine_mode === "stalled") ? (
+          // 任务生命周期是「运行中」(引擎 loop 挂着),但引擎其实空闲/停滞——列表如实标注,
+          // 免得满屏「运行中」却没有任何 worker 在跑。真在跑(exploring)时仍走 task 域的「运行中」。
+          <StatusBadge domain="engine" value={task.engine_mode} dot />
+        ) : (
+          <StatusBadge domain="task" value={task.status} dot />
+        )}
       </TableCell>
       <TableCell className="text-muted-foreground text-center text-xs tabular-nums">
         {typeof task.goals_total === "number" && task.goals_total > 0 ? (
@@ -1293,6 +1325,7 @@ const TaskRow = React.memo(function TaskRow({
             </Link>
           </Button>
           <TaskControlButton task={task} onControl={onControl} />
+          <TaskWakeAction task={task} onWake={onWake} />
           <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
           <TaskArchiveAction task={task} onArchive={onArchive} />
           <DeleteTaskDialog task={task} onDelete={onDelete} />
@@ -1465,6 +1498,35 @@ function TaskControlButton({
       }}
     >
       {taskControlIcon(pending, action)}
+    </Button>
+  );
+}
+
+// TaskWakeAction 行内「唤醒/重跑被阻」:把本任务全部 blocked 意图置回 open 并复活引擎;
+// 没有 blocked 时退化为唤醒一个空闲(planner 跑完一轮没产出、只等 10min 心跳)的任务立刻
+// 重规划。只对未终态任务可用;终态任务用「继续」。
+function TaskWakeAction({ task, onWake }: { task: Task; onWake: (task: Task) => Promise<void> }) {
+  const [pending, setPending] = React.useState(false);
+  const terminal = TERMINAL_TASK_STATUSES.has(task.status);
+  const disabled = terminal || task.queued || pending;
+  const title = terminal ? "终态任务请用「继续」" : task.queued ? "排队中无需唤醒" : "唤醒 / 重跑被阻意图";
+  return (
+    <Button
+      size="icon"
+      variant="ghost"
+      aria-label="唤醒 / 重跑被阻意图"
+      title={title}
+      disabled={disabled}
+      onClick={async () => {
+        setPending(true);
+        try {
+          await onWake(task);
+        } finally {
+          setPending(false);
+        }
+      }}
+    >
+      {pending ? <Spinner /> : <RotateCwIcon />}
     </Button>
   );
 }
