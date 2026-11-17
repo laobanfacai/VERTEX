@@ -23,6 +23,7 @@ import type {
   ArchiveBatchItem,
   Asset,
   AssetAuthHealth,
+  IntranetCredential,
   AssetInterceptRule,
   AssetInterceptRuleInput,
   Audit,
@@ -849,6 +850,11 @@ export const api = {
   assetCounts: (taskId = "") =>
     get<Record<string, number>>(`/assets/counts${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ""}`),
   assetAuthHealth: () => get<{ items: AssetAuthHealth[] }>("/assets/auth-health").then((r) => r?.items ?? []),
+  // 内网（RFC1918）资产上的脱敏凭据关系（discovered/verified，secret 不下发）。
+  intranetCredentials: (companyId: number | string = "", limit = 50, offset = 0) =>
+    get<{ count: number; total: number; credentials: IntranetCredential[] }>(
+      `/credentials/intranet?company_id=${encodeURIComponent(String(companyId || 0))}&limit=${limit}&offset=${offset}`,
+    ).then((r) => ({ credentials: r?.credentials ?? [], total: r?.total ?? r?.count ?? 0 })),
   deleteAssets: (ids: number[]) =>
     http<{ deleted: number }>("/assets", { method: "DELETE", body: JSON.stringify({ ids }) }),
   // task-scoped view of the same endpoint — server-side paginated like `assets`

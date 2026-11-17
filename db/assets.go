@@ -781,6 +781,11 @@ RETURNING id`,
 		return 0, err
 	}
 
+	// 兼容入口：auth 入参登记为当前资产的 discovered 凭据关系。
+	if err := s.recordDiscoveredAuth(id, serviceName, req.Auth); err != nil {
+		return 0, err
+	}
+
 	// side effects: register root_domain + subdomain as their own assets too
 	s.linkHostAssets(domain, rootDomain, req.TaskID)
 	if req.IP != "" {
@@ -913,6 +918,11 @@ RETURNING id`,
 		csegVal, authJSON, companyID, taskIDs,
 	).Scan(&id)
 	if err != nil {
+		return 0, err
+	}
+
+	// 兼容入口：auth 入参登记为当前资产的 discovered 凭据关系。
+	if err := s.recordDiscoveredAuth(id, serviceName, req.Auth); err != nil {
 		return 0, err
 	}
 
@@ -1090,7 +1100,14 @@ LIMIT $2 OFFSET $3`, typ, limit, offset)
 		return nil, err
 	}
 	defer rows.Close()
-	return scanAssets(rows)
+	assets, err := scanAssets(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.populateAuth(assets); err != nil {
+		return nil, err
+	}
+	return assets, nil
 }
 
 // CountByType returns the total number of assets of a type (for server-side pagination).
@@ -1125,7 +1142,14 @@ FROM assets WHERE company_id = $1`
 		return nil, err
 	}
 	defer rows.Close()
-	return scanAssets(rows)
+	assets, err := scanAssets(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.populateAuth(assets); err != nil {
+		return nil, err
+	}
+	return assets, nil
 }
 
 func (s *AssetStore) CountByCompany(companyID int64, typ string) (int, error) {
@@ -1181,6 +1205,9 @@ FROM assets WHERE $1 = ANY(task_ids)`
 	if err != nil {
 		return nil, err
 	}
+	if err := s.populateAuth(assets); err != nil {
+		return nil, err
+	}
 	if err := s.hydrateTaskAssetSources(taskID, assets); err != nil {
 		return nil, err
 	}
@@ -1221,6 +1248,7 @@ func (s *AssetStore) DeleteByTaskID(taskID int64) (int64, error) {
 	if _, err := s.db.Exec(`UPDATE assets SET task_ids = array_remove(task_ids, $1) WHERE $1 = ANY(task_ids)`, taskID); err != nil {
 		return deleted, err
 	}
+	_, _ = s.Credentials().PruneOrphaned()
 	return deleted, nil
 }
 
@@ -1382,7 +1410,14 @@ func (s *AssetStore) GetByIDs(ids []int64) ([]*Asset, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanAssets(rows)
+	assets, err := scanAssets(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.populateAuth(assets); err != nil {
+		return nil, err
+	}
+	return assets, nil
 }
 
 // DeleteByCompanyID hard-deletes all assets belonging to a company. Returns rows deleted.
@@ -1391,6 +1426,7 @@ func (s *AssetStore) DeleteByCompanyID(companyID int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	_, _ = s.Credentials().PruneOrphaned()
 	return res.RowsAffected()
 }
 
@@ -1423,7 +1459,11 @@ RETURNING type`, h)
 		}
 		counts[t]++
 	}
-	return counts, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_, _ = s.Credentials().PruneOrphaned()
+	return counts, nil
 }
 
 // DeleteByIDs hard-deletes assets by their IDs. Returns the number of rows deleted.
@@ -1441,6 +1481,7 @@ func (s *AssetStore) DeleteByIDs(ids []int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	_, _ = s.Credentials().PruneOrphaned()
 	return res.RowsAffected()
 }
 

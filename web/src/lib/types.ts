@@ -398,6 +398,40 @@ export interface TaskAssetView {
 // ---- New unified asset model (new backend) ----
 export type NewAssetType = "root_domain" | "ip" | "subdomain" | "app" | "service" | "endpoint";
 
+// AssetAuthItem 是资产凭据的脱敏投影（relation 区分发现/认证两种关系；secret 永不下发）。
+//   - discovered：凭据在该资产上被发现（description = 发现来源）。
+//   - verified：凭据在该资产认证成功（description = 认证证据）。
+export interface AssetAuthItem {
+  id?: number;
+  type?: string;
+  username?: string;
+  domain?: string;
+  relation?: "discovered" | "verified" | string;
+  target?: string;
+  description?: string;
+  created_at?: string;
+  last_seen?: string;
+}
+
+// IntranetCredential 是内网（RFC1918）资产凭据表的一行：脱敏凭据关系 + 所在资产/企业投影。
+export interface IntranetCredential {
+  id: number;
+  type: string;
+  username: string;
+  domain: string;
+  relation: "discovered" | "verified" | string;
+  target: string;
+  source: string;
+  evidence: string;
+  asset_id: number;
+  asset_ip: string;
+  asset_domain?: string;
+  company_id?: number;
+  company_name?: string;
+  created_at: string;
+  last_seen: string;
+}
+
 export interface Asset {
   id: number;
   type: NewAssetType;
@@ -426,7 +460,7 @@ export interface Asset {
   content_length?: number;
   page_title?: string;
   technologies?: string[];
-  auth?: Record<string, unknown>[];
+  auth?: AssetAuthItem[];
   method?: string;
   params?: Record<string, unknown>[];
   extra?: Record<string, unknown>;

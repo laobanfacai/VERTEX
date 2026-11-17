@@ -60,7 +60,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
-import type { Asset, AssetAuthHealth, Company, CompanyScopeRule } from "@/lib/types";
+import type { Asset, AssetAuthHealth, Company, CompanyScopeRule, IntranetCredential } from "@/lib/types";
+import { INTRANET_CREDENTIALS_UI } from "@/lib/feature-flags";
 import { cn } from "@/lib/utils";
 
 const METHOD_COLOR: Record<string, string> = {
@@ -105,7 +106,15 @@ const TABS: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "app", label: "应用", icon: SmartphoneIcon },
   { key: "service", label: "服务", icon: LayoutTemplateIcon },
   { key: "endpoint", label: "接口", icon: LinkIcon },
+  ...(INTRANET_CREDENTIALS_UI ? [{ key: "intranet", label: "内网凭据", icon: KeyRoundIcon }] : []),
 ];
+
+// fmtCredTime renders a UTC ISO timestamp in the user's locale, falling back to the raw value.
+function fmtCredTime(v?: string): string {
+  if (!v) return "—";
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleString();
+}
 
 export default function AssetsPage() {
   const [rows, setRows] = React.useState<Asset[]>([]);
@@ -122,16 +131,25 @@ export default function AssetsPage() {
   const [refreshKey, setRefreshKey] = React.useState(0);
   const assetsRequestRef = React.useRef(0);
   const [rowsTab, setRowsTab] = React.useState("");
+  const [credRows, setCredRows] = React.useState<IntranetCredential[]>([]);
   const [authHealth, setAuthHealth] = React.useState<Record<string, AssetAuthHealth>>({});
 
   React.useEffect(() => {
     let active = true;
-    const load = () => api.assetAuthHealth().then((items) => {
-      if (active) setAuthHealth(Object.fromEntries(items.map((item) => [`${item.asset_id}:${item.auth_index}`, item])));
-    }).catch(() => {});
+    const load = () =>
+      api
+        .assetAuthHealth()
+        .then((items) => {
+          if (active)
+            setAuthHealth(Object.fromEntries(items.map((item) => [`${item.asset_id}:${item.auth_index}`, item])));
+        })
+        .catch(() => {});
     void load();
     const timer = setInterval(load, 30_000);
-    return () => { active = false; clearInterval(timer); };
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
 
   // asset selection & delete
@@ -265,9 +283,21 @@ export default function AssetsPage() {
     const offset = page * size;
     const run = async () => {
       try {
+        if (tab === "intranet") {
+          // 内网凭据不走资产 DSL：按分页拉取 RFC1918 资产上的脱敏凭据关系。
+          const r = await api.intranetCredentials("", size, offset);
+          if (assetsRequestRef.current !== request) return;
+          setCredRows(r.credentials);
+          setRows([]);
+          setRowsTab(tab);
+          setTotal(r.total);
+          setDslError("");
+          return;
+        }
         const r = dsl ? await api.searchAssets(dsl, tab, size, offset) : await api.assets(tab, size, offset);
         if (assetsRequestRef.current !== request) return;
         setRows(r.assets);
+        setCredRows([]);
         setRowsTab(tab);
         setTotal(r.total);
         setDslError("");
@@ -664,15 +694,33 @@ export default function AssetsPage() {
                     {(a.auth ?? []).length === 0 ? (
                       <span className="text-xs text-muted-foreground">—</span>
                     ) : (
-                      (a.auth ?? []).map((authItem, i) => {
-                        const item = authItem as Record<string, string>;
+                      (a.auth ?? []).map((item, i) => {
                         const label = item.type || item.username || "认证";
                         const warning = authHealth[`${a.id}:${i}`];
+                        const verified = item.relation === "verified";
                         return (
-                          <span key={i} className="inline-flex items-center gap-1 text-[11px]">
-                            <KeyRoundIcon className="size-3 text-muted-foreground" />
+                          <span
+                            key={i}
+                            className="inline-flex items-center gap-1 text-[11px]"
+                            title={item.description || undefined}
+                          >
+                            <KeyRoundIcon
+                              className={cn("size-3", verified ? "text-green-600" : "text-muted-foreground")}
+                            />
                             <span className="font-mono">{label}</span>
-                            {warning && <span title={`近 24 小时收到 ${warning.recent_count} 次 401/403，请人工复核；这不代表凭据已过期。`} className="rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400">复核 {warning.recent_count}</span>}
+                            {verified && (
+                              <span className="rounded bg-green-600/15 px-1 text-[10px] text-green-700 dark:text-green-400">
+                                已认证
+                              </span>
+                            )}
+                            {warning && (
+                              <span
+                                title={`近 24 小时收到 ${warning.recent_count} 次 401/403，请人工复核；这不代表凭据已过期。`}
+                                className="rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400"
+                              >
+                                复核 {warning.recent_count}
+                              </span>
+                            )}
                           </span>
                         );
                       })
@@ -745,6 +793,113 @@ export default function AssetsPage() {
             ))}
           </AssetCard>
         </TabsContent>
+
+        {/* 内网凭据：RFC1918 资产上的 discovered/verified 关系（secret 不下发） */}
+        {INTRANET_CREDENTIALS_UI && (
+          <TabsContent value="intranet" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
+            <Card className="flex min-h-0 flex-1 flex-col overflow-auto py-0">
+              <div className="min-h-0 flex-1 overflow-auto p-4">
+                {rowsTab !== "intranet" ? (
+                  <div className="py-12 text-center text-sm text-muted-foreground">加载中…</div>
+                ) : credRows.length === 0 ? (
+                  <div className="py-12 text-center text-sm text-muted-foreground">
+                    暂无内网凭据。凭据由 worker
+                    在内网资产上发现(record_credential)或认证成功(mark_credential_verified)后出现在此。
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border">
+                    <table className="w-full min-w-[1080px] text-sm">
+                      <thead className="bg-muted/40">
+                        <tr className="border-b text-left">
+                          <th className="px-4 py-3 font-medium">状态</th>
+                          <th className="px-4 py-3 font-medium">类型</th>
+                          <th className="px-4 py-3 font-medium">账号</th>
+                          <th className="px-4 py-3 font-medium">域</th>
+                          <th className="px-4 py-3 font-medium">目标</th>
+                          <th className="px-4 py-3 font-medium">来源 / 证据</th>
+                          <th className="px-4 py-3 font-medium">所在资产</th>
+                          <th className="px-4 py-3 font-medium">企业</th>
+                          <th className="px-4 py-3 font-medium">最近所见</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {credRows.map((cred) => (
+                          <tr
+                            key={`${cred.id}-${cred.relation}-${cred.asset_id}`}
+                            className="border-b last:border-0 hover:bg-muted/40"
+                          >
+                            <td className="px-4 py-3">
+                              {cred.relation === "verified" ? (
+                                <Badge className="bg-green-600 text-white">已认证</Badge>
+                              ) : (
+                                <Badge variant="outline">已发现</Badge>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              <Badge variant="secondary">{cred.type || "unknown"}</Badge>
+                            </td>
+                            <td className="px-4 py-3 font-mono text-xs font-medium">{cred.username || "—"}</td>
+                            <td className="px-4 py-3 font-mono text-xs">{cred.domain || "—"}</td>
+                            <td className="px-4 py-3 font-mono text-xs">{cred.target || "—"}</td>
+                            <td
+                              className="max-w-[220px] truncate px-4 py-3 text-xs text-muted-foreground"
+                              title={cred.relation === "verified" ? cred.evidence : cred.source}
+                            >
+                              {(cred.relation === "verified" ? cred.evidence : cred.source) || "—"}
+                            </td>
+                            <td className="px-4 py-3 font-mono text-xs">{cred.asset_ip || cred.asset_domain || "—"}</td>
+                            <td className="px-4 py-3">{cred.company_name || "未归属"}</td>
+                            <td className="px-4 py-3 text-xs text-muted-foreground">{fmtCredTime(cred.last_seen)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+              {rowsTab === "intranet" && total > 0 && (
+                <div className="flex shrink-0 items-center gap-3 border-t px-3 py-1.5 text-xs text-muted-foreground">
+                  <Select value={String(size)} onValueChange={(value) => setSize(Number(value))}>
+                    <SelectTrigger size="sm" className="h-7 w-24">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {[25, 50, 100, 200].map((n) => (
+                          <SelectItem key={n} value={String(n)}>
+                            {n} / 页
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <span className="tabular-nums">共 {total} 条</span>
+                  <div className="ml-auto flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={page <= 0}
+                      onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    >
+                      上一页
+                    </Button>
+                    <span className="tabular-nums">
+                      {page + 1} / {Math.max(1, Math.ceil(total / size))}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={page + 1 >= Math.ceil(total / size)}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      下一页
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Card>
+          </TabsContent>
+        )}
       </Tabs>
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>

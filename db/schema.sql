@@ -135,6 +135,40 @@ DROP TRIGGER IF EXISTS trg_asset_auth_rejections_reset ON assets;
 CREATE TRIGGER trg_asset_auth_rejections_reset AFTER UPDATE OF auth ON assets
     FOR EACH ROW EXECUTE FUNCTION clear_asset_auth_rejections_on_auth_change();
 
+-- asset_credentials：凭据身份（类型/账号/域/secret 唯一），不保存 asset_id/task_id。
+-- secret 只用于写入与去重，任何读取投影、工具输出和 API 响应都不得序列化它。
+CREATE TABLE IF NOT EXISTS asset_credentials (
+    id         BIGSERIAL PRIMARY KEY,
+    cred_type  TEXT NOT NULL DEFAULT 'unknown',
+    username   TEXT NOT NULL DEFAULT '',
+    domain     TEXT NOT NULL DEFAULT '',
+    secret     TEXT NOT NULL DEFAULT '',
+    extra      JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (cred_type, username, domain, secret)
+);
+
+-- asset_credential_links：凭据与资产的 discovered/verified 关系。
+-- discovered = 凭据在该资产上被发现；verified = 凭据在该资产认证成功。
+-- 同一凭据同一资产可同时存在两种关系，互不覆盖；认证状态只能由 verified 关系表达。
+CREATE TABLE IF NOT EXISTS asset_credential_links (
+    credential_id BIGINT NOT NULL
+        REFERENCES asset_credentials(id) ON DELETE CASCADE,
+    asset_id      BIGINT NOT NULL
+        REFERENCES assets(id) ON DELETE CASCADE,
+    relation      TEXT NOT NULL CHECK (relation IN ('discovered', 'verified')),
+    target        TEXT NOT NULL DEFAULT '',  -- 认证协议/服务，如 smb/rdp/ssh/URL
+    source        TEXT NOT NULL DEFAULT '',  -- discovered：文件、配置、内存等来源
+    evidence      TEXT NOT NULL DEFAULT '',  -- verified：认证成功的关键证据
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (credential_id, asset_id, relation)
+);
+
+CREATE INDEX IF NOT EXISTS idx_asset_credential_links_asset
+    ON asset_credential_links(asset_id, relation);
+
 CREATE TABLE IF NOT EXISTS company_scope (
     id         BIGSERIAL PRIMARY KEY,
     company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,

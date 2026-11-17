@@ -2219,6 +2219,65 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
 
   // ── assets ──
   if (path === "/assets/counts") return mockAssetCounts(q.get("task_id"));
+  if (path === "/credentials/intranet" && m === "GET") {
+    const creds = [
+      {
+        id: 9001,
+        type: "password",
+        username: "administrator",
+        domain: "CORP",
+        relation: "verified",
+        target: "smb",
+        source: "C:/Windows/Temp/cred.txt",
+        evidence: "psexec 建立 SYSTEM 会话，whoami=nt authority\\system",
+        asset_id: 3101,
+        asset_ip: "10.0.12.33",
+        asset_domain: "",
+        company_id: 1,
+        company_name: "示例企业",
+        created_at: "2026-11-17T12:00:00Z",
+        last_seen: "2026-11-17T13:20:00Z",
+      },
+      {
+        id: 9002,
+        type: "hash",
+        username: "svc_backup",
+        domain: "CORP",
+        relation: "discovered",
+        target: "",
+        source: "lsass 内存转储",
+        evidence: "",
+        asset_id: 3101,
+        asset_ip: "10.0.12.33",
+        asset_domain: "",
+        company_id: 1,
+        company_name: "示例企业",
+        created_at: "2026-11-17T12:05:00Z",
+        last_seen: "2026-11-17T12:05:00Z",
+      },
+      {
+        id: 9003,
+        type: "token",
+        username: "jenkins",
+        domain: "",
+        relation: "verified",
+        target: "http",
+        source: "config.xml",
+        evidence: "/api/json 200，返回构建任务列表",
+        asset_id: 3102,
+        asset_ip: "192.168.1.50",
+        asset_domain: "ci.corp.local",
+        company_id: 1,
+        company_name: "示例企业",
+        created_at: "2026-11-17T11:40:00Z",
+        last_seen: "2026-11-17T13:01:00Z",
+      },
+    ];
+    const limit = Number(q.get("limit") ?? 50);
+    const offset = Number(q.get("offset") ?? 0);
+    const page = creds.slice(offset, offset + limit);
+    return { count: page.length, total: creds.length, credentials: page };
+  }
   if (path === "/assets" && m === "GET") {
     const type = q.get("type") ?? "";
     const taskID = q.get("task_id");
