@@ -566,7 +566,7 @@ function TaskDetailInner() {
           <AttackPathsTab taskId={id} />
         </TabsContent>
         <TabsContent value="exploit" className="mt-0">
-          <ExploitChainsTab taskId={id} />
+          <ExploitChainsTab taskId={id} onJumpToProgress={() => setTab("sessions")} />
         </TabsContent>
         <TabsContent value="intel" className="mt-0">
           <AttackIntelTab taskId={id} />
