@@ -2016,10 +2016,14 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
   );
 }
 
+// Default to a thorough cleanup of on-disk leftovers: the task working directory
+// (uploads, command output, other artifacts) and its captured traffic are
+// pre-selected so deleting a task no longer strands files on disk by default.
+// The data-loss-heavy options (assets, findings, LLM records) stay opt-in.
 const emptyDeleteOptions = (): DeleteTaskOptions => ({
   delete_assets: false,
-  delete_traffic: false,
-  delete_files: false,
+  delete_traffic: true,
+  delete_files: true,
   delete_findings: false,
   delete_llm_records: false,
 });

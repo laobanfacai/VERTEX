@@ -194,11 +194,17 @@ func (s *Store) RecordArtifact(ctx context.Context, taskID, findingID int64, run
 	storageName := filepath.Base(tmpName)
 	item := db.TaskArtifact{TaskID: taskID, FindingID: finding, Name: name, Kind: kind, MediaType: mediaType, SizeBytes: n, SHA256: sum, SourceURL: strings.TrimSpace(sourceURL), Note: strings.TrimSpace(note)}
 	key := filepath.ToSlash(filepath.Join(fmt.Sprint(taskID), storageName))
-	rec, err := s.DB.CreateTaskArtifact(ctx, item, key)
+	rec, evicted, err := s.DB.CreateTaskArtifact(ctx, item, key)
 	if err != nil {
 		return nil, err
 	}
 	persisted = true
+	// Remove the backing files of any artifacts evicted to make room. The DB rows
+	// are already gone; a leftover file here only wastes disk, so best-effort
+	// cleanup is enough and a stray error must not fail the successful insert.
+	for _, evKey := range evicted {
+		s.removeArtifactFile(evKey)
+	}
 	// A unique exact-host match can attach data/log artifacts as soon as they are
 	// recorded. Ambiguous or missing matches stay task-scoped for manual review.
 	_, _ = s.AutoBindTaskArtifacts(ctx, taskID)
@@ -338,6 +344,45 @@ func (s *Store) OpenTaskArtifact(ctx context.Context, id int64) (*os.File, *db.T
 		return nil, nil, err
 	}
 	return f, item, nil
+}
+
+// removeArtifactFile deletes the backing file for a storage key (the
+// "<taskID>/<name>" form stored on each row), best-effort. It re-validates
+// containment under the task-artifacts root so a malformed key can never remove
+// a file outside the store. Used when CreateTaskArtifact evicts oldest rows to
+// make room: the DB row is already gone, so a failure here only leaves an
+// orphan file and must not propagate.
+func (s *Store) removeArtifactFile(storageKey string) {
+	if s == nil || strings.TrimSpace(s.Dir) == "" || strings.TrimSpace(storageKey) == "" {
+		return
+	}
+	if filepath.IsAbs(storageKey) || strings.ContainsRune(storageKey, 0) {
+		return
+	}
+	clean := filepath.Clean(filepath.FromSlash(storageKey))
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return
+	}
+	if len(strings.Split(clean, string(filepath.Separator))) != 2 {
+		return
+	}
+	root := filepath.Join(s.Dir, "task-artifacts")
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return
+	}
+	path, err := filepath.Abs(filepath.Join(rootAbs, clean))
+	if err != nil {
+		return
+	}
+	rel, err := filepath.Rel(rootAbs, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		// Leave a diagnosable trail but never fail the insert that triggered it.
+		fmt.Printf("[evidence] 淘汰旧证据附件文件失败 key=%s: %v\n", storageKey, err)
+	}
 }
 
 func (s *Store) DeleteTaskArtifact(ctx context.Context, id int64) error {
