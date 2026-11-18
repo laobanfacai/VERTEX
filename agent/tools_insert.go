@@ -659,6 +659,8 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		t.saveScript(), t.runScript(), t.pocScaffold(),
 		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
 		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),
+		// match_fingerprint：把资产指纹 product+version 接进漏洞情报闭环（版本区间裁剪 + PoC 标注），产出待验证候选短名单。
+		t.matchFingerprint(),
 		// list_findings 保留：报漏洞前先查本任务已确认漏洞，避免重复上报同一漏洞。
 		t.listFindings(),
 		t.addFinding(), t.recordFact(),
@@ -692,6 +694,8 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		t.saveScript(), t.runScript(), t.pocScaffold(),
 		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
 		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),
+		// match_fingerprint：把资产指纹 product+version 接进漏洞情报闭环（版本区间裁剪 + PoC 标注），产出待验证候选短名单。
+		t.matchFingerprint(),
 		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
 		t.expandDigest(), // cold-digest §6.1
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.addHint(), t.addIntent(),
