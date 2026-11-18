@@ -2288,6 +2288,8 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.saveScript(), t.runScript(),
 		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
 		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),
+		// match_fingerprint：把资产指纹 product+version 接进漏洞情报闭环（版本区间裁剪 + PoC 标注），产出待验证候选短名单。
+		t.matchFingerprint(),
 		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
 		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
 		t.expandDigest(),
