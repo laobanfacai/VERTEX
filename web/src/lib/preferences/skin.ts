@@ -3,7 +3,7 @@
 // `data-vx-skin` attribute on <html>, which theme-live.css keys off. No API,
 // data, or layout behaviour changes.
 
-export const VX_SKINS = ["graphite", "live"] as const;
+export const VX_SKINS = ["graphite", "live", "calm"] as const;
 export type VxSkin = (typeof VX_SKINS)[number];
 
 export const VX_SKIN_DEFAULT: VxSkin = "graphite";
@@ -12,6 +12,7 @@ const STORAGE_KEY = "vx_skin";
 export const VX_SKIN_LABELS: Record<VxSkin, string> = {
   graphite: "石墨",
   live: "实时活动",
+  calm: "静谧",
 };
 
 export function readSkin(): VxSkin {

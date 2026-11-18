@@ -1,0 +1,236 @@
+/* =========================================================================
+   VERTEX — "Calm" skin (第二主题 / ai-app-widgets calm language)
+   Opt-in only. Mounted by (main)/layout via <html data-vx-skin="calm">.
+
+   The calm sibling of the "live" skin: same ai-app-widgets lineage (graphite
+   stage, near-black rounded cards) but tuned quieter — bigger radii, more
+   whitespace, a single SOFT accent per surface (no high-sat chartreuse),
+   frosted-glass panels over a slow ambient aura, and gentle flow/breathe
+   motion. Purely presentational: re-points the fixed graphite / shape /
+   shadow tokens the semantic layer already reads, so every page + the menu
+   shell inherit it with no per-component rewrite. Remove the attribute →
+   stock graphite restored 1:1.
+   ========================================================================= */
+
+html.od-shell[data-vx-skin="calm"],
+.dark[data-vx-skin="calm"] {
+  /* ---- stage + card primitives --------------------------------------- */
+  --vx-graphite-0: #0a0a0c; /* sidebar — a touch lifted so frost reads */
+  --vx-graphite-1: #1d1d20; /* app stage */
+  --vx-graphite-2: #050506; /* cards sit darker than the stage */
+  --vx-graphite-3: #101013;
+  --vx-graphite-4: #17171b;
+  --vx-graphite-5: #26262c;
+
+  --vx-bone: #ffffff;
+  --vx-bone-2: #8e8e93;
+  --vx-steel: #8e8e93;
+  --vx-steel-2: #5c5c64;
+
+  /* soft calm green signal — primary / machine acting */
+  --vx-signal: #3fb950;
+  --vx-signal-2: #34a344;
+  --vx-signal-ink: #04130a;
+  --vx-signal-wash: rgba(63, 185, 80, 0.12);
+
+  /* per-module soft accents */
+  --vx-acc-blue: #2e9bff;
+  --vx-acc-violet: #a259ff;
+  --vx-acc-orange: #f2994a;
+  --vx-acc-teal: #2fd4c4;
+  --vx-acc-amber: #f2c94c;
+  --vx-acc-pink: #f472b6;
+  --vx-acc-mint: #6ee7a8;
+
+  /* hairlines */
+  --vx-line: rgba(255, 255, 255, 0.07);
+  --vx-line-2: rgba(255, 255, 255, 0.14);
+  --vx-line-3: rgba(255, 255, 255, 0.22);
+
+  /* ---- shape — larger, softer pillows -------------------------------- */
+  --vx-r-xs: 10px;
+  --vx-r-sm: 14px;
+  --vx-r-md: 20px;
+  --vx-r-lg: 28px;
+  --radius: 1.4rem;
+
+  /* ---- calm float: inner hairline + deep soft drop ------------------- */
+  --vx-shadow-float:
+    inset 0 0 0 0.6px rgba(255, 255, 255, 0.07), 0 16px 40px rgba(0, 0, 0, 0.46), 0 2px 6px rgba(0, 0, 0, 0.3);
+
+  /* motion knobs (respect reduced-motion below) */
+  --vx-calm-aura: 1;
+}
+
+/* ===== ambient aura — slow drifting color glow behind the grid ========= */
+html.od-shell[data-vx-skin="calm"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(620px 620px at 8% 2%, rgba(63, 185, 80, 0.14), transparent 62%),
+    radial-gradient(560px 560px at 96% 22%, rgba(46, 155, 255, 0.13), transparent 62%),
+    radial-gradient(520px 520px at 44% 108%, rgba(162, 89, 255, 0.1), transparent 62%);
+  filter: blur(8px);
+  animation: vx-calm-drift 22s var(--vx-ease-in-out) infinite;
+}
+/* top-down vignette so the floating cards read lifted */
+html.od-shell[data-vx-skin="calm"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(130% 110% at 50% 42%, transparent 58%, rgba(0, 0, 0, 0.42) 100%);
+}
+@keyframes vx-calm-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.05);
+  }
+}
+
+/* ===== Cards — frosted glass floating on near-black ===================== */
+html.od-shell[data-vx-skin="calm"] .vx-glass {
+  background: rgba(14, 14, 17, 0.62);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-r-lg);
+  box-shadow: var(--vx-shadow-float);
+  backdrop-filter: blur(26px) saturate(1.15);
+  -webkit-backdrop-filter: blur(26px) saturate(1.15);
+}
+html.od-shell[data-vx-skin="calm"] .vx-panel {
+  background: linear-gradient(180deg, #08080a, #050506);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-r-lg);
+  box-shadow: var(--vx-shadow-float);
+}
+html.od-shell[data-vx-skin="calm"] .vx-panel__foot {
+  border-top-color: var(--vx-line);
+}
+
+/* gentle flowing-light sweep over frosted panels (opt-in-safe: all .vx-glass) */
+html.od-shell[data-vx-skin="calm"] .vx-glass {
+  position: relative;
+  overflow: hidden;
+}
+html.od-shell[data-vx-skin="calm"] .vx-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 34%,
+    rgba(255, 255, 255, 0.05) 48%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.04) 52%,
+    transparent 68%
+  );
+  transform: translateX(-120%);
+  animation: vx-calm-sweep 7s var(--vx-ease-in-out) infinite;
+}
+@keyframes vx-calm-sweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  55%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+/* ===== Menu shell — frosted sidebar + hairline divider ================= */
+html.od-shell[data-vx-skin="calm"] [data-slot="sidebar-inner"] {
+  background: rgba(12, 12, 15, 0.72);
+  backdrop-filter: blur(26px) saturate(1.15);
+  -webkit-backdrop-filter: blur(26px) saturate(1.15);
+  box-shadow: inset -0.6px 0 0 var(--vx-line);
+}
+/* active nav item gets the soft signal spine */
+html.od-shell[data-vx-skin="calm"] [data-slot="sidebar-menu-button"][data-active="true"] {
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 0 0 0.6px var(--vx-line);
+  border-radius: 10px;
+}
+html.od-shell[data-vx-skin="calm"] [data-slot="sidebar-menu-button"][data-active="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 17px;
+  border-radius: 0 3px 3px 0;
+  background: var(--vx-signal);
+  box-shadow: 0 0 10px rgba(63, 185, 80, 0.6);
+}
+
+/* ===== Hero / readout numerals: mono, tabular, tight =================== */
+html.od-shell[data-vx-skin="calm"] .vx-readout__value,
+html.od-shell[data-vx-skin="calm"] .vx-total,
+html.od-shell[data-vx-skin="calm"] .vx-metric__num {
+  font-family: var(--vx-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+/* ===== Primary CTA — soft signal pill ================================== */
+html.od-shell[data-vx-skin="calm"] .vx-cta {
+  border-radius: 999px;
+  background: var(--vx-signal);
+  color: var(--vx-signal-ink);
+  border: none;
+  box-shadow:
+    0 0 0 1px rgba(63, 185, 80, 0.28),
+    0 10px 28px -12px rgba(63, 185, 80, 0.5);
+}
+
+/* ===== Shimmer progress — a soft sweep for anything in motion ========== */
+html.od-shell[data-vx-skin="calm"] .vx-shimmer {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+html.od-shell[data-vx-skin="calm"] .vx-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(63, 185, 80, 0.7), transparent);
+  animation: vx-shimmer-slide 1.8s var(--vx-ease-in-out) infinite;
+}
+
+/* ===== Per-module accent helpers ====================================== */
+html.od-shell[data-vx-skin="calm"] .vx-accent-blue {
+  --vx-signal: var(--vx-acc-blue);
+}
+html.od-shell[data-vx-skin="calm"] .vx-accent-violet {
+  --vx-signal: var(--vx-acc-violet);
+}
+html.od-shell[data-vx-skin="calm"] .vx-accent-orange {
+  --vx-signal: var(--vx-acc-orange);
+}
+html.od-shell[data-vx-skin="calm"] .vx-accent-teal {
+  --vx-signal: var(--vx-acc-teal);
+}
+html.od-shell[data-vx-skin="calm"] .vx-accent-amber {
+  --vx-signal: var(--vx-acc-amber);
+}
+
+/* ===== reduced-motion: still gorgeous, just still ===================== */
+@media (prefers-reduced-motion: reduce) {
+  html.od-shell[data-vx-skin="calm"] body::before,
+  html.od-shell[data-vx-skin="calm"] .vx-glass::after,
+  html.od-shell[data-vx-skin="calm"] .vx-shimmer::after {
+    animation: none;
+  }
+}
