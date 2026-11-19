@@ -178,6 +178,30 @@ html.od-shell [data-slot="table-cell"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* Pinned columns (e.g. the task action column) must paint the card's own
+   surface, not the flat --card token, or the sticky column reads as a darker
+   slab with a hard seam. Match the card gradient over graphite-1, and fade a
+   soft shadow onto the cells sliding under it instead of a 1px edge. */
+html.od-shell .vx-main [data-slot="table-head"].vx-sticky-col,
+html.od-shell .vx-main [data-slot="table-cell"].vx-sticky-col {
+  background: linear-gradient(180deg, oklch(1 0 0 / 0.028), oklch(1 0 0 / 0.012)), var(--vx-graphite-1);
+}
+html.od-shell .vx-main [data-slot="table-head"].vx-sticky-col::after,
+html.od-shell .vx-main [data-slot="table-cell"].vx-sticky-col::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 22px;
+  transform: translateX(-100%);
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, oklch(0 0 0 / 0.22));
+}
+html.od-shell .vx-main [data-slot="table-body"] [data-slot="table-row"]:hover .vx-sticky-col {
+  background: linear-gradient(180deg, oklch(1 0 0 / 0.063), oklch(1 0 0 / 0.047)), var(--vx-graphite-1);
+}
+
 /* ---- Tabs -------------------------------------------------------------- */
 html.od-shell [data-slot="tabs-list"] {
   border-radius: var(--vx-r-sm);

@@ -970,8 +970,8 @@ export default function TasksPage() {
                       onSort={sortTasksBy}
                     />
                     <TableHead>名称</TableHead>
-                    <TableHead>描述</TableHead>
-                    <TableHead>目标</TableHead>
+                    <TableHead className="hidden 2xl:table-cell">描述</TableHead>
+                    <TableHead className="hidden 2xl:table-cell">目标</TableHead>
                     <SortableTaskHead
                       field="status"
                       label="状态"
@@ -983,13 +983,14 @@ export default function TasksPage() {
                     <TableHead className="text-center" title="严重 / 高 / 中 / 低">
                       漏洞 <span className="text-muted-foreground font-normal">严/高/中/低</span>
                     </TableHead>
-                    <TableHead className="text-center">运行中 Worker</TableHead>
+                    <TableHead className="hidden text-center xl:table-cell">运行中 Worker</TableHead>
                     <SortableTaskHead
                       field="created"
                       label="创建时间"
                       activeField={sortField}
                       direction={sortDirection}
                       align="right"
+                      className="hidden 2xl:table-cell"
                       onSort={sortTasksBy}
                     />
                     <SortableTaskHead
@@ -998,12 +999,11 @@ export default function TasksPage() {
                       activeField={sortField}
                       direction={sortDirection}
                       align="right"
+                      className="hidden xl:table-cell"
                       onSort={sortTasksBy}
                     />
-                    <TableHead className="text-right">Token</TableHead>
-                    <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
-                      操作
-                    </TableHead>
+                    <TableHead className="hidden text-right xl:table-cell">Token</TableHead>
+                    <TableHead className="vx-sticky-col sticky right-0 z-10 text-right">操作</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1229,7 +1229,7 @@ const TaskRow = React.memo(function TaskRow({
           {taskIsPinned(task) && <PinIcon className="text-primary size-4 shrink-0" aria-label="已置顶" />}
         </div>
       </TableCell>
-      <TableCell className="text-muted-foreground max-w-40">
+      <TableCell className="text-muted-foreground hidden max-w-40 2xl:table-cell">
         <Link
           href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
           className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1238,7 +1238,7 @@ const TaskRow = React.memo(function TaskRow({
           {task.description}
         </Link>
       </TableCell>
-      <TableCell className="text-muted-foreground max-w-40 truncate" title={task.goal}>
+      <TableCell className="text-muted-foreground hidden max-w-40 truncate 2xl:table-cell" title={task.goal}>
         {task.goal}
       </TableCell>
       <TableCell>
@@ -1276,17 +1276,17 @@ const TaskRow = React.memo(function TaskRow({
           );
         })()}
       </TableCell>
-      <TableCell className="text-center text-xs tabular-nums">
+      <TableCell className="hidden text-center text-xs tabular-nums xl:table-cell">
         {task.in_flight && task.in_flight > 0 ? (
           <span className="text-foreground font-medium">{task.in_flight}</span>
         ) : (
           <span className="text-muted-foreground">0</span>
         )}
       </TableCell>
-      <TableCell className="text-muted-foreground text-right text-xs whitespace-nowrap tabular-nums">
+      <TableCell className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums 2xl:table-cell">
         {fmtDateTime(task.created_unix)}
       </TableCell>
-      <TableCell className="text-right text-xs whitespace-nowrap tabular-nums">
+      <TableCell className="hidden text-right text-xs whitespace-nowrap tabular-nums xl:table-cell">
         {(() => {
           const secs = taskDuration(task, nowSec);
           if (secs <= 0) return <span className="text-muted-foreground">—</span>;
@@ -1298,7 +1298,7 @@ const TaskRow = React.memo(function TaskRow({
         })()}
       </TableCell>
       <TableCell
-        className="text-right text-xs whitespace-nowrap tabular-nums"
+        className="hidden text-right text-xs whitespace-nowrap tabular-nums xl:table-cell"
         title={
           task.tokens
             ? `输入 ${task.tokens.input_tokens} · 缓存 ${task.tokens.cache_read_tokens} · 输出 ${task.tokens.output_tokens}`
@@ -1317,7 +1317,7 @@ const TaskRow = React.memo(function TaskRow({
           "—"
         )}
       </TableCell>
-      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
+      <TableCell className="vx-sticky-col sticky right-0 z-10 text-right">
         <div className="flex items-center justify-end gap-0.5">
           <Button size="icon" variant="ghost" asChild aria-label="查看任务详情" title="查看任务详情">
             <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}>
