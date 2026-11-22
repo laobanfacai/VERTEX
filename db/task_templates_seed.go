@@ -31,6 +31,11 @@ type taskTemplateSeed struct {
 // 的旧模版重新塞回去。以后再加内置模版，把 nkey 加进这里并把标记版本递增即可。
 var builtinTaskTemplatesV2Keys = []string{"src_authorized"}
 
+// builtinTaskTemplatesV3Keys 是 v3 增量门要补的内置模版 nkey：三个以权限获取为目标的
+// 攻防模版（生产数据库权限 / Shell 权限 / 管理员权限）。规则同 v2：只补新 nkey，不复活
+// 用户删过或改过的旧模版。
+var builtinTaskTemplatesV3Keys = []string{"db_access", "shell_access", "admin_access"}
+
 func loadTaskTemplateSeed() ([]taskTemplateSeed, error) {
 	var seed struct {
 		Templates []taskTemplateSeed `json:"templates"`
@@ -106,6 +111,18 @@ func (d *DB) seedBuiltinTaskTemplates() error {
 			return err
 		}
 		if err := d.SetSetting("task_templates_seed_v2", "true"); err != nil {
+			return err
+		}
+	}
+	if v, _, _ := d.GetSetting("task_templates_seed_v3"); v != "true" {
+		list, err := loadTaskTemplateSeed()
+		if err != nil {
+			return err
+		}
+		if err := d.insertTaskTemplateSeeds(seedTemplateSubset(list, builtinTaskTemplatesV3Keys)); err != nil {
+			return err
+		}
+		if err := d.SetSetting("task_templates_seed_v3", "true"); err != nil {
 			return err
 		}
 	}
