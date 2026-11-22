@@ -10,6 +10,7 @@ import {
   ArrowLeftIcon,
   BrainIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CopyIcon,
   Link2Icon,
@@ -45,6 +46,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Popover,
   PopoverContent,
@@ -242,6 +244,7 @@ function TaskShareControl({ task }: { task: Task }) {
   const [open, setOpen] = React.useState(false);
   const [share, setShare] = React.useState<TaskShare | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [promptOpen, setPromptOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
@@ -295,6 +298,29 @@ function TaskShareControl({ task }: { task: Task }) {
   const exportUrl = share?.path ? `${shareOrigin}${feedPathBase}/export${feedQuery}` : (share?.export ?? "");
   const exportJsonUrl = exportUrl ? `${exportUrl}&format=json` : (share?.export_json ?? "");
 
+  // 一键交给 Cursor 等外部 Agent 的提示词，内嵌真实 ZIP / feed 链接。
+  const promptText = React.useMemo(() => {
+    const zip = exportUrl || "<任务页「拉取 ZIP」链接>";
+    const feed = feedUrl || "<任务页「拉取内容」链接>";
+    return [
+      "你是一个安全测试协作 Agent。下面是一个 VERTEX 任务的只读全量导出链接（一个 zip，里面是该任务从头到尾每一步的执行记录和已发现的漏洞）。",
+      "",
+      "导出链接（ZIP）：",
+      zip,
+      "",
+      "请按步骤执行：",
+      "1. 在终端下载并解压：",
+      `   curl -s -o feed.zip '${zip}' && unzip -o feed.zip`,
+      "   解压后得到 feed.md；要完整未截断内容就在链接后加 &format=json，得到 feed.json。",
+      "2. 通读 feed：先看任务头（目标/描述/状态），再看 findings（已确认/候选漏洞），再逐条看执行步骤。",
+      "3. 总结当前进展：已确认了什么、卡在哪一步、哪些 finding 还没被利用或验证。",
+      "4. 给出「下一步」最有价值的 1-3 个动作，并说明理由（优先利用已确认的高危 finding）。",
+      "5. 只读分析，不要臆造 feed 里没有的内容；每条结论引用具体的 step seq 或 finding id。",
+      "",
+      `若任务还在跑、要增量跟进：改用 feed 链接 ${feed}，读 next_after，然后 curl '<feed链接>&after=<next_after>' 只取新增步骤，直到 has_more=false。`,
+    ].join("\n");
+  }, [exportUrl, feedUrl]);
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -337,6 +363,38 @@ function TaskShareControl({ task }: { task: Task }) {
               <Button size="sm" variant="ghost" className="self-start px-0 text-xs" onClick={() => copy(exportJsonUrl)}>
                 复制 JSON 完整版链接
               </Button>
+            </div>
+            <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPromptOpen((v) => !v)}
+                  className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  aria-expanded={promptOpen}
+                >
+                  <ChevronDownIcon
+                    className={`size-3.5 transition-transform duration-300 ${promptOpen ? "rotate-180" : ""}`}
+                  />
+                  Agent 提示词模板（可交给 Cursor 等）
+                </button>
+                <Button size="sm" variant="outline" onClick={() => copy(promptText)}>
+                  <CopyIcon /> 一键复制
+                </Button>
+              </div>
+              <div
+                className={`grid transition-all duration-300 ease-out ${
+                  promptOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <Textarea
+                    readOnly
+                    value={promptText}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="mt-1 max-h-72 min-h-48 resize-none font-mono text-xs leading-relaxed"
+                  />
+                </div>
+              </div>
             </div>
             <div className="flex items-center justify-end gap-2">
               <Button size="sm" variant="outline" onClick={() => void mint()} disabled={busy}>
