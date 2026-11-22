@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -228,70 +229,163 @@ func (s *Server) taskFeedExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Pull every page server-side into one slice.
-	var all []db.Activity
-	var after int64
-	for {
-		items, hasMore, err := t.Store.ActivityFeedPage(after, 500)
-		if err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
-		all = append(all, items...)
-		if len(items) == 0 || !hasMore {
-			break
-		}
-		after = items[len(items)-1].ID
-		if len(all) >= 1_000_000 { // hard safety ceiling
-			break
-		}
-	}
-	next := after
-	if len(all) > 0 {
-		next = all[len(all)-1].ID
-	}
 	findings, _, _ := s.m.PG().ListFindingsPage(db.FindingFilter{TaskID: t.ID, Sort: "severity"}, 1, 2000)
 	status := s.resolvedTaskStatus(t)
+	asJSON := r.URL.Query().Get("format") == "json"
 
-	var fname string
-	var content []byte
-	if r.URL.Query().Get("format") == "json" {
-		steps := make([]map[string]any, 0, len(all))
-		for _, a := range all {
-			steps = append(steps, feedStepJSON(a))
-		}
-		payload := map[string]any{
-			"task": map[string]any{
-				"id":          t.ID,
-				"name":        t.Name,
-				"description": t.Description,
-				"goal":        t.Goal,
-				"status":      status,
-			},
-			"steps":        steps,
-			"findings":     feedFindingsJSON(findings),
-			"next_after":   next,
-			"has_more":     false,
-			"generated_at": time.Now().UTC().Format(time.RFC3339),
-		}
-		content, _ = json.MarshalIndent(payload, "", "  ")
+	// Stream the zip straight to the response, paging the activity feed one chunk at a
+	// time. A long-running task can accumulate hundreds of thousands of activities
+	// (hundreds of MB of detail); buffering the whole feed into one slice + one rendered
+	// blob OOM-killed the process on the small VPS, which surfaced as a 502 through
+	// Cloudflare. Streaming keeps peak memory at ~one page and starts sending bytes
+	// immediately so the proxy sees a live response.
+	const pageSize = 500
+	const stepCeiling = 5_000_000
+
+	fname := "feed.md"
+	if asJSON {
 		fname = "feed.json"
-	} else {
-		content = []byte(renderFeedMarkdown(t, status, findings, all, next, false))
-		fname = "feed.md"
 	}
-
 	zipName := "task-" + taskID + "-feed.zip"
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+zipName+`"`)
+	flusher, _ := w.(http.Flusher)
 	zw := zip.NewWriter(w)
 	fw, err := zw.Create(fname)
 	if err != nil {
 		zw.Close()
 		return
 	}
-	_, _ = fw.Write(content)
+
+	var after, lastID int64
+	var count int
+
+	if asJSON {
+		io.WriteString(fw, "{\n  \"task\": ")
+		taskObj, _ := json.Marshal(map[string]any{
+			"id":          t.ID,
+			"name":        t.Name,
+			"description": t.Description,
+			"goal":        t.Goal,
+			"status":      status,
+		})
+		fw.Write(taskObj)
+		io.WriteString(fw, ",\n  \"steps\": [")
+		first := true
+		for {
+			items, hasMore, err := t.Store.ActivityFeedPage(after, pageSize)
+			if err != nil {
+				break // headers/body already streaming; stop rather than corrupt status
+			}
+			for _, a := range items {
+				b, _ := json.Marshal(feedStepJSON(a))
+				if !first {
+					io.WriteString(fw, ",")
+				}
+				first = false
+				io.WriteString(fw, "\n    ")
+				fw.Write(b)
+				lastID = a.ID
+				count++
+			}
+			if len(items) == 0 || !hasMore {
+				break
+			}
+			after = items[len(items)-1].ID
+			if flusher != nil {
+				flusher.Flush()
+			}
+			if count >= stepCeiling {
+				break
+			}
+		}
+		io.WriteString(fw, "\n  ],\n  \"findings\": ")
+		fb, _ := json.Marshal(feedFindingsJSON(findings))
+		fw.Write(fb)
+		fmt.Fprintf(fw, ",\n  \"next_after\": %d,\n  \"has_more\": false,\n  \"step_count\": %d,\n  \"generated_at\": %q\n}\n",
+			lastID, count, time.Now().UTC().Format(time.RFC3339))
+	} else {
+		name := t.Name
+		if name == "" {
+			name = t.ID
+		}
+		fmt.Fprintf(fw, "# 任务执行记录 · %s\n\n", name)
+		fmt.Fprintf(fw, "- 任务 ID：`%s`\n- 状态：%s\n", t.ID, status)
+		if t.Goal != "" {
+			fmt.Fprintf(fw, "- 目标：%s\n", t.Goal)
+		}
+		if t.Description != "" {
+			fmt.Fprintf(fw, "- 描述：%s\n", t.Description)
+		}
+		io.WriteString(fw, "\n")
+		if len(findings) > 0 {
+			fmt.Fprintf(fw, "## 已确认 / 候选漏洞（%d）\n\n", len(findings))
+			io.WriteString(fw, "| 严重度 | 名称 | 类型 | 状态 |\n|---|---|---|---|\n")
+			for _, f := range findings {
+				nm := f.Name
+				if nm == "" {
+					nm = f.VulnClass
+				}
+				fmt.Fprintf(fw, "| %s | %s | %s | %s |\n",
+					mdCell(f.Severity), mdCell(nm), mdCell(f.VulnClass), mdCell(f.Status))
+			}
+			io.WriteString(fw, "\n")
+		}
+		io.WriteString(fw, "## 执行步骤\n\n")
+		for {
+			items, hasMore, err := t.Store.ActivityFeedPage(after, pageSize)
+			if err != nil {
+				break
+			}
+			for _, a := range items {
+				head := "step"
+				if a.Kind != "" {
+					head = a.Kind
+				}
+				if a.Tool != "" {
+					head += " · " + a.Tool
+				}
+				worker := a.Worker
+				if worker == "" {
+					worker = "-"
+				}
+				flag := ""
+				if a.IsError {
+					flag = " ⚠️ 错误"
+				}
+				fmt.Fprintf(fw, "### [%d] %s（%s）%s\n\n", a.ID, head, worker, flag)
+				if a.Summary != "" {
+					fmt.Fprintf(fw, "%s\n\n", a.Summary)
+				}
+				if a.Detail != "" {
+					d := a.Detail
+					if len(d) > 8000 {
+						d = d[:8000] + "\n…（截断，完整内容见 JSON 格式）"
+					}
+					fmt.Fprintf(fw, "```\n%s\n```\n\n", d)
+				}
+				lastID = a.ID
+				count++
+			}
+			if len(items) == 0 || !hasMore {
+				break
+			}
+			after = items[len(items)-1].ID
+			if flusher != nil {
+				flusher.Flush()
+			}
+			if count >= stepCeiling {
+				break
+			}
+		}
+		io.WriteString(fw, "---\n\n")
+		fmt.Fprintf(fw, "共 %d 条步骤。已到当前最新一步（游标 `after=%d`）。任务继续运行后，用该游标增量拉取新步骤。\n", count, lastID)
+	}
+
 	_ = zw.Close()
+	if flusher != nil {
+		flusher.Flush()
+	}
 }
 
 func feedStepJSON(a db.Activity) map[string]any {
