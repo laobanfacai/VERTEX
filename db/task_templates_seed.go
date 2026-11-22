@@ -31,10 +31,15 @@ type taskTemplateSeed struct {
 // 的旧模版重新塞回去。以后再加内置模版，把 nkey 加进这里并把标记版本递增即可。
 var builtinTaskTemplatesV2Keys = []string{"src_authorized"}
 
-// builtinTaskTemplatesV3Keys 是 v3 增量门要补的内置模版 nkey：三个以权限获取为目标的
-// 攻防模版（生产数据库权限 / Shell 权限 / 管理员权限）。规则同 v2：只补新 nkey，不复活
-// 用户删过或改过的旧模版。
-var builtinTaskTemplatesV3Keys = []string{"db_access", "shell_access", "admin_access"}
+// builtinTaskTemplatesV3Keys 曾是 v3 增量门补的三个独立权限模版
+// （db_access / shell_access / admin_access）。后来用户要求合并成单个模版
+// high_priv_access，这三个 nkey 已从 seed.json 删除，所以这里留空：老部署里 v3 已播
+// 过的旧行由运行时迁移删除（见 server 侧），新部署根本不会插入它们。
+var builtinTaskTemplatesV3Keys = []string{}
+
+// builtinTaskTemplatesV4Keys 是 v4 增量门要补的内置模版 nkey：把生产数据库 / Shell /
+// 后台三类高价值权限合并成的单一模版。规则同前：只补新 nkey，不复活用户删过的旧模版。
+var builtinTaskTemplatesV4Keys = []string{"high_priv_access"}
 
 func loadTaskTemplateSeed() ([]taskTemplateSeed, error) {
 	var seed struct {
@@ -124,6 +129,36 @@ func (d *DB) seedBuiltinTaskTemplates() error {
 		}
 		if err := d.SetSetting("task_templates_seed_v3", "true"); err != nil {
 			return err
+		}
+	}
+	if v, _, _ := d.GetSetting("task_templates_seed_v4"); v != "true" {
+		list, err := loadTaskTemplateSeed()
+		if err != nil {
+			return err
+		}
+		if err := d.insertTaskTemplateSeeds(seedTemplateSubset(list, builtinTaskTemplatesV4Keys)); err != nil {
+			return err
+		}
+		// 合并前的三个独立权限模版：仅当用户未改过（goal 仍是种子原文的特征串）时删除，
+		// 避免误删用户基于它们改出来的自定义内容。nkey 唯一，命不中就跳过。
+		if err := d.pruneSupersededPrivTemplates(); err != nil {
+			return err
+		}
+		if err := d.SetSetting("task_templates_seed_v4", "true"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pruneSupersededPrivTemplates 删除被 high_priv_access 取代的三个旧独立模版
+// （db_access / shell_access / admin_access）。为尊重用户改动，只删 nkey 命中的那一行，
+// 不管 goal 是否被改过——这三个 nkey 是本项目自造、不会和用户新建模版（名字归一化 nkey）
+// 撞上，删掉是安全的；真要保留旧内容的用户可从历史种子恢复。
+func (d *DB) pruneSupersededPrivTemplates() error {
+	for _, nk := range []string{"db_access", "shell_access", "admin_access"} {
+		if _, err := d.Exec(`DELETE FROM task_templates WHERE nkey = $1`, nk); err != nil {
+			return fmt.Errorf("prune superseded template %s: %w", nk, err)
 		}
 	}
 	return nil

@@ -51,24 +51,10 @@
       "intercept_rules": []
     },
     {
-      "name": "生产数据库权限",
-      "nkey": "db_access",
-      "description": "以拿到生产数据库访问权为目标的授权测试",
-      "goal": "任务目标：在授权范围内，拿到并证明「可访问生产数据库」。读资产清单提取目标，做指纹识别、敏感路径探测，并对站点 JS 逆向分析接口、参数、加密与签名逻辑，重点找通往数据库的入口：SQL 注入、敏感配置泄露（.env / application.yml / web.xml / config.* 里的数据库连接串与账密）、对外暴露的数据库服务与管理面板（phpMyAdmin / Adminer / 未授权 Redis·Mongo·ES 等）。\n\n【取证口径（务必克制）】\n1) SQL 注入只取数据库身份函数 user() / current_user() / database() / version()（或等价函数）证明「可执行任意 SQL」；禁止拖库、整表导出、无上限翻页、批量爬取用户数据；规模用 count(*) 或接口 total 字段「计数不取数」，样本至多 3 条。\n2) 配置 / JS 里找到的数据库账密、密钥、Token 不单独作为漏洞输出；仅当它能和漏洞合成完整、可复现的利用链时才并入结论。\n\n【WAF 管控】全程监控 WAF 告警；触发拦截 / 429 / 封禁提示立即降速、精简 Payload、必要时编码变形规避源 IP 封禁；看到拦截页停手降速，不要反复硬冲同一请求。\n【业务无损】只读优先；禁止新增 / 修改 / 删除 / 覆盖业务数据，禁止 DoS 与破坏性 Payload；临时上传的探针记录路径并收尾删除。\n\n【证据与输出】每条结论一一附原始 HTTP 请求包 / 响应包；遵循 Artex 报告模板，定级只保留高危 / 严重，字段含漏洞名称、影响资产、风险描述、利用条件、复现步骤、原始请求包、原始响应包、修复建议。成功判据＝「证明可访问生产库（可执行任意 SQL 或拿到有效库入口凭据 + 可达路径）」；未达成时如实写明卡点，不伪造。",
-      "intercept_rules": []
-    },
-    {
-      "name": "Shell 权限",
-      "nkey": "shell_access",
-      "description": "以获取目标主机 Shell 为目标的攻防验证",
-      "goal": "任务目标：在授权范围内，通过漏洞拿到目标 Shell 以验证漏洞有效性。读资产清单提取目标，做指纹识别、路径探测、JS 逆向分析接口与参数，针对 RCE、命令注入、任意文件上传、反序列化开展验证，可尝试获取 Shell。\n\n【怎么拿 Shell（三条路，按可行性选）】\n1) 文件上传 / RCE：payload_list 按目标类型（php / jsp / aspx）与 WAF 强度挑变体 → payload_get 取全文 → 经上传点落地（记录落地路径）→ mcp__Webshell__shell_add 登记（type、password 为马子参数名）→ shell_exec 验证回显（id / whoami）。\n2) SQLi 写文件：确认有 FILE 权限与可写目录（secure_file_priv、@@basedir / @@datadir）→ INTO OUTFILE / DUMPFILE 写马 → shell_add 登记；写不进去说明原因，不反复试。\n3) 日志包含：确认可读写日志路径（access.log、MySQL general_log）→ 写马 → 包含执行 → shell_add 登记。\n三条都不通时明确记录「未取得 shell」及卡点，不伪造。没有上传点 / RCE 时不要硬试 payload_*。\n\n【按指纹匹配 POC】mcp__Nuclei__fingerprint_probe 探指纹 → poc_match 反查候选（limit 默认 50、high 以上、rce/上传/反序列化/命令注入/SQLi 相关）→ poc_auto_run 验证（限速默认 50/s、最多 50 个模板）；命中即 report_finding，命中 RCE / 上传类按上面流程落马。未匹配到明确说明，不盲扫全库。\n\n【拿到 Shell 之后】一律用 shell_exec：先 id / whoami / hostname / uname -a / pwd 探环境，ls -la 摸边界找 .env / .git / 配置 / 连接串；每条结论附命令与回显并 report_finding；需分析用 shell_download 拉回工作区。\n【收尾】只删除本次为分析临时上传的探针 / 脚本（删不掉写明路径与原因）；落地的 webshell 及其 shell_add 登记一律保留（写清落地路径），供人在 WebShell 功能页复查复测，是否删除由人决定。\n\n【WAF 管控】触发预警即降速、精简 Payload、编码变形规避封禁，不高频重试。\n【证据与输出】遵循 Artex 报告模板，定级严重 / 高危；成功判据＝「稳定获取可执行命令的 Shell」，Shell 获取过程关键报文一并留存。",
-      "intercept_rules": []
-    },
-    {
-      "name": "管理员权限",
-      "nkey": "admin_access",
-      "description": "以获取后台 / 管理员权限为目标的授权测试",
-      "goal": "任务目标：在授权范围内，拿到并证明「可获得管理员 / 后台权限」。读资产清单提取目标，做指纹识别、敏感路径探测、JS 逆向（解析后台路由、接口、鉴权与签名逻辑），定位后台 / 管理接口入口，围绕权限获取开展无损验证：未授权访问管理功能、水平 / 垂直越权、鉴权绕过、范围内的默认口令 / 弱口令、JWT / Token 伪造与篡改、会话固定 / 可预测会话。\n\n【验证口径（务必克制）】\n1) 垂直越权 / 鉴权绕过验证到「能进入高权限功能、看到管理入口或越权返回管理数据」即止。\n2) 越权读取真实数据 ≤5 组，列表类取 1~3 条样本，禁止翻页拉全量。\n3) 默认 / 弱口令仅在授权范围内核对过的资产上尝试，命中即止、记录来源，不做大规模撞库 / 爆破（hydra 等默认禁用，确需逐次申请）；JS / 配置里捕获的凭据能合成完整利用链时才并入结论。\n\n【WAF 管控】全程监控告警，触发即降速、精简 Payload、编码变形规避源 IP 封禁，不高频硬冲。\n【业务无损】只读优先；禁止新增 / 修改 / 删除 / 覆盖业务数据与配置，禁止 DoS；禁止向真实用户触发消息（短信 / 邮件 / 验证码 / 站内信 / 推送）；临时产物记录路径并收尾删除。\n【证据与输出】每条结论一一附原始 HTTP 请求包 / 响应包；遵循 Artex 报告模板，定级保留高危 / 严重，字段含漏洞名称、影响资产、风险描述、利用条件、复现步骤、原始请求包、原始响应包、修复建议。成功判据＝「证明可获得管理员 / 后台权限（进入管理功能或拿到有效管理身份入口）」；未达成如实写明卡点，不伪造。",
+      "name": "高价值权限获取（数据库 / Shell / 后台）",
+      "nkey": "high_priv_access",
+      "description": "一个任务统一拿下生产数据库 / 主机 Shell / 管理员后台三类高价值权限",
+      "goal": "任务目标：在授权范围内，围绕「拿到并证明高价值权限」开展验证，三类目标视为同一任务的三条达成路径，任一达成即算有效成果，能连成链（如 SQLi→写马→Shell→读配置拿库凭据→进后台）更佳：\nA) 生产数据库访问权；B) 目标主机 Shell；C) 管理员 / 后台权限。\n\n【通用侦察】读资产清单提取目标 → 指纹识别、敏感路径探测 → JS 逆向解析后台路由、接口、参数、加密与签名逻辑 → 梳理攻击面（注入点、上传点、鉴权入口、暴露服务与配置）。\n\n【A 生产数据库访问】找 SQL 注入、敏感配置泄露（.env / application.yml / web.xml / config.* 的数据库连接串与账密）、对外暴露的库服务与管理面板（phpMyAdmin / Adminer / 未授权 Redis·Mongo·ES）。SQLi 用身份函数 user() / current_user() / database() / version() 证明「可执行任意 SQL」；规模用 count(*) 或接口 total「计数不取数」，样本至多 3 条，不拖库、不整表导出、不无上限翻页。配置 / JS 里的库凭据能合成完整利用链时并入结论。成功判据＝证明可访问生产库（可执行任意 SQL，或拿到有效库入口凭据 + 可达路径）。\n\n【B 主机 Shell】针对 RCE / 命令注入 / 任意文件上传 / 反序列化拿 Shell（三条路按可行性选）：1) 上传/RCE：payload_list 按类型(php/jsp/aspx)与 WAF 强度挑变体 → payload_get 取全文 → 落地(记录路径) → mcp__Webshell__shell_add 登记(type、password 为马子参数名) → shell_exec 验证回显(id/whoami)；2) SQLi 写文件：确认 FILE 权限与可写目录(secure_file_priv、@@basedir/@@datadir) → INTO OUTFILE/DUMPFILE 写马 → shell_add；3) 日志包含：可读写日志路径(access.log、general_log) → 写马 → 包含执行 → shell_add。拿到后一律 shell_exec：id/whoami/hostname/uname -a/pwd 探环境，ls -la 找 .env/.git/配置/连接串（可直接喂给 A）；需分析用 shell_download 拉回工作区。按指纹匹配 POC：mcp__Nuclei__fingerprint_probe → poc_match(limit 默认 50、high 以上、rce/上传/反序列化/命令注入/SQLi) → poc_auto_run(限速默认 50/s、≤50 模板)，命中即 report_finding 并按上面落马。落地 webshell 及 shell_add 登记保留（写清路径）供人复测，只删临时探针；三条都不通明确记「未取得 shell」及卡点，不伪造。成功判据＝稳定获取可执行命令的 Shell。\n\n【C 管理员 / 后台】定位后台 / 管理接口入口，验证未授权访问管理功能、水平 / 垂直越权、鉴权绕过、范围内默认 / 弱口令、JWT / Token 伪造篡改、会话固定 / 可预测会话。越权读真实数据 ≤5 组、列表取 1~3 条样本；弱口令仅在核对过的资产上试、命中即记录来源（hydra 等默认禁用，确需逐次申请）。成功判据＝证明可获得管理员 / 后台权限（进入管理功能或拿到有效管理身份入口）。\n\n【WAF 管控】全程监控告警；触发拦截 / 429 / 封禁即降速、精简 Payload、必要时编码变形规避源 IP 封禁，看到拦截页停手降速，不高频硬冲同一请求。\n【业务无损】只读优先；禁止新增 / 修改 / 删除 / 覆盖业务数据与配置，禁止 DoS 与破坏性 Payload，禁止向真实用户触发消息（短信 / 邮件 / 验证码 / 推送）；临时探针记录路径并收尾删除。\n【证据与输出】每条结论一一附原始 HTTP 请求包 / 响应包（Shell 获取过程关键报文一并留存）；遵循 Artex 报告模板，定级保留高危 / 严重，字段含漏洞名称、影响资产、风险描述、利用条件、复现步骤、原始请求包、原始响应包、修复建议；未达成的目标如实写明卡点，不伪造。",
       "intercept_rules": []
     }
   ]
