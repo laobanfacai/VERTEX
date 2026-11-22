@@ -289,6 +289,11 @@ function TaskShareControl({ task }: { task: Task }) {
   const shareOrigin = typeof window !== "undefined" ? window.location.origin : "";
   const feedUrl = share?.path ? shareOrigin + share.path : (share?.url ?? "");
   const feedMdUrl = share?.path ? `${shareOrigin + share.path}&format=md` : (share?.feed_md ?? "");
+  // 全量 ZIP 导出：把 feed 路径 /task-feed/{id} 改成 /task-feed/{id}/export，保留 token。
+  const feedPathBase = share?.path ? share.path.split("?")[0] : "";
+  const feedQuery = share?.path && share.path.includes("?") ? share.path.slice(share.path.indexOf("?")) : "";
+  const exportUrl = share?.path ? `${shareOrigin}${feedPathBase}/export${feedQuery}` : (share?.export ?? "");
+  const exportJsonUrl = exportUrl ? `${exportUrl}&format=json` : (share?.export_json ?? "");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -301,30 +306,45 @@ function TaskShareControl({ task }: { task: Task }) {
         <DialogHeader>
           <DialogTitle>Agent 链接</DialogTitle>
           <DialogDescription>
-            生成一个只读链接，交给外部 Agent。Agent GET 该 URL 即可读到本任务执行的每一步， 用{" "}
-            <code>after=&lt;游标&gt;</code> 增量拉取后续步骤，持续深入。链接仅限本任务、可随时撤销。
+            生成一个只读链接，交给外部 Agent。两种拿法：<strong>拉取内容</strong>——GET 该 URL 逐步读每一步，用{" "}
+            <code>after=&lt;游标&gt;</code> 增量拉取后续；<strong>拉取 ZIP</strong>——GET export
+            链接，服务端一次性打包整份记录为 zip（无需翻页，<code>format=json</code> 得完整未截断
+            detail）。链接仅限本任务、可随时撤销。
           </DialogDescription>
         </DialogHeader>
         {share?.shared ? (
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <Input readOnly value={feedUrl} onFocus={(e) => e.currentTarget.select()} />
-              <Button size="icon-sm" variant="outline" onClick={() => copy(feedUrl)} aria-label="复制链接">
-                <CopyIcon />
-              </Button>
-            </div>
-            <div className="flex items-center justify-between">
-              <Button size="sm" variant="outline" onClick={() => copy(feedMdUrl)}>
-                复制 Markdown 版链接
-              </Button>
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => void mint()} disabled={busy}>
-                  <RefreshCwIcon /> 轮换
-                </Button>
-                <Button size="sm" variant="destructive" onClick={() => void revoke()} disabled={busy}>
-                  <Trash2Icon /> 撤销
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <div className="text-xs font-medium text-muted-foreground">拉取内容（逐步读 / 游标增量）</div>
+              <div className="flex items-center gap-2">
+                <Input readOnly value={feedUrl} onFocus={(e) => e.currentTarget.select()} />
+                <Button size="icon-sm" variant="outline" onClick={() => copy(feedUrl)} aria-label="复制内容链接">
+                  <CopyIcon />
                 </Button>
               </div>
+              <Button size="sm" variant="ghost" className="self-start px-0 text-xs" onClick={() => copy(feedMdUrl)}>
+                复制 Markdown 版链接
+              </Button>
+            </div>
+            <div className="flex flex-col gap-2">
+              <div className="text-xs font-medium text-muted-foreground">拉取 ZIP（一次性全量，无需翻页）</div>
+              <div className="flex items-center gap-2">
+                <Input readOnly value={exportUrl} onFocus={(e) => e.currentTarget.select()} />
+                <Button size="icon-sm" variant="outline" onClick={() => copy(exportUrl)} aria-label="复制 ZIP 链接">
+                  <CopyIcon />
+                </Button>
+              </div>
+              <Button size="sm" variant="ghost" className="self-start px-0 text-xs" onClick={() => copy(exportJsonUrl)}>
+                复制 JSON 完整版链接
+              </Button>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button size="sm" variant="outline" onClick={() => void mint()} disabled={busy}>
+                <RefreshCwIcon /> 轮换
+              </Button>
+              <Button size="sm" variant="destructive" onClick={() => void revoke()} disabled={busy}>
+                <Trash2Icon /> 撤销
+              </Button>
             </div>
           </div>
         ) : (

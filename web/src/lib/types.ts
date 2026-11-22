@@ -275,6 +275,8 @@ export interface TaskShare {
   path?: string;
   url?: string;
   feed_md?: string;
+  export?: string;
+  export_json?: string;
   hint?: string;
 }
 
