@@ -768,6 +768,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/share", s.shareCreate)
 	mux.HandleFunc("DELETE /api/tasks/{id}/share", s.shareRevoke)
 	mux.HandleFunc("GET /api/public/task-feed/{id}", s.taskFeed)
+	mux.HandleFunc("GET /api/public/task-feed/{id}/export", s.taskFeedExport)
 	// 任务级资产拦截/允许规则
 	mux.HandleFunc("GET /api/tasks/{id}/intercept-rules", s.taskInterceptListRules)
 	mux.HandleFunc("POST /api/tasks/{id}/intercept-rules", s.taskInterceptCreateRule)

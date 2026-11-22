@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -96,12 +97,14 @@ func (s *Server) shareRevoke(w http.ResponseWriter, r *http.Request) {
 func taskShareDTO(taskID, tok string, r *http.Request) map[string]any {
 	rel := "/api/public/task-feed/" + taskID + "?token=" + tok
 	return map[string]any{
-		"shared":  true,
-		"token":   tok,
-		"path":    rel,
-		"url":     absoluteURL(r, rel),
-		"feed_md": absoluteURL(r, rel+"&format=md"),
-		"hint":    "把此链接交给外部 Agent：GET 该 URL 得到任务每一步的执行记录（format=md 为 Markdown，默认 json）。用 after=<last_seq> 游标增量拉取后续步骤。链接只读、仅限本任务，可随时在任务页撤销。",
+		"shared":      true,
+		"token":       tok,
+		"path":        rel,
+		"url":         absoluteURL(r, rel),
+		"feed_md":     absoluteURL(r, rel+"&format=md"),
+		"export":      absoluteURL(r, "/api/public/task-feed/"+taskID+"/export?token="+tok),
+		"export_json": absoluteURL(r, "/api/public/task-feed/"+taskID+"/export?token="+tok+"&format=json"),
+		"hint":        "把此链接交给外部 Agent：GET 该 URL 得到任务每一步的执行记录（format=md 为 Markdown，默认 json）。用 after=<last_seq> 游标增量拉取后续步骤。要一次性拿全量，GET export（返回 zip，含 feed.md；加 format=json 得完整未截断 detail）。链接只读、仅限本任务，可随时在任务页撤销。",
 	}
 }
 
@@ -196,6 +199,99 @@ func (s *Server) taskFeed(w http.ResponseWriter, r *http.Request) {
 		resp["findings"] = feedFindingsJSON(findings)
 	}
 	writeJSON(w, 200, resp)
+}
+
+// taskFeedExport streams the ENTIRE task feed as a single zip download, with no
+// 500-row page cap, so an external agent can grab one archive instead of walking
+// the ?after= cursor. Same token gate as taskFeed. ?format=md (default) puts a
+// feed.md inside; ?format=json puts a feed.json with full, untruncated detail.
+func (s *Server) taskFeedExport(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("id")
+	t, ok := s.m.Task(taskID)
+	if !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	want, found, err := s.m.PG().GetSetting(taskFeedKey(taskID))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	got := r.URL.Query().Get("token")
+	if !found || want == "" || got == "" ||
+		subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+		writeErr(w, 403, "链接无效或已撤销")
+		return
+	}
+	if t.Store == nil {
+		writeErr(w, 503, "task store 未就绪")
+		return
+	}
+
+	// Pull every page server-side into one slice.
+	var all []db.Activity
+	var after int64
+	for {
+		items, hasMore, err := t.Store.ActivityFeedPage(after, 500)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		all = append(all, items...)
+		if len(items) == 0 || !hasMore {
+			break
+		}
+		after = items[len(items)-1].ID
+		if len(all) >= 1_000_000 { // hard safety ceiling
+			break
+		}
+	}
+	next := after
+	if len(all) > 0 {
+		next = all[len(all)-1].ID
+	}
+	findings, _, _ := s.m.PG().ListFindingsPage(db.FindingFilter{TaskID: t.ID, Sort: "severity"}, 1, 2000)
+	status := s.resolvedTaskStatus(t)
+
+	var fname string
+	var content []byte
+	if r.URL.Query().Get("format") == "json" {
+		steps := make([]map[string]any, 0, len(all))
+		for _, a := range all {
+			steps = append(steps, feedStepJSON(a))
+		}
+		payload := map[string]any{
+			"task": map[string]any{
+				"id":          t.ID,
+				"name":        t.Name,
+				"description": t.Description,
+				"goal":        t.Goal,
+				"status":      status,
+			},
+			"steps":        steps,
+			"findings":     feedFindingsJSON(findings),
+			"next_after":   next,
+			"has_more":     false,
+			"generated_at": time.Now().UTC().Format(time.RFC3339),
+		}
+		content, _ = json.MarshalIndent(payload, "", "  ")
+		fname = "feed.json"
+	} else {
+		content = []byte(renderFeedMarkdown(t, status, findings, all, next, false))
+		fname = "feed.md"
+	}
+
+	zipName := "task-" + taskID + "-feed.zip"
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+zipName+`"`)
+	zw := zip.NewWriter(w)
+	fw, err := zw.Create(fname)
+	if err != nil {
+		zw.Close()
+		return
+	}
+	_, _ = fw.Write(content)
+	_ = zw.Close()
 }
 
 func feedStepJSON(a db.Activity) map[string]any {
