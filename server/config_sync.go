@@ -17,6 +17,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,7 +53,58 @@ const (
 	kCfgLastPush = "cfgsync_last_push"
 	kCfgLastPull = "cfgsync_last_pull"
 	kCfgLastHash = "cfgsync_last_hash"
+	kCfgLastSize = "cfgsync_last_size"
 )
+
+// cfgLocalTTL 是本机 bundle 大小/哈希缓存的有效期。状态接口（每次打开设置页都会调）
+// 若在有效期内直接返回缓存，过期则后台异步重算并先返回上次已知值，避免同步构建
+// 千兆级 bundle 把 /status 卡住 20–30s（vuln_cves 很大时）。
+const cfgLocalTTL = 90 * time.Second
+
+// cfgLocalSnapshot 返回本机配置 bundle 的明文字节数与哈希，优先用内存缓存，其次用
+// 上次持久化的值；任一来源过期都会触发一次后台重算（去重，单飞）。第二个返回值表示
+// 这是否为「新鲜」(TTL 内) 的结果。
+func (s *Server) cfgLocalSnapshot() (size int, hash string, fresh bool) {
+	s.cfgMu.Lock()
+	cs, ch, cat, computing := s.cfgLocalSize, s.cfgLocalHash, s.cfgLocalAt, s.cfgLocalComputing
+	if ch == "" {
+		// 内存无缓存（如重启后首访），回落到持久化的上次推送结果。
+		if lh, _, _ := s.m.pg.GetSetting(kCfgLastHash); lh != "" {
+			ch = lh
+			if ls, _, _ := s.m.pg.GetSetting(kCfgLastSize); ls != "" {
+				if n, err := strconv.Atoi(strings.TrimSpace(ls)); err == nil {
+					cs = n
+				}
+			}
+		}
+	}
+	stale := ch == "" || time.Since(cat) > cfgLocalTTL
+	if stale && !computing {
+		s.cfgLocalComputing = true
+		go s.cfgRecomputeLocal()
+	}
+	s.cfgMu.Unlock()
+	return cs, ch, !stale
+}
+
+// cfgRecomputeLocal 在后台构建一次 bundle 并刷新缓存与持久化大小/哈希。
+func (s *Server) cfgRecomputeLocal() {
+	defer func() {
+		s.cfgMu.Lock()
+		s.cfgLocalComputing = false
+		s.cfgMu.Unlock()
+	}()
+	raw, hash, err := s.cfgBuildBundle()
+	if err != nil {
+		return
+	}
+	s.cfgMu.Lock()
+	s.cfgLocalSize = len(raw)
+	s.cfgLocalHash = hash
+	s.cfgLocalAt = time.Now()
+	s.cfgMu.Unlock()
+	_ = s.m.pg.SetSetting(kCfgLastSize, strconv.Itoa(len(raw)))
+}
 
 const cfgChunkSize = 256 * 1024
 const cfgPBKDF2Iter = 200000
@@ -529,6 +581,11 @@ func (s *Server) cfgRunPush(j *cfgSyncJob) {
 
 	_ = s.m.pg.SetSetting(kCfgLastPush, time.Now().UTC().Format(time.RFC3339))
 	_ = s.m.pg.SetSetting(kCfgLastHash, plainHash)
+	_ = s.m.pg.SetSetting(kCfgLastSize, strconv.Itoa(len(raw)))
+	// 推送时刚算过完整 bundle，顺手刷新状态页缓存，避免下次状态再同步重算。
+	s.cfgMu.Lock()
+	s.cfgLocalSize, s.cfgLocalHash, s.cfgLocalAt = len(raw), plainHash, time.Now()
+	s.cfgMu.Unlock()
 	j.done(fmt.Sprintf("已同步 %d 个分片（跳过未变化 %d 个），配置约 %s", len(chunks), j.Skipped, humanBytes(int64(len(raw)))))
 }
 
@@ -765,9 +822,11 @@ func (s *Server) cfgSyncStatus(w http.ResponseWriter, r *http.Request) {
 		"last_pull":         lastPull,
 		"tables":            len(s.cfgSyncTables()),
 	}
-	if raw, hash, err := s.cfgBuildBundle(); err == nil {
-		out["local_size"] = len(raw)
+	// 本机 bundle 大小/哈希走缓存，避免每次打开设置页都同步构建千兆级 bundle。
+	if size, hash, fresh := s.cfgLocalSnapshot(); hash != "" {
+		out["local_size"] = size
 		out["local_hash"] = hash
+		out["local_fresh"] = fresh
 	}
 	// 远端清单（带短超时，失败不影响其余状态）。
 	if rm, err := s.cfgRemote(); err == nil {

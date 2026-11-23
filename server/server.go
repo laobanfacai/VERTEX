@@ -67,8 +67,14 @@ type Server struct {
 	// free slots off the same snapshot and over-promote past the limit.
 	concMu sync.Mutex
 
-	cfgMu     sync.Mutex
-	chatAgent *agent.ChatAgent // conversational runner for the chat page; nil w/o LLM
+	cfgMu sync.Mutex
+	// config-sync 本机 bundle 大小/哈希缓存（cfgMu 保护），让 /config-sync/status
+	// 不必每次同步构建千兆级 bundle。cfgLocalComputing 作单飞标记。
+	cfgLocalSize      int
+	cfgLocalHash      string
+	cfgLocalAt        time.Time
+	cfgLocalComputing bool
+	chatAgent         *agent.ChatAgent // conversational runner for the chat page; nil w/o LLM
 	// llmProv is the fully-decorated global provider (recorder + failover chain)
 	// installed by applyLLM. Task routers use it after an explicit chain is cleared.
 	llmProv   llm.Provider
