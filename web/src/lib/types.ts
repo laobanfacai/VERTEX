@@ -635,10 +635,17 @@ export interface DbTableStat {
   live_tuples: number;
   dead_tuples: number;
 }
+export interface DbCompactBlocker {
+  id: string;
+  name: string;
+  status: string;
+}
 export interface DbMaintenanceStats {
   database_bytes: number;
   tables: DbTableStat[] | null;
   captured_at: string;
+  compact_blockers: DbCompactBlocker[];
+  vacuum_running: boolean;
 }
 // VACUUM FULL 压缩结果。
 export interface DbCompactResult {

@@ -272,7 +272,13 @@ type Manager struct {
 	// a deletion lands while a vacuum is already in flight.
 	vacuumRunning atomic.Bool
 	vacuumAgain   atomic.Bool
+	// compacting is set while a manual VACUUM FULL runs; task start/resume and
+	// the post-delete VACUUM check it so nothing begins writing under the lock.
+	compacting atomic.Bool
 }
+
+// Compacting reports whether a manual VACUUM FULL is in progress.
+func (m *Manager) Compacting() bool { return m.compacting.Load() }
 
 // Settings keys the UI toggles at runtime.
 const (
@@ -1596,6 +1602,11 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 // instead of piling up redundant whole-database vacuums.
 func (m *Manager) vacuumAfterDelete() {
 	if m.pg == nil {
+		return
+	}
+	// A manual VACUUM FULL in flight already reclaims everything and holds the
+	// table locks; a plain VACUUM would only queue behind it.
+	if m.compacting.Load() {
 		return
 	}
 	if !m.vacuumRunning.CompareAndSwap(false, true) {

@@ -62,6 +62,17 @@ export function DbMaintenanceCard({ disabled }: { disabled: boolean }) {
   }, [load]);
 
   const deadTotal = (stats?.tables ?? []).reduce((sum, t) => sum + t.dead_tuples, 0);
+  const blockers = stats?.compact_blockers ?? [];
+  const vacuumBusy = stats?.vacuum_running ?? false;
+  const compactBlocked = blockers.length > 0 || vacuumBusy;
+  const blockedReason = blockers.length
+    ? `有 ${blockers.length} 个任务正在运行或排队，压缩会阻塞引擎写入，请先暂停：${blockers
+        .slice(0, 5)
+        .map((b) => b.name)
+        .join("、")}${blockers.length > 5 ? " 等" : ""}`
+    : vacuumBusy
+      ? "删除任务后的后台清理正在进行，请稍后再压缩。"
+      : "";
 
   async function compact() {
     if (busy) return;
@@ -74,6 +85,7 @@ export function DbMaintenanceCard({ disabled }: { disabled: boolean }) {
       void load();
     } catch (e) {
       toast.error(`压缩失败：${(e as Error).message}`);
+      void load();
     } finally {
       setBusy(false);
     }
@@ -89,8 +101,8 @@ export function DbMaintenanceCard({ disabled }: { disabled: boolean }) {
           </CardTitle>
           <CardDescription>
             删除任务后会自动在后台运行一次普通 VACUUM，把空间标为库内可复用（文件不缩小）。
-            「压缩数据库」会对最大的几张表执行 VACUUM FULL，把磁盘空间真正还给系统；它会对这些表加排他锁、
-            期间引擎写入会被阻塞，请在空闲时手动执行。
+            「压缩数据库」会对最大的几张表执行 VACUUM FULL，把磁盘空间真正还给系统；它会对这些表加排他锁，
+            所以只能在没有任务运行或排队时执行（服务端强制）。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -132,13 +144,23 @@ export function DbMaintenanceCard({ disabled }: { disabled: boolean }) {
             </div>
           )}
 
+          {compactBlocked && (
+            <p
+              role="status"
+              className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-600 dark:text-amber-400"
+            >
+              {blockedReason}
+            </p>
+          )}
+
           <div className="flex items-center gap-2">
             <Button variant="outline" disabled={disabled || loading} onClick={() => void load()}>
               <RefreshCwIcon className={`size-4 ${loading ? "animate-spin" : ""}`} />
               刷新
             </Button>
             <Button
-              disabled={disabled || busy}
+              disabled={disabled || busy || compactBlocked}
+              title={compactBlocked ? blockedReason : undefined}
               onClick={() => {
                 setResult(null);
                 setOpen(true);
@@ -169,8 +191,8 @@ export function DbMaintenanceCard({ disabled }: { disabled: boolean }) {
             <DialogTitle>压缩数据库（VACUUM FULL）</DialogTitle>
             <DialogDescription>
               将对 activity、llm_records、findings 等大表执行 VACUUM FULL，把磁盘空间还给系统。
-              期间这些表会被加排他锁，正在运行的引擎写入会被阻塞；耗时取决于需要重写的存量数据， 2.5 GB 的表在 NVMe
-              上大约几十秒到几分钟。建议在任务空闲时执行，过程中请勿关闭页面。
+              期间这些表会被加排他锁，因此有任务运行或排队时服务端会拒绝执行；耗时取决于需要重写的存量数据，2.5 GB
+              的表在 NVMe 上大约几十秒到几分钟。过程中请勿关闭页面。
             </DialogDescription>
           </DialogHeader>
 
@@ -195,7 +217,7 @@ export function DbMaintenanceCard({ disabled }: { disabled: boolean }) {
               {result ? "关闭" : "取消"}
             </Button>
             {!result && (
-              <Button type="button" disabled={busy} onClick={() => void compact()}>
+              <Button type="button" disabled={busy || compactBlocked} onClick={() => void compact()}>
                 开始压缩
               </Button>
             )}

@@ -2226,6 +2226,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         { name: "findings", total_bytes: 96 * 1024 ** 2, live_tuples: 3100, dead_tuples: 410 },
         { name: "exploration_nodes", total_bytes: 12 * 1024 ** 2, live_tuples: 1475, dead_tuples: 220 },
       ],
+      compact_blockers: [{ id: "9", name: "示例任务", status: "running" }],
+      vacuum_running: false,
     };
   }
   if (path === "/system/db-compact" && m === "POST") {
