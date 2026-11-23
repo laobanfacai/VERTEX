@@ -737,6 +737,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/system/metrics", s.systemMetrics)
+	mux.HandleFunc("GET /api/system/db-stats", s.dbStats)
+	mux.HandleFunc("POST /api/system/db-compact", s.dbCompact)
 	mux.HandleFunc("GET /api/vulnintel/status", s.vulnIntelStatus)
 	mux.HandleFunc("POST /api/vulnintel/sync", s.vulnIntelSync)
 	mux.HandleFunc("GET /api/logs", s.getLogs)

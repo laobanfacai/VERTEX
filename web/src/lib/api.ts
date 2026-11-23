@@ -116,6 +116,8 @@ import type {
   SSTask,
   Stats,
   SystemMetrics,
+  DbMaintenanceStats,
+  DbCompactResult,
   Task,
   TaskFileListing,
   TaskArtifact,
@@ -590,6 +592,8 @@ export const api = {
   // ---- stats ----
   stats: (task?: string) => get<Stats>(`/stats${tq(task)}`),
   systemMetrics: () => get<SystemMetrics>("/system/metrics"),
+  dbStats: () => get<DbMaintenanceStats>("/system/db-stats"),
+  dbCompact: () => post<DbCompactResult>("/system/db-compact", { confirm: true }),
   // 资产测试覆盖度(粗估，供参考)：范围内资产被 fact 碰过的占比 + 按类型的 总数/已测。
   taskCoverage: (id: string) =>
     get<{

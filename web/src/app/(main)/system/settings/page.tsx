@@ -2,9 +2,18 @@
 
 import * as React from "react";
 
-import { CheckCircle2Icon, CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  CpuIcon,
+  FlaskConicalIcon,
+  KeyboardIcon,
+  RadioTowerIcon,
+  SearchIcon,
+  ShieldAlertIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
+import { DbMaintenanceCard } from "@/components/db-maintenance-card";
 import { ResetDataCard } from "@/components/reset-data-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -117,7 +126,10 @@ export default function SystemSettingsPage() {
       .then(apply)
       .catch(() => undefined)
       .finally(() => setLoaded(true));
-    api.proxy711Status().then(setProxy711Status).catch(() => undefined);
+    api
+      .proxy711Status()
+      .then(setProxy711Status)
+      .catch(() => undefined);
   }, [apply]);
 
   const toggleTraffic = (v: boolean) => {
@@ -156,12 +168,16 @@ export default function SystemSettingsPage() {
 
   const toggleCrossTaskNotifyDedup = (v: boolean) => {
     setCrossTaskNotifyDedup(v);
-    api.setSettings({ notify_cross_task_dedup: v }).then(apply).then(() => {
-      toast.success(v ? "已开启跨任务重复推送抑制（漏洞记录仍保留）" : "已关闭跨任务重复推送抑制");
-    }).catch((e) => {
-      setCrossTaskNotifyDedup(!v);
-      toast.error(`保存失败：${(e as Error).message}`);
-    });
+    api
+      .setSettings({ notify_cross_task_dedup: v })
+      .then(apply)
+      .then(() => {
+        toast.success(v ? "已开启跨任务重复推送抑制（漏洞记录仍保留）" : "已关闭跨任务重复推送抑制");
+      })
+      .catch((e) => {
+        setCrossTaskNotifyDedup(!v);
+        toast.error(`保存失败：${(e as Error).message}`);
+      });
   };
 
   const toggleInjectWorker = (v: boolean) => {
@@ -213,10 +229,13 @@ export default function SystemSettingsPage() {
 
   const toggleXssAutoInject = (v: boolean) => {
     setXssAutoInject(v);
-    api.setSettings({ xss_auto_inject_enabled: v }).then(apply).catch((e) => {
-      setXssAutoInject(!v);
-      toast.error(`保存失败：${(e as Error).message}`);
-    });
+    api
+      .setSettings({ xss_auto_inject_enabled: v })
+      .then(apply)
+      .catch((e) => {
+        setXssAutoInject(!v);
+        toast.error(`保存失败：${(e as Error).message}`);
+      });
   };
 
   // Persist a web-search patch (enable and/or backend). Optimistic with refetch.
@@ -369,14 +388,37 @@ export default function SystemSettingsPage() {
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base"><ShieldAlertIcon className="size-4" />自定义 XSS 探针</CardTitle>
-            <CardDescription>配置你控制的回连标记，用于已授权测试中的存储型 XSS 验证。系统会把原文提示给执行 Agent；仅输入无害的回连探针，避免收集访问者数据。</CardDescription>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldAlertIcon className="size-4" />
+              自定义 XSS 探针
+            </CardTitle>
+            <CardDescription>
+              配置你控制的回连标记，用于已授权测试中的存储型 XSS 验证。系统会把原文提示给执行
+              Agent；仅输入无害的回连探针，避免收集访问者数据。
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <textarea className="min-h-24 w-full rounded-md border bg-background px-3 py-2 font-mono text-sm" maxLength={2000} value={xssPayload} disabled={!loaded || xssSaving} onChange={(e) => setXssPayload(e.target.value)} placeholder="例如：<script src=//x.demo.com></script>" />
+            <textarea
+              className="min-h-24 w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
+              maxLength={2000}
+              value={xssPayload}
+              disabled={!loaded || xssSaving}
+              onChange={(e) => setXssPayload(e.target.value)}
+              placeholder="例如：<script src=//x.demo.com></script>"
+            />
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3"><Label htmlFor="xss-auto-inject">{xssAutoInject ? "自动注入已开启" : "自动注入已关闭"}</Label><Switch id="xss-auto-inject" checked={xssAutoInject} disabled={!loaded} onCheckedChange={toggleXssAutoInject} /></div>
-              <Button type="button" variant="outline" onClick={saveXssPayload} disabled={!loaded || xssSaving}>{xssSaving ? "保存中…" : "保存探针"}</Button>
+              <div className="flex items-center gap-3">
+                <Label htmlFor="xss-auto-inject">{xssAutoInject ? "自动注入已开启" : "自动注入已关闭"}</Label>
+                <Switch
+                  id="xss-auto-inject"
+                  checked={xssAutoInject}
+                  disabled={!loaded}
+                  onCheckedChange={toggleXssAutoInject}
+                />
+              </div>
+              <Button type="button" variant="outline" onClick={saveXssPayload} disabled={!loaded || xssSaving}>
+                {xssSaving ? "保存中…" : "保存探针"}
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -388,7 +430,8 @@ export default function SystemSettingsPage() {
               新任务自动资产发现
             </CardTitle>
             <CardDescription>
-              新建任务时自动查询 IP.THC；FOFA 配置了 API Key 后也会查询一次。根域及其发现的子域会加入该任务范围；IP 反查的跨域名结果只作为候选资产，不因共用 IP 自动授权。FOFA 仍受账号额度和数据源配置影响。
+              新建任务时自动查询 IP.THC；FOFA 配置了 API Key 后也会查询一次。根域及其发现的子域会加入该任务范围；IP
+              反查的跨域名结果只作为候选资产，不因共用 IP 自动授权。FOFA 仍受账号额度和数据源配置影响。
             </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
@@ -410,7 +453,9 @@ export default function SystemSettingsPage() {
               <RadioTowerIcon className="size-4" />
               711 专用代理接入
               {proxy711Status?.active ? (
-                <span className="flex items-center gap-1 text-xs font-normal text-emerald-600"><CheckCircle2Icon className="size-3.5" /> 正在使用</span>
+                <span className="flex items-center gap-1 text-xs font-normal text-emerald-600">
+                  <CheckCircle2Icon className="size-3.5" /> 正在使用
+                </span>
               ) : proxy711Status?.configured ? (
                 <span className="text-xs font-normal text-muted-foreground">已配置</span>
               ) : (
@@ -418,8 +463,9 @@ export default function SystemSettingsPage() {
               )}
             </CardTitle>
             <CardDescription>
-              粘贴 711 控制台提供的代理连接地址（例如 <code>http://用户名:密码@代理主机:端口</code>）。凭据仅保存于本机数据库，接口不回显。
-              保存后先测试，再手动启用为全局出口；目标站点返回 403、429 或 WAF 拒绝时不会自动切换代理。
+              粘贴 711 控制台提供的代理连接地址（例如 <code>http://用户名:密码@代理主机:端口</code>
+              ）。凭据仅保存于本机数据库，接口不回显。 保存后先测试，再手动启用为全局出口；目标站点返回 403、429 或 WAF
+              拒绝时不会自动切换代理。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -427,23 +473,46 @@ export default function SystemSettingsPage() {
               <Input
                 type="password"
                 autoComplete="new-password"
-                placeholder={proxy711Status?.configured ? "已保存连接（输入新地址以更新）" : "http://user:pass@host:port 或 socks5://user:pass@host:port"}
+                placeholder={
+                  proxy711Status?.configured
+                    ? "已保存连接（输入新地址以更新）"
+                    : "http://user:pass@host:port 或 socks5://user:pass@host:port"
+                }
                 value={proxy711Input}
                 disabled={!loaded || proxy711Busy}
                 onChange={(e) => setProxy711Input(e.target.value)}
               />
-              <Button type="button" variant="outline" onClick={save711Proxy} disabled={!loaded || proxy711Busy || !proxy711Input.trim()}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={save711Proxy}
+                disabled={!loaded || proxy711Busy || !proxy711Input.trim()}
+              >
                 保存配置
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" onClick={test711Proxy} disabled={!proxy711Status?.configured || proxy711Busy}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={test711Proxy}
+                disabled={!proxy711Status?.configured || proxy711Busy}
+              >
                 {proxy711Busy ? "处理中…" : "测试连通"}
               </Button>
-              <Button type="button" onClick={() => set711Active(true)} disabled={!proxy711Status?.configured || proxy711Status.active || proxy711Busy}>
+              <Button
+                type="button"
+                onClick={() => set711Active(true)}
+                disabled={!proxy711Status?.configured || proxy711Status.active || proxy711Busy}
+              >
                 启用 711 出口
               </Button>
-              <Button type="button" variant="ghost" onClick={() => set711Active(false)} disabled={!proxy711Status?.active || proxy711Busy}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => set711Active(false)}
+                disabled={!proxy711Status?.active || proxy711Busy}
+              >
                 停用
               </Button>
               {proxy711ExitIP && <span className="text-muted-foreground text-xs">测试出口 IP：{proxy711ExitIP}</span>}
@@ -508,14 +577,24 @@ export default function SystemSettingsPage() {
 
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base"><RadioTowerIcon className="size-4" />跨任务重复推送抑制</CardTitle>
-            <CardDescription>不同任务的漏洞记录始终各自保留。开启后，若同一漏洞指纹已在其他未删除任务中出现，只跳过重复的外部通知；不会删除、合并或隐藏当前任务证据。</CardDescription>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RadioTowerIcon className="size-4" />
+              跨任务重复推送抑制
+            </CardTitle>
+            <CardDescription>
+              不同任务的漏洞记录始终各自保留。开启后，若同一漏洞指纹已在其他未删除任务中出现，只跳过重复的外部通知；不会删除、合并或隐藏当前任务证据。
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
             <Label htmlFor="cross-task-notify-dedup" className="text-sm font-normal text-muted-foreground">
               {crossTaskNotifyDedup ? "已开启 · 只抑制重复通知" : "已关闭 · 每个任务都正常推送"}
             </Label>
-            <Switch id="cross-task-notify-dedup" checked={crossTaskNotifyDedup} disabled={!loaded} onCheckedChange={toggleCrossTaskNotifyDedup} />
+            <Switch
+              id="cross-task-notify-dedup"
+              checked={crossTaskNotifyDedup}
+              disabled={!loaded}
+              onCheckedChange={toggleCrossTaskNotifyDedup}
+            />
           </CardContent>
         </Card>
 
@@ -641,8 +720,8 @@ export default function SystemSettingsPage() {
               记录代理，独立于流量捕获。
               <br />
               来源可选 <b>DuckDuckGo（ddgs）</b>（无需 Key）、<b>Brave（免费版）</b>（需填写 Brave API Key）、{" "}
-              <b>Tavily</b>（需填写 Tavily API Key）或 <b>DeepSeek</b>（复用当前 LLM 配置）。总开关关闭时，各
-              Agent 的网络搜索开关不可用。
+              <b>Tavily</b>（需填写 Tavily API Key）或 <b>DeepSeek</b>（复用当前 LLM 配置）。总开关关闭时，各 Agent
+              的网络搜索开关不可用。
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -904,6 +983,7 @@ export default function SystemSettingsPage() {
             </Select>
           </CardContent>
         </Card>
+        <DbMaintenanceCard disabled={!loaded} />
         <ResetDataCard disabled={!loaded} />
       </div>
     </div>

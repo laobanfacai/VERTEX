@@ -267,6 +267,11 @@ type Manager struct {
 	// proxyWAFCooldown holds the unix-nano time before which auto node-rotation is
 	// suppressed, so a burst of blocked responses rotates once, not per response.
 	proxyWAFCooldown atomic.Int64
+	// vacuumRunning guards the post-delete background VACUUM so overlapping
+	// deletions coalesce into one pending pass; vacuumAgain requests a re-run when
+	// a deletion lands while a vacuum is already in flight.
+	vacuumRunning atomic.Bool
+	vacuumAgain   atomic.Bool
 }
 
 // Settings keys the UI toggles at runtime.
@@ -1574,10 +1579,42 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 		}
 	}
 	m.forgetTask(id, n)
+	// A deleted task leaves dead rows behind (the engine's activity log is the
+	// bulk of it). Reclaim that space for reuse with a plain VACUUM in the
+	// background: it takes only a light lock and never blocks the running engine.
+	// The on-disk files do not shrink here; that is the operator's explicit
+	// "compact database" (VACUUM FULL) action.
+	m.vacuumAfterDelete()
 	if err := errors.Join(finalizeErrs...); err != nil {
 		return result, &taskDeleteCommittedError{err: err}
 	}
 	return result, nil
+}
+
+// vacuumAfterDelete runs a plain VACUUM (ANALYZE) off the request path. It is
+// guarded so that overlapping deletions coalesce into a single pending pass
+// instead of piling up redundant whole-database vacuums.
+func (m *Manager) vacuumAfterDelete() {
+	if m.pg == nil {
+		return
+	}
+	if !m.vacuumRunning.CompareAndSwap(false, true) {
+		m.vacuumAgain.Store(true)
+		return
+	}
+	go func() {
+		defer m.vacuumRunning.Store(false)
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			if err := m.pg.VacuumAnalyze(ctx); err != nil {
+				log.Printf("[maintenance] 删除后 VACUUM 失败: %v", err)
+			}
+			cancel()
+			if !m.vacuumAgain.CompareAndSwap(true, false) {
+				return
+			}
+		}
+	}()
 }
 
 // taskDeleteCommittedError means PostgreSQL deletion succeeded but purging one

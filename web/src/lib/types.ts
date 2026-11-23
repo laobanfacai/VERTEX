@@ -628,6 +628,26 @@ export interface SystemMetrics {
   disk: SystemMetricValue;
   data_disk: SystemMetricValue;
 }
+// 数据库存储快照：库总大小 + 最大的若干表及其死元组数（死元组即 VACUUM 可回收的空间）。
+export interface DbTableStat {
+  name: string;
+  total_bytes: number;
+  live_tuples: number;
+  dead_tuples: number;
+}
+export interface DbMaintenanceStats {
+  database_bytes: number;
+  tables: DbTableStat[] | null;
+  captured_at: string;
+}
+// VACUUM FULL 压缩结果。
+export interface DbCompactResult {
+  tables: string[];
+  before_bytes: number;
+  after_bytes: number;
+  freed_bytes: number;
+  duration_ms: number;
+}
 export interface WorkspaceFile {
   path: string;
   size: number;

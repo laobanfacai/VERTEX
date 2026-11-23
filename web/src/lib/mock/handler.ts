@@ -2216,6 +2216,27 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/stats") {
     return D.stats(task, { tasks: mockTasks, findings: mockFindings, activeTask: mockActiveTask });
   }
+  if (path === "/system/db-stats") {
+    return {
+      database_bytes: 4.5 * 1024 ** 3,
+      captured_at: new Date().toISOString(),
+      tables: [
+        { name: "activity", total_bytes: 2.5 * 1024 ** 3, live_tuples: 268465, dead_tuples: 142300 },
+        { name: "llm_records", total_bytes: 540 * 1024 ** 2, live_tuples: 18420, dead_tuples: 5120 },
+        { name: "findings", total_bytes: 96 * 1024 ** 2, live_tuples: 3100, dead_tuples: 410 },
+        { name: "exploration_nodes", total_bytes: 12 * 1024 ** 2, live_tuples: 1475, dead_tuples: 220 },
+      ],
+    };
+  }
+  if (path === "/system/db-compact" && m === "POST") {
+    return {
+      tables: ["activity", "llm_records", "findings", "exploration_nodes", "exploration_edges"],
+      before_bytes: 4.5 * 1024 ** 3,
+      after_bytes: 3.9 * 1024 ** 3,
+      freed_bytes: 0.6 * 1024 ** 3,
+      duration_ms: 92000,
+    };
+  }
 
   // ── assets ──
   if (path === "/assets/counts") return mockAssetCounts(q.get("task_id"));
