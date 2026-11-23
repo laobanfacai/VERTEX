@@ -3,7 +3,11 @@ package server
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -135,4 +139,93 @@ func (s *Server) dbCompact(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, result)
+}
+
+// taskDeleteEstimateResponse combines the on-disk file footprint with the
+// estimated database footprint a deletion would reclaim.
+type taskDeleteEstimateResponse struct {
+	FileBytes    int64 `json:"file_bytes"`
+	DBBytes      int64 `json:"db_bytes"`
+	TotalBytes   int64 `json:"total_bytes"`
+	ActivityRows int64 `json:"activity_rows"`
+	NodeRows     int64 `json:"node_rows"`
+	EdgeRows     int64 `json:"edge_rows"`
+}
+
+// dirBytes sums the size of every regular file under root. A missing directory
+// contributes zero (the task may own files in only some of the roots).
+func dirBytes(root string) int64 {
+	var total int64
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if info, e := d.Info(); e == nil && info.Mode().IsRegular() {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// taskFileBytes totals the task's workspace, its stored artifacts, and the
+// transcripts owned by its exploration — the same files a delete-with-files
+// removes.
+func (s *Server) taskFileBytes(taskID string, explorationID int64) int64 {
+	dir := s.dataDir
+	total := dirBytes(filepath.Join(dir, "tasks", taskID))
+	total += dirBytes(filepath.Join(dir, "evidence", "task-artifacts", taskID))
+	prefix := fmt.Sprintf("exp%d-", explorationID)
+	if entries, err := os.ReadDir(filepath.Join(dir, "transcripts")); err == nil {
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), prefix) {
+				total += dirBytes(filepath.Join(dir, "transcripts", e.Name()))
+			}
+		}
+	}
+	return total
+}
+
+// taskDeleteEstimate reports how much storage deleting a task would reclaim, so
+// the delete dialog can show it before the operator confirms.
+func (s *Server) taskDeleteEstimate(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := canonicalTaskID(r.PathValue("id"))
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "任务 id 无效")
+		return
+	}
+	n, _ := strconv.ParseInt(id, 10, 64)
+	task, err := pg.GetTask(n)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if task == nil {
+		writeErr(w, 404, "任务不存在")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	est, err := pg.TaskDeleteEstimate(ctx, task.ExplorationID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	fileBytes := s.taskFileBytes(id, task.ExplorationID)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, taskDeleteEstimateResponse{
+		FileBytes:    fileBytes,
+		DBBytes:      est.DBBytes,
+		TotalBytes:   fileBytes + est.DBBytes,
+		ActivityRows: est.ActivityRows,
+		NodeRows:     est.NodeRows,
+		EdgeRows:     est.EdgeRows,
+	})
 }

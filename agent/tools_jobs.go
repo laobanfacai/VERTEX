@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -42,7 +43,7 @@ func StopTaskJobs(workRoot string, taskID int64) error {
 		if _, err := os.Stat(filepath.Join(dir, j.Name+".rc")); err == nil {
 			continue
 		}
-		if err := stopVerifiedJob(j); err != nil {
+		if err := stopVerifiedJob(j); err != nil && !errors.Is(err, errJobAlreadyGone) {
 			errs = append(errs, j.Name+": "+err.Error())
 		}
 	}
@@ -52,10 +53,21 @@ func StopTaskJobs(workRoot string, taskID int64) error {
 	return nil
 }
 
+// errJobAlreadyGone means the recorded PID is not running the recorded command
+// anymore: the process exited (and the PID is free or was reused by something
+// else). There is nothing of ours to kill, so this is success for stop/delete,
+// not a failure — refusing to kill a PID we can't prove is ours is the safe
+// outcome, not an error that should block task deletion.
+var errJobAlreadyGone = errors.New("job process already gone")
+
+// stopVerifiedJob kills the job's process only when /proc confirms the live PID
+// is still running the command we recorded. If the PID is gone or has been
+// reused by an unrelated process, it reports errJobAlreadyGone so callers can
+// treat the job as already stopped instead of erroring out.
 func stopVerifiedJob(j taskJob) error {
 	cmdline, err := os.ReadFile(filepath.Join("/proc", fmt.Sprint(j.PID), "cmdline"))
 	if err != nil || !strings.Contains(string(cmdline), j.Command) {
-		return fmt.Errorf("PID ownership could not be verified")
+		return errJobAlreadyGone
 	}
 	p, err := os.FindProcess(j.PID)
 	if err != nil {
@@ -257,6 +269,9 @@ func (t *ToolSet) jobStop() actool.CoreTool {
 			return actool.Text("job already finished"), nil
 		}
 		if err := stopVerifiedJob(j); err != nil {
+			if errors.Is(err, errJobAlreadyGone) {
+				return actool.Text("job already stopped"), nil
+			}
 			return actool.Errorf("停止失败: " + err.Error()), nil
 		}
 		return actool.Text("job stopped"), nil

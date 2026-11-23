@@ -135,3 +135,57 @@ func (d *DB) VacuumFull(ctx context.Context) (VacuumFullResult, error) {
 	}
 	return res, nil
 }
+
+// TaskDeleteEstimate approximates the storage a task deletion reclaims from the
+// database. The exploration-scoped tables (activity, nodes, edges) hold the bulk
+// of a task's rows; their on-disk footprint is estimated as row count times the
+// table's average physical row size (pg_total_relation_size / reltuples), which
+// avoids scanning the heap. The figure is an estimate, not an exact byte count.
+type TaskDeleteEstimate struct {
+	ActivityRows int64 `json:"activity_rows"`
+	NodeRows     int64 `json:"node_rows"`
+	EdgeRows     int64 `json:"edge_rows"`
+	DBBytes      int64 `json:"db_bytes"`
+}
+
+// TaskDeleteEstimate reads the row counts and estimated byte footprint of the
+// exploration-scoped tables a task deletion removes.
+func (d *DB) TaskDeleteEstimate(ctx context.Context, explorationID int64) (TaskDeleteEstimate, error) {
+	var out TaskDeleteEstimate
+	// Per-table average physical row size from the planner's statistics.
+	avg := map[string]float64{}
+	rows, err := d.QueryContext(ctx, `
+		SELECT relname,
+		       pg_total_relation_size(oid)::float8 / GREATEST(reltuples, 1)
+		FROM pg_class
+		WHERE relname IN ('activity','exploration_nodes','exploration_edges')
+		  AND relkind = 'r'`)
+	if err != nil {
+		return out, fmt.Errorf("read table averages: %w", err)
+	}
+	for rows.Next() {
+		var name string
+		var perRow float64
+		if err := rows.Scan(&name, &perRow); err != nil {
+			rows.Close()
+			return out, err
+		}
+		avg[name] = perRow
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	if err := d.QueryRowContext(ctx, `
+		SELECT
+			COALESCE((SELECT count(*) FROM activity WHERE exploration_id=$1), 0),
+			COALESCE((SELECT count(*) FROM exploration_nodes WHERE exploration_id=$1), 0),
+			COALESCE((SELECT count(*) FROM exploration_edges WHERE exploration_id=$1), 0)`,
+		explorationID).Scan(&out.ActivityRows, &out.NodeRows, &out.EdgeRows); err != nil {
+		return out, fmt.Errorf("count exploration rows: %w", err)
+	}
+	out.DBBytes = int64(float64(out.ActivityRows)*avg["activity"]) +
+		int64(float64(out.NodeRows)*avg["exploration_nodes"]) +
+		int64(float64(out.EdgeRows)*avg["exploration_edges"])
+	return out, nil
+}

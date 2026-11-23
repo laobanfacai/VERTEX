@@ -132,6 +132,7 @@ import type {
   LLMProfile,
   Task,
   TaskArchive,
+  TaskDeleteEstimate,
   TaskArchiveState,
   TaskCategory,
   TaskStatus,
@@ -2209,6 +2210,50 @@ function DeleteOptionFields({
   );
 }
 
+// DeleteSpaceEstimate shows how much storage deleting the task frees, before the
+// operator confirms. Task files go back to disk at once; database rows are freed
+// for reuse inside PostgreSQL by the post-delete VACUUM, and only shrink the
+// files on disk after a manual「压缩数据库」.
+function DeleteSpaceEstimate({
+  estimate,
+  error,
+  deleteFiles,
+}: {
+  estimate: TaskDeleteEstimate | null;
+  error: boolean;
+  deleteFiles: boolean;
+}) {
+  if (error) {
+    return <p className="text-muted-foreground text-xs">暂时无法估算可释放空间。</p>;
+  }
+  if (!estimate) {
+    return (
+      <p className="flex items-center gap-2 text-muted-foreground text-xs">
+        <Spinner />
+        正在估算可释放空间…
+      </p>
+    );
+  }
+  const fileBytes = deleteFiles ? estimate.file_bytes : 0;
+  const total = fileBytes + estimate.db_bytes;
+  return (
+    <div className="rounded-md border bg-muted/40 px-3 py-2.5 text-sm">
+      <p>
+        预计释放{" "}
+        <span className="font-medium tabular-nums">
+          {formatArchiveBytes(total) === "—" ? "0 B" : formatArchiveBytes(total)}
+        </span>
+      </p>
+      <p className="mt-1 text-muted-foreground text-xs leading-relaxed">
+        任务文件 {deleteFiles ? formatArchiveBytes(estimate.file_bytes) : "不删除"}
+        {deleteFiles ? "（立即归还磁盘）" : ""}；数据库约 {formatArchiveBytes(estimate.db_bytes)}（执行记录{" "}
+        {estimate.activity_rows.toLocaleString()}{" "}
+        条），删除后自动回收供库内复用，如需归还磁盘请在系统设置执行「压缩数据库」。
+      </p>
+    </div>
+  );
+}
+
 function DeleteTaskDialog({
   task,
   onDelete,
@@ -2219,11 +2264,21 @@ function DeleteTaskDialog({
   const [open, setOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyDeleteOptions);
+  const [estimate, setEstimate] = React.useState<TaskDeleteEstimate | null>(null);
+  const [estimateError, setEstimateError] = React.useState(false);
 
   const handleOpenChange = (next: boolean) => {
     if (deleting) return;
     setOpen(next);
-    if (next) setOptions(emptyDeleteOptions());
+    if (next) {
+      setOptions(emptyDeleteOptions());
+      setEstimate(null);
+      setEstimateError(false);
+      api
+        .taskDeleteEstimate(task.id)
+        .then(setEstimate)
+        .catch(() => setEstimateError(true));
+    }
   };
 
   const handleDelete = async () => {
@@ -2262,6 +2317,7 @@ function DeleteTaskDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <DeleteOptionFields idPrefix={task.id} options={options} onOptionsChange={setOptions} disabled={deleting} />
+        <DeleteSpaceEstimate estimate={estimate} error={estimateError} deleteFiles={options.delete_files} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
           <AlertDialogAction

@@ -629,6 +629,14 @@ export interface SystemMetrics {
   data_disk: SystemMetricValue;
 }
 // 数据库存储快照：库总大小 + 最大的若干表及其死元组数（死元组即 VACUUM 可回收的空间）。
+export interface TaskDeleteEstimate {
+  file_bytes: number;
+  db_bytes: number;
+  total_bytes: number;
+  activity_rows: number;
+  node_rows: number;
+  edge_rows: number;
+}
 export interface DbTableStat {
   name: string;
   total_bytes: number;

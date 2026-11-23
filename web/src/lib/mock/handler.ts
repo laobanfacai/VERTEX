@@ -2216,6 +2216,17 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/stats") {
     return D.stats(task, { tasks: mockTasks, findings: mockFindings, activeTask: mockActiveTask });
   }
+  const delEst = path.match(/^\/tasks\/([^/]+)\/delete-estimate$/);
+  if (delEst) {
+    return {
+      file_bytes: 4.9 * 1024 ** 3,
+      db_bytes: 2.66 * 1024 ** 3,
+      total_bytes: 7.56 * 1024 ** 3,
+      activity_rows: 268465,
+      node_rows: 28970,
+      edge_rows: 14112,
+    };
+  }
   if (path === "/system/db-stats") {
     return {
       database_bytes: 4.5 * 1024 ** 3,

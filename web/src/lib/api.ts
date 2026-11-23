@@ -41,6 +41,7 @@ import type {
   DailyTokenBucket,
   DeleteTaskOptions,
   DeleteTaskResult,
+  TaskDeleteEstimate,
   Edge,
   EvidenceBodyPreview,
   ExplorationNodePage,
@@ -440,6 +441,7 @@ export const api = {
       active_llm_profile_id: activeLLMProfileId ?? null,
     }),
   deleteTask: (id: string, options: DeleteTaskOptions) => del<DeleteTaskResult>(`/tasks/${id}`, options),
+  taskDeleteEstimate: (id: string) => get<TaskDeleteEstimate>(`/tasks/${id}/delete-estimate`),
   controlTask: (id: string, action: "pause" | "resume") =>
     post<{ id: string; paused: boolean; queued: boolean; status: string }>(`/tasks/${id}/control`, { action }),
   controlTasksBatch: (taskIds: string[], action: "pause" | "resume") =>
