@@ -2727,6 +2727,13 @@ func (s *Server) intents(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+		// light=1 → trim each intent's payload to a short summary. The task-detail
+		// page only renders the summary truncated, so this cuts a ~400KB list to a
+		// few tens of KB while keeping every row (counts/filters/titles intact).
+		if q.Get("light") != "" {
+			writeJSON(w, 200, taskNodeLiteDTOs(in))
+			return
+		}
 		writeJSON(w, 200, taskNodeDTOs(in))
 		return
 	}

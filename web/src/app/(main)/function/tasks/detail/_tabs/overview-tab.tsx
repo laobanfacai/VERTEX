@@ -540,7 +540,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         const [taskResp, statsResp, intentsResp, findingsResp] = await Promise.all([
           api.task(taskId),
           api.stats(taskId),
-          api.intents(taskId),
+          api.intents(taskId, true),
           api.findings(taskId),
         ]);
         if (cancelled) return;

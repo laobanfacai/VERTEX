@@ -263,6 +263,45 @@ func taskNodeDTOs(in []*db.Node) []TaskNodeDTO {
 	return out
 }
 
+// taskNodeLiteDTOs is the intents list stripped to what the task-detail page
+// actually renders: id, state, origin, and a SHORT summary. The full intent
+// summary averages ~1KB each, so a task's 300-intent list ships ~400KB of
+// payload the timeline only ever shows truncated. This keeps EVERY row (so the
+// total count, the state filters, and the timeline's id→title lookup all stay
+// correct) and only trims each payload down to {"summary": <≤160 runes>},
+// dropping asset_ids and other heavy keys. Unlike paging, nothing disappears.
+func taskNodeLiteDTOs(in []*db.Node) []TaskNodeDTO {
+	out := make([]TaskNodeDTO, 0, len(in))
+	for _, n := range in {
+		d := taskNodeDTO(n)
+		var p struct {
+			Summary string `json:"summary"`
+		}
+		_ = json.Unmarshal(n.Payload, &p)
+		s := p.Summary
+		if s == "" {
+			s = rawString(n.Payload)
+		}
+		s = truncateRunes(s, 160)
+		b, _ := json.Marshal(struct {
+			Summary string `json:"summary"`
+		}{Summary: s})
+		d.Payload = string(b)
+		out = append(out, d)
+	}
+	return out
+}
+
+// truncateRunes clamps s to at most n runes (UTF-8 safe), appending an ellipsis
+// when it cut anything.
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
 // ---- Edge (frontend "Edge") — exploration edges and asset edges ----
 
 type EdgeDTO struct {

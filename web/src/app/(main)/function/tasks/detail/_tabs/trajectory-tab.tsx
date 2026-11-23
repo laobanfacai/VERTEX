@@ -166,7 +166,7 @@ export function TrajectoryTab({ taskId }: { taskId: string }) {
     // 意图节点(标题/状态)与历史并行拉取;失败不阻塞时间线。
     intentFetchRef.current = Date.now();
     api
-      .intents(taskId)
+      .intents(taskId, true)
       .then((arr) => {
         if (reqTokenRef.current === token) setIntentNodes(arr);
       })
@@ -204,7 +204,7 @@ export function TrajectoryTab({ taskId }: { taskId: string }) {
           if (Date.now() - intentFetchRef.current > 10_000) {
             intentFetchRef.current = Date.now();
             api
-              .intents(taskId)
+              .intents(taskId, true)
               .then((arr) => {
                 if (reqTokenRef.current === token) setIntentNodes(arr);
               })

@@ -1066,7 +1066,11 @@ export const api = {
     }),
   deepenFinding: (id: string, description: string) =>
     post<FindingDeepenResponse>(`/exploration/findings/${id}/deepen`, { description }),
-  intents: (task?: string) => get<TaskNode[]>(`/exploration/intents${tq(task)}`).then(arr),
+  // light=true → payload trimmed to a short summary server-side (all rows kept).
+  // The task-detail timeline/overview only show the summary truncated, so this
+  // avoids pulling the full ~400KB intent list on every open.
+  intents: (task?: string, light = false) =>
+    get<TaskNode[]>(`/exploration/intents${tq(task)}${light ? `${tq(task) ? "&" : "?"}light=1` : ""}`).then(arr),
   tokenStats: (task?: string) =>
     get<{ workers: TokenUsage[]; sessions: SessionTokenUsage[]; total: TokenTotal }>(
       `/exploration/tokens${tq(task)}`,
