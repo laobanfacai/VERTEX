@@ -495,6 +495,10 @@ export const api = {
     patch<{ ok: boolean }>(`/hypotheses/${hid}`, body),
   hypothesisDelete: (hid: number) => del<{ ok: boolean }>(`/hypotheses/${hid}`),
   pocVerify: (id: string) => get<PoCVerifyResult>(`/exploration/findings/${id}/poc-verify`),
+  // 单漏洞只读分享：生成/查询/撤销公开 URL，打开即展示该漏洞完整细节（含请求/响应原文）
+  findingShare: (id: string) => get<TaskShare>(`/findings/${id}/share`),
+  findingShareCreate: (id: string) => post<TaskShare>(`/findings/${id}/share`),
+  findingShareRevoke: (id: string) => del<TaskShare>(`/findings/${id}/share`),
   blindPlan: (body: { type?: string; charset?: string; max_len?: number; expr?: string; oracle_hint?: string }) =>
     post<BlindPlanResult>(`/blind/plan`, body),
   fuzzCluster: (samples: FuzzSample[]) => post<FuzzClusterResult>(`/fuzz/cluster`, { samples }),

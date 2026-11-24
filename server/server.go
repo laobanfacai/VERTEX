@@ -776,6 +776,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/share", s.shareGet)
 	mux.HandleFunc("POST /api/tasks/{id}/share", s.shareCreate)
 	mux.HandleFunc("DELETE /api/tasks/{id}/share", s.shareRevoke)
+	mux.HandleFunc("GET /api/public/finding/{id}", s.findingShareView)
 	mux.HandleFunc("GET /api/public/task-feed/{id}", s.taskFeed)
 	mux.HandleFunc("GET /api/public/task-feed/{id}/export", s.taskFeedExport)
 	// 任务级资产拦截/允许规则
@@ -1017,6 +1018,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/findings/{id}/updates", s.findingUpdates)
 	mux.HandleFunc("GET /api/findings/{id}/token-costs", s.findingTokenCosts)
 	mux.HandleFunc("GET /api/findings/{id}/merge-candidates", s.findingMergeCandidates)
+	mux.HandleFunc("GET /api/findings/{id}/share", s.findingShareGet)
+	mux.HandleFunc("POST /api/findings/{id}/share", s.findingShareCreate)
+	mux.HandleFunc("DELETE /api/findings/{id}/share", s.findingShareRevoke)
 	mux.HandleFunc("POST /api/findings/{id}/merge", s.mergeFindings)
 	mux.HandleFunc("PATCH /api/findings/{id}/enrichment", s.findingUpdate)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)

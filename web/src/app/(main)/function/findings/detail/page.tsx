@@ -5,7 +5,16 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { ArrowLeftIcon, ArrowUpRightIcon, ShieldAlertIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  RefreshCwIcon,
+  Share2Icon,
+  ShieldAlertIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { CopyButton } from "@/components/copy-button";
@@ -20,9 +29,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
@@ -34,6 +54,7 @@ import type {
   FindingTokenCost,
   FindingUpdate,
   Severity,
+  TaskShare,
 } from "@/lib/types";
 
 import { FindingAdvicePanel } from "@/components/finding-advice-panel";
@@ -291,6 +312,106 @@ function FindingMergePanel({ findingId, onMerged }: { findingId: string; onMerge
   );
 }
 
+// 单漏洞只读分享：生成一个带 token 的公开链接，打开即展示该漏洞完整细节
+// （概述 / 证据 / 详细报告 / 每条关联流量的请求与响应原文）。链接只读、仅此一条、可撤销。
+function FindingShareControl({ findingId }: { findingId: string }) {
+  const [open, setOpen] = React.useState(false);
+  const [share, setShare] = React.useState<TaskShare | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open || !findingId) return;
+    api
+      .findingShare(findingId)
+      .then(setShare)
+      .catch((e) => toast.error(`读取分享状态失败：${(e as Error).message}`));
+  }, [open, findingId]);
+
+  async function mint() {
+    setBusy(true);
+    try {
+      setShare(await api.findingShareCreate(findingId));
+      toast.success("已生成分享链接");
+    } catch (e) {
+      toast.error(`生成失败：${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function revoke() {
+    setBusy(true);
+    try {
+      setShare(await api.findingShareRevoke(findingId));
+      toast.success("链接已撤销");
+    } catch (e) {
+      toast.error(`撤销失败：${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function copy(text?: string) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("已复制");
+    } catch {
+      toast.error("复制失败，请手动选择");
+    }
+  }
+
+  // 后端看到的 Host 常是反代回源地址，拼出的绝对 URL 不可达；用浏览器真实 origin + 根相对 path。
+  const shareOrigin = typeof window !== "undefined" ? window.location.origin : "";
+  const viewUrl = share?.path ? shareOrigin + share.path : (share?.url ?? "");
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline" className="h-7">
+          <Share2Icon /> 分享
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>分享此漏洞</DialogTitle>
+          <DialogDescription>
+            生成一个只读公开链接，任何拿到链接的人打开即可查看该漏洞的完整细节：概述、证据、详细报告，以及每条关联流量的
+            <strong>请求与响应原文</strong>。链接仅限这一条漏洞、可随时撤销。
+          </DialogDescription>
+        </DialogHeader>
+        {share?.shared ? (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center gap-2">
+              <Input readOnly value={viewUrl} onFocus={(e) => e.currentTarget.select()} />
+              <Button size="icon-sm" variant="outline" onClick={() => copy(viewUrl)} aria-label="复制链接">
+                <CopyIcon />
+              </Button>
+              <Button asChild size="icon-sm" variant="outline" aria-label="打开链接">
+                <a href={viewUrl} target="_blank" rel="noreferrer">
+                  <ExternalLinkIcon />
+                </a>
+              </Button>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button size="sm" variant="outline" onClick={() => void mint()} disabled={busy}>
+                <RefreshCwIcon /> 轮换
+              </Button>
+              <Button size="sm" variant="destructive" onClick={() => void revoke()} disabled={busy}>
+                <Trash2Icon /> 撤销
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <DialogFooter>
+            <Button onClick={() => void mint()} disabled={busy}>
+              {busy ? <Spinner /> : <Share2Icon />} 生成链接
+            </Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function FindingDetailInner() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
@@ -368,6 +489,7 @@ function FindingDetailInner() {
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
+      {/* share-control-anchor */}
       {/* Sticky header */}
       <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
         <div className="flex flex-wrap items-center gap-2">
@@ -395,6 +517,9 @@ function FindingDetailInner() {
               </Link>
             </Button>
           )}
+          <div className="ml-auto">
+            <FindingShareControl findingId={finding.finding_id ?? finding.id} />
+          </div>
         </div>
         <TabsList>
           <TabsTrigger value="overview">概览</TabsTrigger>
