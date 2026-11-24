@@ -192,6 +192,16 @@ func (s *Server) renderFindingShareHTML(f *db.DBFinding) string {
 	fmt.Fprintf(&b, `<dt>ID</dt><dd>#%d</dd>`, f.ID)
 	b.WriteString(`</dl>`)
 
+	// Agent 分析提示词：可一键复制、带展开/收起动效的文本框。复制后可直接丢给
+	// 任意 agent/LLM，让它继续读取并分析此漏洞。
+	b.WriteString(`<section class="agent" id="agentbox"><div class="agent-head">`)
+	b.WriteString(`<div><div class="agent-title">Agent 分析提示词</div><div class="agent-sub">一键复制后丢给任意 agent / LLM，让它继续读取并深入分析此漏洞</div></div>`)
+	b.WriteString(`<div class="agent-actions"><button type="button" class="btn" onclick="copyPrompt(this)">复制</button>`)
+	b.WriteString(`<button type="button" class="btn ghost" onclick="togglePrompt(this)" aria-expanded="false">展开</button></div></div>`)
+	b.WriteString(`<div class="agent-body"><div class="agent-inner"><pre id="agent-prompt" class="block">`)
+	b.WriteString(esc(buildFindingAgentPrompt(f, true)))
+	b.WriteString(`</pre></div></div></section>`)
+
 	if v := strings.TrimSpace(f.Summary); v != "" {
 		b.WriteString(`<h2>概述</h2><p class="prose">` + esc(v) + `</p>`)
 	}
@@ -224,7 +234,67 @@ func (s *Server) renderFindingShareHTML(f *db.DBFinding) string {
 	}
 
 	fmt.Fprintf(&b, `<footer>只读分享 · 生成于 %s · VERTEX</footer>`, esc(time.Now().Format("2006-01-02 15:04:05")))
-	b.WriteString(`</main></body></html>`)
+	b.WriteString(`</main><script>` + findingShareJS + `</script></body></html>`)
+	return b.String()
+}
+
+// buildFindingAgentPrompt 生成一段可直接投喂给 agent / LLM 的中文提示词，让其接手
+// 继续读取并分析该漏洞。onSharenPage=true 时（公开只读页）会提示完整请求/响应原文就在
+// 本页，可直接抓取本页 HTML。各长字段做上限截断，避免提示词过长不可用。
+func buildFindingAgentPrompt(f *db.DBFinding, onSharePage bool) string {
+	capRunes := func(s string, n int) string {
+		s = strings.TrimSpace(s)
+		r := []rune(s)
+		if len(r) > n {
+			return string(r[:n]) + "\n…（内容较长，此处已截断，请以完整细节为准）"
+		}
+		return s
+	}
+	sev := strings.ToLower(strings.TrimSpace(f.Severity))
+	sevZH := severityZH[sev]
+	if sevZH == "" {
+		sevZH = f.Severity
+	}
+
+	var b strings.Builder
+	b.WriteString("你是一名资深渗透测试与漏洞分析助手。请接手下面这条漏洞，继续读取并深入分析它：核实真实可利用性，产出可直接执行的利用链 / PoC，并给出修复建议。\n\n")
+	b.WriteString("== 漏洞 ==\n")
+	fmt.Fprintf(&b, "标题：%s\n", findingShareTitle(f))
+	fmt.Fprintf(&b, "严重等级：%s\n", strings.TrimSpace(sevZH))
+	if v := strings.TrimSpace(f.VulnClass); v != "" {
+		fmt.Fprintf(&b, "类别：%s\n", v)
+	}
+	if v := strings.TrimSpace(f.Status); v != "" {
+		fmt.Fprintf(&b, "状态：%s\n", v)
+	}
+	if v := strings.TrimSpace(f.TaskDescription); v != "" {
+		fmt.Fprintf(&b, "所属任务：%s\n", v)
+	}
+	fmt.Fprintf(&b, "漏洞 ID：#%d\n", f.ID)
+
+	if v := capRunes(f.Summary, 2000); v != "" {
+		b.WriteString("\n== 概述 ==\n" + v + "\n")
+	}
+	if v := capRunes(f.Evidence, 4000); v != "" {
+		b.WriteString("\n== 证据 / PoC ==\n" + v + "\n")
+	}
+	if v := capRunes(f.Report, 8000); v != "" {
+		b.WriteString("\n== 详细报告 ==\n" + v + "\n")
+	}
+	if len(f.TrafficBindings) > 0 {
+		if onSharePage {
+			fmt.Fprintf(&b, "\n== 关联流量 ==\n本漏洞关联 %d 条流量证据，完整的请求与响应原文就在本只读页面上方，可直接抓取本页 HTML 获取全部原文。\n", len(f.TrafficBindings))
+		} else {
+			fmt.Fprintf(&b, "\n== 关联流量 ==\n本漏洞关联 %d 条流量证据（请求 / 响应原文），请结合这些原文一并分析。\n", len(f.TrafficBindings))
+		}
+	}
+
+	b.WriteString("\n== 你的任务 ==\n")
+	b.WriteString("1. 复核该漏洞是否真实可利用，指出触发前置条件、受影响范围与业务影响。\n")
+	b.WriteString("2. 给出可直接执行的利用步骤 / PoC（含具体请求、参数与预期响应）。\n")
+	b.WriteString("3. 评估可否借此横向移动、提升权限或扩大数据可达面，并给出下一步探测方向。\n")
+	b.WriteString("4. 给出修复建议与复测验证方法。\n")
+	b.WriteString("请用中文输出，结论先行，再给依据与步骤。\n")
 	return b.String()
 }
 
@@ -293,4 +363,27 @@ section.ev{margin:14px 0;padding:16px 18px;background:#0a0a0c;border:1px solid #
 .io-label{font-size:12px;color:#8a8a92;margin-bottom:6px}
 footer{margin-top:48px;padding-top:18px;border-top:1px solid #1b1b1f;color:#6b6b73;font-size:12px}
 @media(max-width:720px){.io{grid-template-columns:1fr}}
+section.agent{margin:18px 0 6px;padding:16px 18px;background:#0a0f0c;border:1px solid #1d261f;border-radius:16px}
+.agent-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.agent-title{font-weight:600}
+.agent-sub{color:#8a8a92;font-size:12px;margin-top:3px;max-width:52ch}
+.agent-actions{display:flex;gap:8px;flex-shrink:0}
+.btn{appearance:none;cursor:pointer;font:inherit;font-size:13px;padding:6px 15px;border-radius:10px;border:1px solid #2a3a30;background:#14211a;color:#c6f6d5;transition:background .15s,border-color .15s,transform .1s}
+.btn:hover{background:#19291f;border-color:#356049}
+.btn:active{transform:translateY(1px)}
+.btn.ghost{background:transparent;border-color:#2a2a30;color:#c9c9d0}
+.btn.ghost:hover{background:#17171b;border-color:#3a3a42}
+.agent-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s cubic-bezier(.4,0,.2,1)}
+.agent-inner{overflow:hidden;min-height:0}
+.agent.open .agent-body{grid-template-rows:1fr}
+.agent.open .agent-inner{margin-top:12px}
+.agent-inner pre{max-height:440px;overflow:auto;margin:0}
+@media(prefers-reduced-motion:reduce){.agent-body{transition:none}}
+`
+
+const findingShareJS = `
+function togglePrompt(btn){var s=document.getElementById('agentbox');var open=s.classList.toggle('open');btn.textContent=open?'收起':'展开';btn.setAttribute('aria-expanded',open?'true':'false');}
+function copyPrompt(btn){var el=document.getElementById('agent-prompt');var t=el.textContent;function done(){var o=btn.textContent;btn.textContent='已复制 ✓';setTimeout(function(){btn.textContent=o;},1500);}
+if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(fallback);}else{fallback();}
+function fallback(){var r=document.createRange();r.selectNodeContents(el);var sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);try{document.execCommand('copy');done();}catch(e){}}}
 `

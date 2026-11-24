@@ -57,6 +57,7 @@ import type {
   TaskShare,
 } from "@/lib/types";
 
+import { FindingAgentPrompt } from "@/components/finding-agent-prompt";
 import { FindingAdvicePanel } from "@/components/finding-advice-panel";
 import { FindingPoCPanel } from "@/components/finding-poc-panel";
 import { FindingFPBanner } from "@/components/finding-fp-banner";
@@ -537,6 +538,7 @@ function FindingDetailInner() {
             {/* 左栏 */}
             <div className="flex flex-col gap-4 lg:col-span-2">
               {!finding.inherited && <FindingFPBanner findingId={id} status={finding.status} />}
+              <FindingAgentPrompt finding={finding} />
               <Card>
                 <CardHeader>
                   <CardTitle className="text-sm">摘要</CardTitle>
