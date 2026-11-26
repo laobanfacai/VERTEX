@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const AUTH_PAGES = ["/login", "/setup"];
+const AUTH_PAGES = ["/affadsense", "/setup"];
 
 export function proxy(request: NextRequest) {
   // Mock demo：无真实登录，放行所有页面（客户端 auth 守卫也会放行）。
@@ -11,9 +11,9 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get("wsartex_token")?.value;
   const isAuthPage = AUTH_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
-  // 未登录 → 跳转登录页
-  if (!token && !isAuthPage) {
-    return NextResponse.redirect(new URL("/login", request.url));
+  // 未登录 → 回到公开诱饵首页（不暴露登录入口路径）。
+  if (!token && !isAuthPage && pathname !== "/") {
+    return NextResponse.redirect(new URL("/", request.url));
   }
 
   // 已登录时访问登录/初始化页 → 跳转主界面
@@ -26,5 +26,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // 跳过 Next.js 内部路由、API 路由、favicon 及 public/ 下的静态文件（含图片、字体等）
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico|api/|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|otf)$).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon\\.ico|api/|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|otf)$).*)",
+  ],
 };

@@ -212,7 +212,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
       }
       localStorage.removeItem("wsartex_token");
       document.cookie = "wsartex_token=; path=/; max-age=0";
-      window.location.href = "/login";
+      window.location.href = "/affadsense";
     }
     throw new Error("未授权");
   }

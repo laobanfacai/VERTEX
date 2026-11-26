@@ -33,7 +33,7 @@ export function AccountSwitcher({
 
   function handleLogout() {
     auth.clearToken();
-    window.location.href = "/login";
+    window.location.href = "/affadsense";
   }
 
   if (!activeUser) {

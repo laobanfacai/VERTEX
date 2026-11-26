@@ -25,7 +25,7 @@ export default function SetupPage() {
     api
       .authStatus()
       .then(({ initialized }) => {
-        if (initialized) router.replace("/login");
+        if (initialized) router.replace("/affadsense");
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : "无法连接到后端服务");
