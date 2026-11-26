@@ -25,6 +25,8 @@ import {
   EyeIcon,
   FolderInputIcon,
   GripVerticalIcon,
+  LayersIcon,
+  ListIcon,
   Loader2Icon,
   PaperclipIcon,
   PauseIcon,
@@ -132,9 +134,9 @@ import type {
   LLMProfile,
   Task,
   TaskArchive,
-  TaskDeleteEstimate,
   TaskArchiveState,
   TaskCategory,
+  TaskDeleteEstimate,
   TaskStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -263,6 +265,8 @@ type TaskSortField = "id" | "created" | "duration" | "status";
 const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
 const TASK_SORT_PREFERENCE_KEY = "wsartex_task_list_sort";
 const TASK_FILTER_PREFERENCE_KEY = "wsartex_task_list_filters";
+const TASK_VIEW_PREFERENCE_KEY = "wsartex_task_list_view";
+const TASK_GROUP_COLLAPSE_KEY = "wsartex_task_group_collapsed";
 
 const TASK_STATUS_RANK = new Map(STATUS_OPTIONS.map((option, index) => [option.value, index]));
 
@@ -327,6 +331,35 @@ export default function TasksPage() {
   const [nowSec, setNowSec] = React.useState(() => Math.floor(Date.now() / 1000));
   const [batchControlling, setBatchControlling] = React.useState<"pause" | "resume" | null>(null);
   const [movingCategory, setMovingCategory] = React.useState(false);
+  // 视图模式:list=原扁平表格, group=按分类分组(可拖拽/折叠)。持久化到 localStorage。
+  const [viewMode, setViewMode] = React.useState<"list" | "group">("list");
+  const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(() => new Set());
+  const [groupMoving, setGroupMoving] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (getLocalStorageValue(TASK_VIEW_PREFERENCE_KEY) === "group") setViewMode("group");
+    const rawCollapsed = getLocalStorageValue(TASK_GROUP_COLLAPSE_KEY);
+    if (rawCollapsed) {
+      try {
+        const keys = JSON.parse(rawCollapsed);
+        if (Array.isArray(keys)) setCollapsedGroups(new Set(keys.map(String)));
+      } catch {
+        /* ignore malformed */
+      }
+    }
+  }, []);
+  const changeViewMode = React.useCallback((mode: "list" | "group") => {
+    setViewMode(mode);
+    setLocalStorageValue(TASK_VIEW_PREFERENCE_KEY, mode);
+  }, []);
+  const toggleGroup = React.useCallback((key: string) => {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      setLocalStorageValue(TASK_GROUP_COLLAPSE_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }, []);
 
   React.useEffect(() => {
     const raw = getLocalStorageValue(TASK_FILTER_PREFERENCE_KEY);
@@ -802,6 +835,77 @@ export default function TasksPage() {
     [movingCategory, refreshCategoriesAndTasks, selectedIds],
   );
 
+  // ── 分组视图数据与处理 ──
+  const tasksById = React.useMemo(() => new Map(tasks.map((t) => [t.id, t] as const)), [tasks]);
+  const groups = React.useMemo<GroupBucket[]>(() => {
+    const byId = new Map<number, Task[]>();
+    const uncategorized: Task[] = [];
+    for (const task of ordered) {
+      if (task.category_id != null && categories.some((c) => c.id === task.category_id)) {
+        const list = byId.get(task.category_id);
+        if (list) list.push(task);
+        else byId.set(task.category_id, [task]);
+      } else {
+        uncategorized.push(task);
+      }
+    }
+    const result: GroupBucket[] = categories.map((c) => ({
+      key: String(c.id),
+      categoryId: c.id,
+      name: c.name,
+      tasks: byId.get(c.id) ?? [],
+    }));
+    result.push({ key: "uncategorized", categoryId: null, name: "未分类", tasks: uncategorized });
+    return result;
+  }, [ordered, categories]);
+  const moveTaskToGroup = React.useCallback(
+    async (taskId: string, group: GroupBucket) => {
+      const cat = group.categoryId == null ? null : (categories.find((c) => c.id === group.categoryId) ?? null);
+      setGroupMoving(taskId);
+      applyTaskCategoryMove(taskId, cat); // 乐观更新
+      try {
+        await api.updateTaskCategory(taskId, cat?.id);
+        toast.success(`已移动到「${group.name}」`);
+      } catch (error) {
+        toast.error(`移动失败：${(error as Error).message}`);
+        refreshCategoriesAndTasks(); // 回滚到服务端真实状态
+      } finally {
+        setGroupMoving(null);
+      }
+    },
+    [categories, applyTaskCategoryMove, refreshCategoriesAndTasks],
+  );
+  const renderGroupedRow = React.useCallback(
+    (task: Task) => (
+      <TaskRow
+        key={task.id}
+        task={task}
+        nowSec={task.status === "running" ? nowSec : 0}
+        onDelete={deleteTask}
+        onControl={controlTask}
+        onWake={wakeTask}
+        onRename={renameTask}
+        onTogglePinned={toggleTaskPinned}
+        onArchive={queueTaskArchive}
+        selected={selectedIds.has(task.id)}
+        onSelectedChange={toggleSelected}
+        draggableId={task.id}
+        className="motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 motion-safe:animate-in motion-safe:duration-300"
+      />
+    ),
+    [
+      nowSec,
+      deleteTask,
+      controlTask,
+      wakeTask,
+      renameTask,
+      toggleTaskPinned,
+      queueTaskArchive,
+      selectedIds,
+      toggleSelected,
+    ],
+  );
+
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -871,6 +975,34 @@ export default function TasksPage() {
               <span className="text-muted-foreground text-xs tabular-nums">
                 {filtered.length}/{tasks.length} 条
               </span>
+              <div className="flex items-center gap-0.5 rounded-lg border border-border/60 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => changeViewMode("list")}
+                  aria-pressed={viewMode === "list"}
+                  title="列表视图"
+                  className={cn(
+                    "flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors",
+                    viewMode === "list" ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <ListIcon className="size-3.5" />
+                  列表
+                </button>
+                <button
+                  type="button"
+                  onClick={() => changeViewMode("group")}
+                  aria-pressed={viewMode === "group"}
+                  title="分组视图"
+                  className={cn(
+                    "flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors",
+                    viewMode === "group" ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <LayersIcon className="size-3.5" />
+                  分组
+                </button>
+              </div>
               {selectedIds.size > 0 && (
                 <>
                   <span className="text-xs tabular-nums">已选 {selectedIds.size} 个</span>
@@ -951,6 +1083,16 @@ export default function TasksPage() {
               <div className="text-muted-foreground mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-sm lg:mx-6">
                 没有匹配的任务。
               </div>
+            ) : viewMode === "group" ? (
+              <GroupedTasksView
+                groups={groups}
+                collapsed={collapsedGroups}
+                onToggle={toggleGroup}
+                onMove={moveTaskToGroup}
+                tasksById={tasksById}
+                renderRow={renderGroupedRow}
+                moving={groupMoving != null}
+              />
             ) : (
               <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
                 <TableHeader className="[&_tr]:border-t">
@@ -1028,16 +1170,18 @@ export default function TasksPage() {
                 </TableBody>
               </Table>
             )}
-            <TablePagination
-              page={page}
-              pageSize={pageSize}
-              total={filtered.length}
-              onPageChange={setPage}
-              onPageSizeChange={(nextPageSize) => {
-                setPageSize(nextPageSize);
-                setPage(1);
-              }}
-            />
+            {viewMode === "list" && (
+              <TablePagination
+                page={page}
+                pageSize={pageSize}
+                total={filtered.length}
+                onPageChange={setPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setPageSize(nextPageSize);
+                  setPage(1);
+                }}
+              />
+            )}
           </CardContent>
         </Card>
       </TabsContent>
@@ -1199,6 +1343,8 @@ const TaskRow = React.memo(function TaskRow({
   onArchive,
   selected,
   onSelectedChange,
+  draggableId,
+  className: rowClassName,
 }: {
   task: Task;
   nowSec: number;
@@ -1210,15 +1356,41 @@ const TaskRow = React.memo(function TaskRow({
   onArchive: (task: Task) => Promise<void>;
   selected: boolean;
   onSelectedChange: (id: string, checked: boolean) => void;
+  draggableId?: string;
+  className?: string;
 }) {
+  // 分组视图下才启用拖拽:把一个几乎不可见的 draggable 包进复选框单元格,不新增列、不挤占布局。
+  const draggable = useDraggable({ id: draggableId ?? `grouprow:${task.id}`, disabled: !draggableId });
   return (
-    <TableRow className="group border-border/60" data-state={selected ? "selected" : undefined}>
+    <TableRow
+      ref={draggableId ? draggable.setNodeRef : undefined}
+      className={cn(
+        "group border-border/60 transition-colors",
+        draggableId && draggable.isDragging && "opacity-40",
+        rowClassName,
+      )}
+      data-state={selected ? "selected" : undefined}
+    >
       <TableCell>
-        <Checkbox
-          checked={selected}
-          onCheckedChange={(checked) => onSelectedChange(task.id, checked === true)}
-          aria-label={`选择任务 ${task.id}`}
-        />
+        <div className="flex items-center gap-1">
+          {draggableId && (
+            <button
+              type="button"
+              className="text-muted-foreground/50 hover:text-foreground -ml-1 shrink-0 cursor-grab touch-none opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
+              aria-label={`拖动任务 ${task.id}`}
+              title="拖动到其他分组"
+              {...draggable.listeners}
+              {...draggable.attributes}
+            >
+              <GripVerticalIcon className="size-4" />
+            </button>
+          )}
+          <Checkbox
+            checked={selected}
+            onCheckedChange={(checked) => onSelectedChange(task.id, checked === true)}
+            aria-label={`选择任务 ${task.id}`}
+          />
+        </div>
       </TableCell>
       <TableCell>
         <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
@@ -2924,6 +3096,168 @@ function CategoryTaskDragPreview({ task }: { task: Task }) {
         <ItemDescription className="line-clamp-1">#{task.id}</ItemDescription>
       </ItemContent>
     </Item>
+  );
+}
+
+// ───────────────────────── 分组视图（可拖拽 / 可折叠 / 带动效） ─────────────────────────
+type GroupBucket = { key: string; categoryId: number | null; name: string; tasks: Task[] };
+
+function groupStats(tasks: Task[]) {
+  let critical = 0;
+  let high = 0;
+  let running = 0;
+  for (const t of tasks) {
+    critical += t.findings?.critical ?? 0;
+    high += t.findings?.high ?? 0;
+    if (t.status === "running") running += 1;
+  }
+  return { critical, high, running };
+}
+
+// GroupCard：一个分组。头部是折叠触发器 + 拖拽放置目标；内容用 grid-rows 0fr↔1fr 做平滑收缩/弹开。
+function GroupCard({
+  group,
+  open,
+  onToggle,
+  dropDisabled,
+  children,
+}: {
+  group: GroupBucket;
+  open: boolean;
+  onToggle: () => void;
+  dropDisabled: boolean;
+  children: React.ReactNode;
+}) {
+  const { isOver, setNodeRef } = useDroppable({ id: `group:${group.key}`, disabled: dropDisabled });
+  const { critical, high, running } = React.useMemo(() => groupStats(group.tasks), [group.tasks]);
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        "vx-group overflow-hidden rounded-2xl border border-border/60 bg-card/40 transition-[border-color,box-shadow,background-color] duration-200",
+        "hover:border-border",
+        isOver && "border-primary/70 bg-primary/5 shadow-[0_0_0_1px_var(--primary)] ring-2 ring-primary/30",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-accent/30"
+        aria-expanded={open}
+      >
+        <ChevronRightIcon
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-out",
+            open && "rotate-90",
+          )}
+        />
+        <span className="truncate font-semibold text-sm">{group.name}</span>
+        <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+          {group.tasks.length}
+        </span>
+        {running > 0 && (
+          <span className="flex items-center gap-1 text-[11px] text-emerald-400">
+            <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
+            {running}
+          </span>
+        )}
+        {(critical > 0 || high > 0) && (
+          <span className="flex items-center gap-2 text-[11px] tabular-nums">
+            {critical > 0 && <span className="text-red-400">严 {critical}</span>}
+            {high > 0 && <span className="text-orange-400">高 {high}</span>}
+          </span>
+        )}
+        {isOver && <span className="ml-auto text-[11px] text-primary">松开以移入「{group.name}」</span>}
+      </button>
+      <div
+        className={cn(
+          "grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none",
+          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          {group.tasks.length === 0 ? (
+            <div className="px-4 pb-4 text-muted-foreground text-xs">
+              {isOver ? "松开以移入该分组。" : "该分组暂无任务，拖动任务到此处即可归入。"}
+            </div>
+          ) : (
+            <div className="border-border/40 border-t">{children}</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GroupedTasksView({
+  groups,
+  collapsed,
+  onToggle,
+  onMove,
+  tasksById,
+  renderRow,
+  moving,
+}: {
+  groups: GroupBucket[];
+  collapsed: Set<string>;
+  onToggle: (key: string) => void;
+  onMove: (taskId: string, group: GroupBucket) => void;
+  tasksById: Map<string, Task>;
+  renderRow: (task: Task) => React.ReactNode;
+  moving: boolean;
+}) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor),
+  );
+  const [activeId, setActiveId] = React.useState<string | null>(null);
+  const activeTask = activeId ? tasksById.get(activeId) : undefined;
+
+  function dragTaskId(raw: string): string | null {
+    return raw.startsWith("grouprow:") ? raw.slice("grouprow:".length) : null;
+  }
+  function handleDragStart(event: DragStartEvent) {
+    setActiveId(dragTaskId(String(event.active.id)));
+  }
+  function handleDragEnd(event: DragEndEvent) {
+    const taskId = dragTaskId(String(event.active.id));
+    setActiveId(null);
+    if (!taskId || !event.over) return;
+    const overId = String(event.over.id);
+    if (!overId.startsWith("group:")) return;
+    const key = overId.slice("group:".length);
+    const target = groups.find((g) => g.key === key);
+    if (!target) return;
+    const task = tasksById.get(taskId);
+    const currentKey = task?.category_id != null ? String(task.category_id) : "uncategorized";
+    if (currentKey === key) return;
+    onMove(taskId, target);
+  }
+
+  return (
+    <DndContext
+      sensors={sensors}
+      onDragStart={handleDragStart}
+      onDragCancel={() => setActiveId(null)}
+      onDragEnd={handleDragEnd}
+    >
+      <div className="flex flex-col gap-3 px-4 pb-2 lg:px-6">
+        {groups.map((group) => (
+          <GroupCard
+            key={group.key}
+            group={group}
+            open={!collapsed.has(group.key)}
+            onToggle={() => onToggle(group.key)}
+            dropDisabled={moving}
+          >
+            <Table className="**:data-[slot='table-cell']:px-4">
+              <TableBody>{group.tasks.map((task) => renderRow(task))}</TableBody>
+            </Table>
+          </GroupCard>
+        ))}
+      </div>
+      <DragOverlay>{activeTask ? <CategoryTaskDragPreview task={activeTask} /> : null}</DragOverlay>
+    </DndContext>
   );
 }
 
