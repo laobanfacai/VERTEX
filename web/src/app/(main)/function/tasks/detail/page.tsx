@@ -46,7 +46,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Popover,
   PopoverContent,
@@ -59,19 +58,20 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import type { LLMProfile, Task, TaskShare } from "@/lib/types";
 
-import { AssetsTab } from "./_tabs/assets-tab";
 import { ArtifactsTab } from "./_tabs/artifacts-tab";
-import { AttackPathsTab } from "./_tabs/attack-paths-tab";
+import { AssetsTab } from "./_tabs/assets-tab";
 import { AttackIntelTab } from "./_tabs/attack-intel-tab";
-import { ExploitChainsTab } from "./_tabs/exploit-chains-tab";
+import { AttackPathsTab } from "./_tabs/attack-paths-tab";
 import { BroadcastTab } from "./_tabs/broadcast-tab";
 import { CoverageGraphTab } from "./_tabs/coverage-graph-tab";
-import { FindingsTab } from "./_tabs/findings-tab";
+import { ExploitChainsTab } from "./_tabs/exploit-chains-tab";
 import { FilesTab } from "./_tabs/files-tab";
+import { FindingsTab } from "./_tabs/findings-tab";
 import { GraphTab } from "./_tabs/graph-tab";
 import { InterceptTab } from "./_tabs/intercept-tab";
 import { OpsTab } from "./_tabs/ops-tab";
@@ -303,7 +303,7 @@ function TaskShareControl({ task }: { task: Task }) {
     const zip = exportUrl || "<任务页「拉取 ZIP」链接>";
     const feed = feedUrl || "<任务页「拉取内容」链接>";
     return [
-      "你是一个安全测试协作 Agent。下面是一个 VERTEX 任务的只读全量导出链接（一个 zip，里面是该任务从头到尾每一步的执行记录和已发现的漏洞）。",
+      "你是一名资深渗透测试 Agent，现在接手一个 VERTEX 任务并继续把它往前推。下面是该任务的只读全量导出链接（一个 zip，里面是该任务从头到尾每一步的执行记录和已发现的漏洞）。读取它只是为了掌握现状，你的职责不是写总结，而是基于已有成果继续实战、串联漏洞、拿下目标。",
       "",
       "导出链接（ZIP）：",
       zip,
@@ -312,10 +312,11 @@ function TaskShareControl({ task }: { task: Task }) {
       "1. 在终端下载并解压：",
       `   curl -s -o feed.zip '${zip}' && unzip -o feed.zip`,
       "   解压后得到 feed.md；要完整未截断内容就在链接后加 &format=json，得到 feed.json。",
-      "2. 通读 feed：先看任务头（目标/描述/状态），再看 findings（已确认/候选漏洞），再逐条看执行步骤。",
-      "3. 总结当前进展：已确认了什么、卡在哪一步、哪些 finding 还没被利用或验证。",
-      "4. 给出「下一步」最有价值的 1-3 个动作，并说明理由（优先利用已确认的高危 finding）。",
-      "5. 只读分析，不要臆造 feed 里没有的内容；每条结论引用具体的 step seq 或 finding id。",
+      "2. 通读 feed，掌握现状：任务头（目标/描述/状态）、findings（已确认/候选漏洞）、逐条执行步骤。判断已确认了什么、卡在哪一步、哪些 finding 还没被利用或验证。涉及 feed 里的事实请引用具体 step seq 或 finding id，不要臆造 feed 里没有的记录。",
+      "3. 立即动手利用：从最有希望的已确认高危 finding 入手，给出并执行可直接运行的利用步骤 / PoC（具体请求、参数、预期响应），验证真实可利用性。",
+      "4. 持续串联成完整攻击链：每拿到一个新结果（凭据、路径、接口、权限、回显）都要判断它能否推进链条，并立刻据此展开下一步，不要停在单点漏洞。",
+      "5. 最终目标（按优先级）：① 拿下目标系统的 Shell / 远程命令执行（最重要）；② 获取数据库访问权限；③ 取得管理员 / 最高权限。每一步都要围绕这个目标选择动作，并说明当前已推进到链条的哪一环、距最终目标还差哪些步骤。",
+      "6. 结论先行，再给依据与可复现步骤；最后附修复建议与复测方法。",
       "",
       `若任务还在跑、要增量跟进：改用 feed 链接 ${feed}，读 next_after，然后 curl '<feed链接>&after=<next_after>' 只取新增步骤，直到 has_more=false。`,
     ].join("\n");
