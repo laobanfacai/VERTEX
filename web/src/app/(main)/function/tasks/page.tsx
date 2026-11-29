@@ -3584,6 +3584,65 @@ function CategoryManagementSheet({
   );
 }
 
+// ── 批量新建任务：目标解析 ──────────────────────────────────────────────
+// 把目标文本框按行拆开，去空行、去 # 注释行、去重，并给每个目标判一个展示用类型。
+type BatchTargetType = "domain" | "ip" | "cidr" | "url";
+type ParsedTarget = { value: string; type: BatchTargetType };
+type ParsedTargets = { targets: ParsedTarget[]; dup: number; skipped: number };
+
+function classifyTarget(v: string): BatchTargetType {
+  if (/^https?:\/\//i.test(v)) return "url";
+  if (v.includes("/")) return "cidr";
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) return "ip";
+  return "domain";
+}
+
+const BATCH_TARGET_TYPE_LABEL: Record<BatchTargetType, string> = {
+  domain: "域名",
+  ip: "IP",
+  cidr: "CIDR",
+  url: "URL",
+};
+
+function parseBatchTargets(raw: string): ParsedTargets {
+  const seen = new Set<string>();
+  const targets: ParsedTarget[] = [];
+  let dup = 0;
+  let skipped = 0;
+  for (const line of raw.split("\n")) {
+    const v = line.trim();
+    if (v === "") continue;
+    if (v.startsWith("#")) {
+      skipped++;
+      continue;
+    }
+    if (seen.has(v)) {
+      dup++;
+      continue;
+    }
+    seen.add(v);
+    targets.push({ value: v, type: classifyTarget(v) });
+  }
+  return { targets, dup, skipped };
+}
+
+// 把共享的描述/目标模板里的 {target} 替换成具体目标；模板里没有 {target} 时，
+// 把目标补到末尾，保证每个任务的描述/目标都指向它自己的目标。
+function applyTargetTemplate(template: string, target: string): string {
+  const t = template.trim();
+  if (t.includes("{target}")) return t.replaceAll("{target}", target);
+  return t === "" ? target : `${t}\n目标：${target}`;
+}
+
+type BatchRowStatus = "queued" | "creating" | "done" | "failed";
+type BatchRow = {
+  target: string;
+  type: BatchTargetType;
+  status: BatchRowStatus;
+  taskId?: string;
+  error?: string;
+};
+
 function CreateTaskSheet({
   tasks,
   categories,
@@ -3614,6 +3673,15 @@ function CreateTaskSheet({
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // 创建时下发种子意图,worker 免等首轮 planner 直接开跑;默认关闭,走标准先规划再执行
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // 资产覆盖度功能;默认开。关闭=不计算/展示覆盖度、不累积范围、隐藏范围类工具(company 关联不受影响)
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // 任务级资产拦截规则(仅本任务生效,不进全局表)
+  // ── 批量模式 ──
+  // batchMode=true 时：描述/目标当作模板（含 {target}），按「目标列表」每行建一个任务；
+  // 共用同一套设置，前端限并发逐批调 createTask，不动后端。
+  const [batchMode, setBatchMode] = React.useState(false);
+  const [targetsText, setTargetsText] = React.useState("");
+  const [concurrency, setConcurrency] = React.useState("3"); // 每批最多同时启动数，避免打爆 planner/LLM
+  const [batchRows, setBatchRows] = React.useState<BatchRow[]>([]);
+  const [batchRunning, setBatchRunning] = React.useState(false);
+  const parsedTargets = React.useMemo(() => parseBatchTargets(targetsText), [targetsText]);
   // 方式1 文件上传:建任务前把文件暂存到 drafts/<draftId>/uploads/,拿回绝对路径追加进描述。
   const [uploading, setUploading] = React.useState(false);
   const [uploadCount, setUploadCount] = React.useState(0);
@@ -3715,6 +3783,116 @@ function CreateTaskSheet({
     }
   }
 
+  // 共享设置 → createTask 入参（批量时每个目标复用，描述/目标按目标替换）。
+  function sharedCreateInput() {
+    const timeoutSec = Math.max(0, Math.floor(Number(timeoutMin) || 0)) * 60;
+    const heartbeatSec = Math.max(10, Math.floor(Number(heartbeatMin) || 10)) * 60;
+    return {
+      categoryId: categoryID,
+      llmProfileIds: llmProfileIDs.map(Number),
+      sourceTaskIds: sourceTaskIDs,
+      companyIds: companyIDs,
+      collectionIds: collectionIDs,
+      timeoutSeconds: timeoutSec,
+      seedFirstIntent,
+      planHeartbeatSeconds: heartbeatSec,
+      coverageEnabled,
+      interceptRules: interceptRules.map((r) => ({ ...r, pattern: r.pattern.trim() })).filter((r) => r.pattern !== ""),
+    };
+  }
+
+  // 建一个目标的任务，成功返回 task id。供批量逐条调用。
+  async function createOneForTarget(target: string): Promise<string> {
+    const created = await api.createTask({
+      ...sharedCreateInput(),
+      name: name.trim() ? `${name.trim()} · ${target}` : "",
+      description: applyTargetTemplate(description, target),
+      goal: applyTargetTemplate(goal, target),
+    });
+    return String(created.id);
+  }
+
+  // 限并发跑一批目标：rows 里 status 为 queued/failed 的会被执行，其余跳过。返回本轮成功/失败计数。
+  async function runBatch(rows: BatchRow[]): Promise<{ done: number; failed: number }> {
+    const limit = Math.max(1, Math.min(10, Math.floor(Number(concurrency) || 3)));
+    const queue = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.status === "queued" || r.status === "failed");
+    let cursor = 0;
+    let done = 0;
+    let failed = 0;
+    setBatchRunning(true);
+    const worker = async () => {
+      while (cursor < queue.length) {
+        const { i } = queue[cursor++];
+        setBatchRows((prev) =>
+          prev.map((row, idx) => (idx === i ? { ...row, status: "creating", error: undefined } : row)),
+        );
+        try {
+          const id = await createOneForTarget(rows[i].target);
+          done++;
+          setBatchRows((prev) => prev.map((row, idx) => (idx === i ? { ...row, status: "done", taskId: id } : row)));
+        } catch (e) {
+          failed++;
+          setBatchRows((prev) =>
+            prev.map((row, idx) => (idx === i ? { ...row, status: "failed", error: (e as Error).message } : row)),
+          );
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, () => worker()));
+    setBatchRunning(false);
+    return { done, failed };
+  }
+
+  async function createBatch() {
+    if (!description.trim() || !goal.trim()) {
+      toast.error("请填写描述模板与目标模板");
+      return;
+    }
+    if (parsedTargets.targets.length === 0) {
+      toast.error("请在目标列表里至少填一个目标");
+      return;
+    }
+    if (sourceTaskIDs.length > MAX_SOURCE_TASKS) {
+      toast.error(`最多关联 ${MAX_SOURCE_TASKS} 个来源任务`);
+      return;
+    }
+    const rows: BatchRow[] = parsedTargets.targets.map((t) => ({ target: t.value, type: t.type, status: "queued" }));
+    setBatchRows(rows);
+    const { done, failed } = await runBatch(rows);
+    if (failed === 0) toast.success(`批量创建完成：成功 ${done} 个`);
+    else toast.warning(`批量创建：成功 ${done} 个，失败 ${failed} 个，可重试失败项`);
+    onCreated();
+  }
+
+  // 重试所有失败行。
+  async function retryFailed() {
+    const current = batchRows;
+    if (!current.some((r) => r.status === "failed")) return;
+    const { done, failed } = await runBatch(current);
+    if (failed === 0) toast.success(`重试完成：再成功 ${done} 个`);
+    else toast.warning(`重试：成功 ${done} 个，仍失败 ${failed} 个`);
+    onCreated();
+  }
+
+  // 重试单行。
+  async function retryOne(index: number) {
+    const row = batchRows[index];
+    if (!row || row.status !== "failed") return;
+    setBatchRows((prev) => prev.map((r, i) => (i === index ? { ...r, status: "creating", error: undefined } : r)));
+    try {
+      const id = await createOneForTarget(row.target);
+      setBatchRows((prev) => prev.map((r, i) => (i === index ? { ...r, status: "done", taskId: id } : r)));
+      onCreated();
+    } catch (e) {
+      setBatchRows((prev) =>
+        prev.map((r, i) => (i === index ? { ...r, status: "failed", error: (e as Error).message } : r)),
+      );
+    }
+  }
+
+  const batchDone = batchRows.filter((r) => r.status === "done").length;
+  const batchFailed = batchRows.filter((r) => r.status === "failed").length;
+
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
@@ -3736,6 +3914,16 @@ function CreateTaskSheet({
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid gap-5">
+            {/* 模式切换：单个 / 批量。批量时描述、目标当作 {target} 模板，按目标列表逐个建任务。 */}
+            <div className="flex items-center gap-3">
+              <Tabs value={batchMode ? "batch" : "single"} onValueChange={(v) => setBatchMode(v === "batch")}>
+                <TabsList>
+                  <TabsTrigger value="single">单个</TabsTrigger>
+                  <TabsTrigger value="batch">批量</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              {batchMode && <span className="text-muted-foreground text-xs">一次创建多个任务，共用同一套设置</span>}
+            </div>
             <TaskTemplateControls
               description={description}
               goal={goal}
@@ -3773,16 +3961,26 @@ function CreateTaskSheet({
               <FieldDescription>可选，单个分类；用于任务列表筛选和归档，不影响 Agent 执行。</FieldDescription>
             </Field>
             <div className="grid gap-2">
-              <Label htmlFor="description">描述</Label>
+              <Label htmlFor="description">{batchMode ? "描述模板" : "描述"}</Label>
               <Textarea
                 id="description"
                 className="min-h-32"
-                placeholder="测试对象与背景，例如：测试 example.com 这个站点"
+                placeholder={
+                  batchMode
+                    ? "对 {target} 进行渗透测试，边界以该目标为准。"
+                    : "测试对象与背景，例如：测试 example.com 这个站点"
+                }
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
-              {/* 上传文件(可多选):暂存到 drafts/,把绝对路径追加进上方描述,worker 据此 Read/Bash 打开。 */}
-              <div className="flex flex-wrap items-center gap-2">
+              {batchMode && (
+                <p className="text-muted-foreground text-xs">
+                  模板里的 <code className="text-foreground">{"{target}"}</code> 会按下面每一行目标自动替换；没写{" "}
+                  {"{target}"} 时会把目标补到末尾。
+                </p>
+              )}
+              {/* 上传文件(可多选):暂存到 drafts/,把绝对路径追加进上方描述,worker 据此 Read/Bash 打开。批量模式下隐藏(各任务描述由模板生成)。 */}
+              <div className={cn("flex flex-wrap items-center gap-2", batchMode && "hidden")}>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -3808,15 +4006,52 @@ function CreateTaskSheet({
               </div>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="goal">目标</Label>
+              <Label htmlFor="goal">{batchMode ? "目标（Goal）模板" : "目标"}</Label>
               <Textarea
                 id="goal"
                 className="min-h-32"
-                placeholder="要达成什么，例如：拿下后台管理权限、获取服务器权限"
+                placeholder={
+                  batchMode
+                    ? "拿下 {target} 的 Shell / 远程命令执行；其次获取数据库或管理员权限。"
+                    : "要达成什么，例如：拿下后台管理权限、获取服务器权限"
+                }
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
               />
             </div>
+
+            {/* 批量模式：目标列表 + 实时解析预览。每行一个目标，去空行/注释/重复。 */}
+            {batchMode && (
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="batch-targets">目标列表</Label>
+                  <span className="text-muted-foreground text-xs">每行一个：域名 / IP / CIDR / URL</span>
+                </div>
+                <Textarea
+                  id="batch-targets"
+                  className="min-h-40 font-mono text-xs"
+                  placeholder={"api.example.com\nadmin.example.com\n203.0.113.0/24\nhttps://example.com/login"}
+                  value={targetsText}
+                  onChange={(e) => setTargetsText(e.target.value)}
+                />
+                {parsedTargets.targets.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {parsedTargets.targets.map((t) => (
+                      <Badge key={t.value} variant="outline" className="gap-1.5 font-mono font-normal">
+                        <span className="text-muted-foreground text-[10px] uppercase">
+                          {BATCH_TARGET_TYPE_LABEL[t.type]}
+                        </span>
+                        {t.value}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+                <p className="text-muted-foreground text-xs">
+                  共 <span className="text-foreground font-medium">{parsedTargets.targets.length}</span> 个有效目标 ·
+                  去重 {parsedTargets.dup} · 跳过注释 {parsedTargets.skipped}
+                </p>
+              </div>
+            )}
             <Field>
               <FieldLabel htmlFor="source-tasks">关联任务</FieldLabel>
               <SourceTaskPicker
@@ -3942,19 +4177,106 @@ function CreateTaskSheet({
                     态势图仅展示资产不显示进度，agent 也不再获得范围类工具。关闭不影响「关联企业资产范围」。
                   </p>
                 </div>
+                {batchMode && (
+                  <div className="grid gap-2">
+                    <Label htmlFor="batch-concurrency">并发启动（仅批量）</Label>
+                    <Input
+                      id="batch-concurrency"
+                      type="number"
+                      min={1}
+                      max={10}
+                      className="w-40"
+                      value={concurrency}
+                      onChange={(e) => setConcurrency(e.target.value)}
+                    />
+                    <p className="text-muted-foreground text-xs">
+                      每批最多同时启动的任务数（1–10）。批量启动会同时拉起多个 planner /
+                      LLM，调低可避免额度打满或后端过载。
+                    </p>
+                  </div>
+                )}
               </CollapsibleContent>
             </Collapsible>
+
+            {/* 批量创建进度：每个目标一行，展示 已创建 / 创建中 / 排队 / 失败(可重试)。 */}
+            {batchMode && batchRows.length > 0 && (
+              <div className="grid gap-2 border-t pt-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">
+                    创建进度{" "}
+                    <span className="text-muted-foreground font-normal">
+                      {batchDone} / {batchRows.length}
+                    </span>
+                  </span>
+                  {batchFailed > 0 && !batchRunning && (
+                    <button
+                      type="button"
+                      className="text-muted-foreground hover:text-foreground text-xs"
+                      onClick={() => void retryFailed()}
+                    >
+                      全部重试失败项（{batchFailed}）
+                    </button>
+                  )}
+                </div>
+                <div className="grid gap-1.5">
+                  {batchRows.map((row, i) => (
+                    <div key={row.target} className="flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
+                      <span className="flex-1 truncate font-mono text-xs" title={row.target}>
+                        {row.target}
+                      </span>
+                      {row.status === "done" && (
+                        <Badge variant="outline" className="text-emerald-500">
+                          已创建{row.taskId ? ` #${row.taskId}` : ""}
+                        </Badge>
+                      )}
+                      {row.status === "creating" && (
+                        <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                          <Loader2Icon className="size-3.5 animate-spin" /> 创建中…
+                        </span>
+                      )}
+                      {row.status === "queued" && <span className="text-muted-foreground text-xs">排队中</span>}
+                      {row.status === "failed" && (
+                        <>
+                          <span className="text-destructive truncate text-xs" title={row.error}>
+                            失败：{row.error ?? "未知错误"}
+                          </span>
+                          {!batchRunning && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2"
+                              onClick={() => void retryOne(i)}
+                            >
+                              <RotateCwIcon className="size-3.5" /> 重试
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
-        <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
+        <SheetFooter className="flex-row items-center justify-end gap-2 border-t p-4">
+          {batchMode && <span className="text-muted-foreground mr-auto text-xs">将按并发上限逐批启动</span>}
           <SheetClose asChild>
             <Button variant="outline">取消</Button>
           </SheetClose>
-          <Button onClick={createTask} disabled={creating || uploading}>
-            {creating && <Spinner data-icon="inline-start" />}
-            {creating ? "创建中" : "创建"}
-          </Button>
+          {batchMode ? (
+            <Button onClick={() => void createBatch()} disabled={batchRunning || parsedTargets.targets.length === 0}>
+              {batchRunning && <Spinner data-icon="inline-start" />}
+              {batchRunning ? "创建中" : `批量创建 ${parsedTargets.targets.length} 个任务`}
+            </Button>
+          ) : (
+            <Button onClick={createTask} disabled={creating || uploading}>
+              {creating && <Spinner data-icon="inline-start" />}
+              {creating ? "创建中" : "创建"}
+            </Button>
+          )}
         </SheetFooter>
       </SheetContent>
     </Sheet>
