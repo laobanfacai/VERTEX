@@ -12,6 +12,7 @@ import { api } from "@/lib/api";
 import type {
   Activity as ActivityRecord,
   Finding,
+  FindingStats,
   InterceptPending,
   Settings,
   Stats,
@@ -158,11 +159,13 @@ function VertexScope({
   assetRows,
   findings,
   totalAssets,
+  total,
   live,
 }: {
   assetRows: [string, number][];
   findings: Finding[];
   totalAssets: number;
+  total: number;
   live: boolean;
 }) {
   const size = 420;
@@ -193,7 +196,7 @@ function VertexScope({
   });
 
   return (
-    <figure className="vx-scope" aria-label={`资产图谱 ${totalAssets} 个节点，${findings.length} 条发现`}>
+    <figure className="vx-scope" aria-label={`资产图谱 ${totalAssets} 个节点，${total} 条发现`}>
       <div className={cn("vx-scope__sweep", !live && "is-idle")} aria-hidden="true" />
       <svg viewBox={`0 0 ${size} ${size}`} className="vx-scope__svg" aria-hidden="true">
         {rings.map((r) => (
@@ -262,7 +265,7 @@ function VertexScope({
           ))}
         </span>
         <span>
-          发现 <b>{findings.length}</b>
+          发现 <b>{total}</b>
         </span>
       </figcaption>
     </figure>
@@ -353,6 +356,7 @@ function PanelHead({
 export default function DashboardPage() {
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
+  const [findingStats, setFindingStats] = React.useState<FindingStats | null>(null);
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [settings, setSettings] = React.useState<Settings | null>(null);
   const [pending, setPending] = React.useState<InterceptPending[]>([]);
@@ -398,6 +402,7 @@ export default function DashboardPage() {
           activityResult,
           tokenResult,
           countsResult,
+          findingStatsResult,
         ] = await Promise.all([
           api.tasks(),
           api.findings(),
@@ -407,10 +412,12 @@ export default function DashboardPage() {
           api.activity(undefined, { limit: 10 }),
           api.tokenStats(),
           api.assetCounts(),
+          api.findingStats(),
         ]);
         if (!alive) return;
         setTasks(taskResult.tasks);
         setFindings(findingResult);
+        setFindingStats(findingStatsResult);
         setStats(statsResult);
         setSettings(settingsResult);
         setPending(pendingResult);
@@ -456,10 +463,20 @@ export default function DashboardPage() {
     [findings],
   );
   const severityCounts = React.useMemo(() => {
+    // 优先用服务端全表聚合(不受列表 500 条上限影响);拿不到时回退到已加载的发现列表。
+    if (findingStats) {
+      return {
+        critical: findingStats.critical,
+        high: findingStats.high,
+        medium: findingStats.medium,
+        low: findingStats.low,
+        info: 0,
+      } as Record<string, number>;
+    }
     const result: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
     for (const finding of findings) result[finding.severity] = (result[finding.severity] ?? 0) + 1;
     return result;
-  }, [findings]);
+  }, [findingStats, findings]);
   const assetRows = React.useMemo(
     () =>
       Object.entries(assetCounts)
@@ -488,7 +505,8 @@ export default function DashboardPage() {
   }
 
   const pausedCount = tasks.filter((task) => task.status === "paused").length;
-  const findingTotal = stats?.findings_confirmed ?? findings.length;
+  // 累计发现总数用服务端全表聚合(exact,不受列表 500 条上限影响)。
+  const findingTotal = findingStats?.total ?? findings.length;
   const resourceRows = systemMetrics?.supported
     ? [
         { label: "CPU", value: systemMetrics.cpu.percent, detail: "容器使用率" },
@@ -532,7 +550,7 @@ export default function DashboardPage() {
             <span className={cn("vx-live", activeTasks.length === 0 && "is-idle")} />
             {activeTasks.length} 项运行中 <span className="vx-sep">/</span> {pausedCount} 项暂停
           </Readout>
-          <Readout index={2} label="确认发现" value={findingTotal} loading={loading} href="/function/findings">
+          <Readout index={2} label="累计发现" value={findingTotal} loading={loading} href="/function/findings">
             <span
               className="wsa-severity-ruler vx-ruler"
               role="img"
@@ -572,6 +590,7 @@ export default function DashboardPage() {
             assetRows={assetRows}
             findings={findings}
             totalAssets={totalAssets}
+            total={findingTotal}
             live={activeTasks.length > 0}
           />
         </div>
