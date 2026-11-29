@@ -257,7 +257,8 @@ func buildFindingAgentPrompt(f *db.DBFinding, onSharePage bool) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("你是一名资深渗透测试与漏洞分析助手。请接手下面这条漏洞，继续读取并深入分析它：核实真实可利用性，产出可直接执行的利用链 / PoC，并给出修复建议。\n\n")
+	b.WriteString("你是一名资深渗透测试与漏洞分析助手。请接手下面这条漏洞，继续读取并深入分析它：核实真实可利用性，产出可直接执行的利用链 / PoC，并给出修复建议。\n")
+	b.WriteString("更重要的是：不要止步于单点漏洞——请根据每一步的实际结果，持续组合、串联多个漏洞形成完整攻击链，不断推进。最终目标（按优先级）是拿下目标系统的 Shell / 远程命令执行（最重要），其次是获取数据库访问权限或管理员 / 最高权限。每一步都要围绕这个最终目标选择下一步动作。\n\n")
 	b.WriteString("== 漏洞 ==\n")
 	fmt.Fprintf(&b, "标题：%s\n", findingShareTitle(f))
 	fmt.Fprintf(&b, "严重等级：%s\n", strings.TrimSpace(sevZH))
@@ -292,8 +293,9 @@ func buildFindingAgentPrompt(f *db.DBFinding, onSharePage bool) string {
 	b.WriteString("\n== 你的任务 ==\n")
 	b.WriteString("1. 复核该漏洞是否真实可利用，指出触发前置条件、受影响范围与业务影响。\n")
 	b.WriteString("2. 给出可直接执行的利用步骤 / PoC（含具体请求、参数与预期响应）。\n")
-	b.WriteString("3. 评估可否借此横向移动、提升权限或扩大数据可达面，并给出下一步探测方向。\n")
-	b.WriteString("4. 给出修复建议与复测验证方法。\n")
+	b.WriteString("3. 以此为起点，根据实际利用结果持续组合、串联其它漏洞，构建通向最终目标的完整攻击链；每拿到一个新结果（凭据、路径、接口、权限）都要判断它能否推进链条，并立刻据此展开下一步。\n")
+	b.WriteString("4. 最终目标（按优先级）：① 拿下 Shell / 远程命令执行（最重要）；② 获取数据库访问权限；③ 取得管理员 / 最高权限。明确说明当前已推进到链条的哪一环、距离最终目标还差哪些步骤。\n")
+	b.WriteString("5. 给出修复建议与复测验证方法。\n")
 	b.WriteString("请用中文输出，结论先行，再给依据与步骤。\n")
 	return b.String()
 }
