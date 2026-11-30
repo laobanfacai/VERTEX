@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	pgdb "wsartex/db"
 	"github.com/klauspost/compress/zstd"
+	pgdb "wsartex/db"
 )
 
 const (
@@ -519,6 +519,50 @@ func stageTaskArchivePackageDelete(archivePath string, archiveID int64) (string,
 	return staged, false, nil
 }
 
+// normalizeArchiveTreePermissions 尽力把 root 下所有目录补上 owner 可读可进(rwx)、
+// 文件补上 owner 可读(r)，让随后以服务用户(这些文件的属主)运行的打包遍历能枚举并读取它们。
+// 任务工具有时会建出缺少执行位的目录(0600)，连属主都无法进入、无法 lstat 子项。
+// 全程尽力而为：改不动的条目只记日志并跳过，遍历回调里还有一层权限容错兜底。
+func normalizeArchiveTreePermissions(root string) {
+	var walk func(dir string)
+	walk = func(dir string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			// 目录自身缺执行位→先尝试补 0700 再读一次。
+			if errors.Is(err, fs.ErrPermission) {
+				if info, statErr := os.Lstat(dir); statErr == nil {
+					if chErr := os.Chmod(dir, info.Mode().Perm()|0o700); chErr == nil {
+						entries, err = os.ReadDir(dir)
+					}
+				}
+			}
+			if err != nil {
+				log.Printf("[task-archive] 规范化权限时无法读取目录（跳过）：%s: %v", dir, err)
+				return
+			}
+		}
+		for _, entry := range entries {
+			child := filepath.Join(dir, entry.Name())
+			info, infoErr := entry.Info()
+			if infoErr != nil {
+				continue
+			}
+			switch {
+			case entry.IsDir():
+				if info.Mode().Perm()&0o700 != 0o700 {
+					_ = os.Chmod(child, info.Mode().Perm()|0o700)
+				}
+				walk(child)
+			case info.Mode().IsRegular():
+				if info.Mode().Perm()&0o400 == 0 {
+					_ = os.Chmod(child, info.Mode().Perm()|0o400)
+				}
+			}
+		}
+	}
+	walk(root)
+}
+
 func writeTaskArchivePackage(path, payloadDir string, snapshot *pgdb.TaskArchiveSnapshot) (originalSize, compressedSize int64, checksum string, err error) {
 	if snapshot == nil {
 		return 0, 0, "", errors.New("nil task archive snapshot")
@@ -565,8 +609,17 @@ func writeTaskArchivePackage(path, payloadDir string, snapshot *pgdb.TaskArchive
 		return 0, 0, "", err
 	}
 	tarWriter := tar.NewWriter(encoder)
+	// 打包前先规范化权限：任务工具偶尔会建出缺少 owner 执行位的目录(如 0600)，
+	// 导致连属主(服务用户)都无法 lstat 其子项，表现为 "lstat ...: permission denied"
+	// 并使整包归档失败。这里尽力把属主拥有的目录补上 rwx、文件补上 r，无法修的只记日志。
+	normalizeArchiveTreePermissions(payloadDir)
 	walkErr := filepath.WalkDir(payloadDir, func(current string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
+			if errors.Is(walkErr, fs.ErrPermission) {
+				// 单个路径权限不足：跳过并记日志，而不是让整包归档失败。
+				log.Printf("[task-archive] 跳过无法访问的路径（权限不足，不影响其它文件）：%s: %v", current, walkErr)
+				return nil
+			}
 			return walkErr
 		}
 		relative, err := filepath.Rel(payloadDir, current)
@@ -575,6 +628,10 @@ func writeTaskArchivePackage(path, payloadDir string, snapshot *pgdb.TaskArchive
 		}
 		info, err := entry.Info()
 		if err != nil {
+			if errors.Is(err, fs.ErrPermission) {
+				log.Printf("[task-archive] 跳过无法读取属性的路径（权限不足，不影响其它文件）：%s: %v", current, err)
+				return nil
+			}
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
@@ -589,17 +646,24 @@ func writeTaskArchivePackage(path, payloadDir string, snapshot *pgdb.TaskArchive
 			return err
 		}
 		header.Name = filepath.ToSlash(relative)
-		if err := tarWriter.WriteHeader(header); err != nil {
-			return err
-		}
 		if entry.IsDir() {
-			return nil
+			return tarWriter.WriteHeader(header)
 		}
-		originalSize += info.Size()
+		// 先打开文件再写 header：若因权限打不开，跳过且不写入半截 tar 条目
+		// （header 已声明大小却没有正文会让整包损坏）。
 		input, err := os.Open(current)
 		if err != nil {
+			if errors.Is(err, fs.ErrPermission) {
+				log.Printf("[task-archive] 跳过无法读取的文件（权限不足，不影响其它文件）：%s: %v", current, err)
+				return nil
+			}
 			return err
 		}
+		if err := tarWriter.WriteHeader(header); err != nil {
+			_ = input.Close()
+			return err
+		}
+		originalSize += info.Size()
 		_, copyErr := io.Copy(tarWriter, input)
 		closeErr := input.Close()
 		return errors.Join(copyErr, closeErr)
