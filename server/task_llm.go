@@ -649,7 +649,13 @@ func (s *Server) emitTaskLLMTransition(t *Task, transition db.TaskLLMTransition,
 	}
 	mode := "automatic"
 	kind := "llm_switch"
-	summary := fmt.Sprintf("%s 额度不足", llmAuditProfileLabel(previous))
+	// 文案按触发原因分：显式额度/余额耗尽记「额度不足」，鉴权/5xx 等硬故障记
+	// 「调用失败」。两类都走同一条推进逻辑，仅审计措辞不同。
+	reasonLabel := "调用失败"
+	if isQuotaExhaustedError(cause) {
+		reasonLabel = "额度不足"
+	}
+	summary := fmt.Sprintf("%s %s", llmAuditProfileLabel(previous), reasonLabel)
 	if transition.NextProfileID != nil {
 		summary += fmt.Sprintf("，后续调用切换到 %s", llmAuditProfileLabel(next))
 	} else {
