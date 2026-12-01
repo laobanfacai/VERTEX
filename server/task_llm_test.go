@@ -342,10 +342,12 @@ func TestTaskLLMStreamDoesNotSwitchForOrdinaryErrors(t *testing.T) {
 	// Not parallel: overrides the package-level backoff so the retryable cases
 	// don't sleep. Serial tests never overlap the parallel batch, so this is safe.
 	defer withZeroRetryBackoff()()
+	// An ordinary rate limit and a bare transport failure stay on the current
+	// provider: the former recovers with time, the latter carries no HTTP status
+	// that another profile would avoid. Auth (401/403) and 5xx are NOT here — they
+	// fail over (see TestTaskLLMStreamFailsOverOnHardProviderError).
 	tests := []string{
 		"openai: status 429: rate limit exceeded",
-		"openai: status 401: invalid api key",
-		"openai: status 500: internal server error",
 		"dial tcp: network is unreachable",
 	}
 	for _, message := range tests {
@@ -367,6 +369,52 @@ func TestTaskLLMStreamDoesNotSwitchForOrdinaryErrors(t *testing.T) {
 			}
 			if exhausted != 0 {
 				t.Fatalf("ordinary error changed failover state %d times", exhausted)
+			}
+		})
+	}
+}
+
+// A persistent hard provider failure — an auth rejection (401/403) or a server
+// 5xx — advances the chain to the next profile once same-provider retries are
+// spent, and the replayed request succeeds there. An ordinary rate limit stays
+// put (covered by TestTaskLLMStreamDoesNotSwitchForOrdinaryErrors).
+func TestTaskLLMStreamFailsOverOnHardProviderError(t *testing.T) {
+	defer withZeroRetryBackoff()()
+	tests := []string{
+		"openai: status 401: invalid api key",
+		"anthropic: status 403: forbidden",
+		"openai: status 500: internal server error",
+		"gateway: status 503: service unavailable",
+	}
+	for _, message := range tests {
+		t.Run(message, func(t *testing.T) {
+			first := &scriptedLLMProvider{err: errors.New(message)}
+			second := &scriptedLLMProvider{events: []llm.StreamEvent{{Type: llm.SETextDelta, Text: "fallback"}}}
+			active := int64(11)
+			exhausted := 0
+			hooks := taskLLMStreamHooks{
+				current: func() (taskLLMSelection, error) {
+					if active == 11 {
+						return taskLLMSelection{profileID: 11, provider: first}, nil
+					}
+					return taskLLMSelection{profileID: 22, provider: second}, nil
+				},
+				exhaust: func(selection taskLLMSelection, _ error) (db.TaskLLMTransition, error) {
+					exhausted++
+					active = 22
+					next := active
+					return db.TaskLLMTransition{PreviousProfileID: 11, NextProfileID: &next, Advanced: true}, nil
+				},
+			}
+			events, err := collectTaskLLMStream(streamTaskLLM(context.Background(), "7", llm.CompletionRequest{}, hooks))
+			if err != nil {
+				t.Fatalf("hard provider error should have failed over, got %v", err)
+			}
+			if len(events) != 1 || events[0].Text != "fallback" {
+				t.Fatalf("did not continue on next profile: events=%+v", events)
+			}
+			if exhausted != 1 || first.calls < 1 || second.calls != 1 {
+				t.Fatalf("failover accounting off: exhausted=%d first=%d second=%d", exhausted, first.calls, second.calls)
 			}
 		})
 	}

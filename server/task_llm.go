@@ -85,6 +85,23 @@ func isQuotaExhaustedError(err error) bool {
 	return err != nil && agent.IsQuotaExhaustedMessage(err.Error())
 }
 
+// isHardFailoverError reports a persistent provider-specific failure (auth
+// 401/403 or server 5xx) that, once same-provider retries are spent, is worth
+// trying on the next profile. Ordinary rate limits are excluded so a transient
+// 429 keeps recovering on the current provider instead of burning the backup.
+func isHardFailoverError(err error) bool {
+	return err != nil && agent.IsHardFailoverMessage(err.Error())
+}
+
+// shouldFailoverProfile decides whether a provider error advances the task LLM
+// chain to the next profile: explicit quota/billing exhaustion, OR a persistent
+// hard failure (auth/5xx). Both reuse the same "mark this profile spent, move to
+// the next ready one" path; the profile's recorded last_error keeps the real
+// cause so the audit trail still distinguishes a 5xx from a billing stop.
+func shouldFailoverProfile(err error) bool {
+	return isQuotaExhaustedError(err) || isHardFailoverError(err)
+}
+
 type taskLLMSelection struct {
 	task      *Task
 	profileID int64
@@ -266,8 +283,9 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 		if callErr == nil {
 			return msg, sr, usage, nil
 		}
-		// profileID=0: 显式链已被清空;非额度错误:透传。二者都不改任务 failover 状态。
-		if selection.profileID == 0 || !isQuotaExhaustedError(callErr) {
+		// profileID=0: 显式链已被清空;既非额度耗尽也非硬性故障(鉴权/5xx):透传。
+		// 二者都不改任务 failover 状态;普通限流落在后一类,留在本 provider 恢复。
+		if selection.profileID == 0 || !shouldFailoverProfile(callErr) {
 			return llm.Message{}, "", llm.Usage{}, callErr
 		}
 		transition, markErr := hooks.exhaust(selection, callErr)
@@ -348,7 +366,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 			// profileID=0 means the explicit chain was cleared while this stable task
 			// bundle was still in use. Agent/global fallback errors follow the legacy
 			// behavior and never mutate task failover state.
-			if selection.profileID == 0 || !isQuotaExhaustedError(streamErr) {
+			if selection.profileID == 0 || !shouldFailoverProfile(streamErr) {
 				for _, buffered := range pending {
 					if !yield(buffered, nil) {
 						return

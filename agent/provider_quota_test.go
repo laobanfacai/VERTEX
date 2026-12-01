@@ -54,6 +54,49 @@ func TestIsQuotaExhaustedMessage(t *testing.T) {
 	}
 }
 
+func TestIsHardFailoverMessage(t *testing.T) {
+	t.Parallel()
+	// Auth rejections and server 5xx are provider-specific and persistent: another
+	// profile may carry a valid key or a healthy endpoint, so these fail over.
+	positive := []string{
+		`status 401: invalid api key`,
+		`openai: HTTP status 403: forbidden`,
+		`status 500: internal server error`,
+		`gateway: status code 502: bad gateway`,
+		`status=503: service unavailable`,
+		`http status 529: overloaded`,
+	}
+	for _, message := range positive {
+		if !IsHardFailoverMessage(message) {
+			t.Errorf("expected hard-failover classification for %q", message)
+		}
+	}
+
+	// Rate limits recover on the same provider; quota exhaustion is owned by the
+	// quota classifier; bare transport errors and deterministic 4xx carry no
+	// rotate-worthy status. None of these fail over.
+	negative := []string{
+		`status 429: rate limit exceeded`,
+		`too many requests per minute`,
+		`status 503: rate limit exceeded, slow down`, // 5xx envelope around a rate limit stays put
+		`insufficient_quota`,
+		`credit balance is too low`,
+		`status 402: payment required`,
+		`dial tcp: network is unreachable`,
+		`status 400: bad request`,
+		`status 404: model not found`,
+		`context length exceeded`,
+	}
+	for _, message := range negative {
+		if IsHardFailoverMessage(message) {
+			t.Errorf("unexpected hard-failover classification for %q", message)
+		}
+	}
+	if IsHardFailoverMessage("") {
+		t.Error("empty message must not classify as hard failover")
+	}
+}
+
 func TestQuotaAwareTransportOnlyNormalizesExplicitQuota429(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

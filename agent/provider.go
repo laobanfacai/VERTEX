@@ -322,6 +322,32 @@ func IsQuotaExhaustedMessage(message string) bool {
 		!strings.Contains(message, "too many requests")
 }
 
+// hardFailoverHTTPStatus matches an authentication/authorization rejection
+// (401/403) or a server-side failure (5xx). These are persistent faults of THIS
+// provider that a different profile may not share, so — unlike a transient rate
+// limit — they justify advancing the chain once same-provider retries are spent.
+var hardFailoverHTTPStatus = regexp.MustCompile(`(?:status(?:\s+code)?|http(?:\s+status)?)\s*[=:]?\s*(?:401|403|5\d\d)\b`)
+
+// IsHardFailoverMessage reports whether an error identifies a persistent,
+// provider-specific failure that warrants rotating to the next profile AFTER
+// same-provider retries are exhausted: an auth rejection (401/403) or a 5xx.
+//
+// It deliberately excludes two neighbors so a backup key is not burned for
+// nothing: explicit quota/balance exhaustion is owned by IsQuotaExhaustedMessage
+// (the caller checks it first), and an ordinary rate limit (429, rpm/tpm, "too
+// many requests") must stay on the current provider to recover with time — even
+// when a gateway wraps that rate limit inside a 5xx envelope.
+func IsHardFailoverMessage(message string) bool {
+	message = strings.ToLower(message)
+	if IsQuotaExhaustedMessage(message) {
+		return false
+	}
+	if transientQuotaLimit.MatchString(message) {
+		return false
+	}
+	return hardFailoverHTTPStatus.MatchString(message)
+}
+
 // quotaAwareTransport preserves Norma's normal retry behavior except for a 429
 // whose body explicitly says the account quota/balance is exhausted. Norma's
 // retry loop treats every 429 as transient; normalizing only that response to
