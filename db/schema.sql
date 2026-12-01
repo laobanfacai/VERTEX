@@ -603,6 +603,10 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS queued BOOLEAN NOT NULL DEFAULT false
 -- 给 agent 开放 add_task_scope/list_untested_assets;false=全部关闭(见 task_scope.go)。
 -- 存量任务默认 true 保持原行为;company 关联(task_scope kind=company)不受此开关影响。
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS coverage_enabled BOOLEAN NOT NULL DEFAULT true;
+-- disabled_gates：任务级「安全闸门」关闭集合(创建时定)。空数组=所有闸门生效(默认)。
+-- 取值见 db/task_gates.go：intercept(拦截/审批闸)、shell_proof(prove_goal 落地校验)、
+-- repeat(重复调用护栏)。存量任务默认空数组保持原行为。
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS disabled_gates TEXT[] NOT NULL DEFAULT '{}';
 -- queued_at makes admission FIFO reflect the actual enqueue order rather than the
 -- task creation order. queue_mode distinguishes first bootstrap from resuming an
 -- exploration that already owns goals/history.

@@ -269,6 +269,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools) // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
 		// prove_goal 校验 shell 目标时，除了活动记录，还要认「会话库里落在本任务资产上的马」。
 		agent.ShellSessionLanded = s.landedShellForExploration
+		// 任务级关闭了「落地校验闸」时，prove_goal 不再强制要求真落马登记。
+		agent.ShellProofGateDisabled = func(explorationID int64) bool {
+			return db.GateDisabled(s.m.pg.DisabledGatesForExploration(explorationID), db.GateShellProof)
+		}
 		domainReg := buildDomainReg(m.Assets())
 		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
 		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
@@ -1746,6 +1750,9 @@ type createTaskReq struct {
 	PlanHeartbeatSeconds int      `json:"plan_heartbeat_seconds"`      // planner 心跳触发间隔(秒);0/省略=默认600(10min);下限=默认=600,低于自动抬到600
 	SeedFirstIntent      *bool    `json:"seed_first_intent,omitempty"` // 创建时直接下发一条种子意图(内容=描述+目标),让 worker 免等首轮 planner 直接开跑;省略/null=默认关闭,走标准先规划再执行。显式传 true 才开(CTF 常一 work 解决时可省掉开跑前的 planner 轮)。
 	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`  // 资产覆盖度功能;省略/null=默认开(true)。false=关闭覆盖度计算/展示/自动累积范围+隐藏 add_task_scope/list_untested_assets。company 关联不受影响。
+	// DisabledGates 任务级关闭的安全闸门(创建时定;省略/空=全部生效)。取值见 db/task_gates.go：
+	// intercept(拦截/审批闸)、shell_proof(prove_goal 落地校验)、repeat(重复调用护栏)。未知键忽略。
+	DisabledGates []string `json:"disabled_gates,omitempty"`
 	// InterceptRules 任务级资产拦截/允许规则(创建时录入,存 task_intercept_rules,不进全局表)。
 	InterceptRules []taskInterceptRuleReq `json:"intercept_rules,omitempty"`
 }
@@ -1810,6 +1817,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		SourceTaskIDs: sourceIDs, CompanyIDs: req.CompanyIDs, CollectionIDs: req.CollectionIDs, LLMProfileIDs: req.LLMProfileIDs,
 		TimeoutSeconds: req.TimeoutSeconds, PlanHeartbeatSeconds: req.PlanHeartbeatSeconds,
 		CoverageEnabled: req.CoverageEnabled,
+		DisabledGates:   req.DisabledGates,
 		InterceptRules:  interceptRules,
 	})
 	if err != nil {

@@ -1070,13 +1070,19 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	workCtx = intercept.WithTaskContext(workCtx, t.ID, label, taskEmit)
 	// nudges 有意建在 model_error 重跑循环之外:空转续跑的上限是「这条意图」的总量，
 	// 重跑一轮不该把额度清零重来。
+	// 任务级安全闸门：勾掉「重复调用护栏」的任务，repeat 置 nil，PreToolUse 不再拦
+	// 同工具同参的连续重复调用（拦截/审批闸由 Guard 自身 bypass，见 taskFromPG）。
+	var repeat *toolRepeatState
+	if !db.GateDisabled(t.DisabledGates, db.GateRepeat) {
+		repeat = &toolRepeatState{}
+	}
 	hooks := steerHooks{
 		inner:  t.Guard.Hooks(),
 		drain:  func() (string, bool) { return e.drainSteer(iid) },
 		nudges: &atomic.Int64{},
 		limit:  e.emptyTurnNudgeLimit(),
 		label:  label,
-		repeat: &toolRepeatState{},
+		repeat: repeat,
 	}
 	wTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	e.BeginLLMCall(t.ID)

@@ -3672,6 +3672,18 @@ function CreateTaskSheet({
   const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // planner 心跳(分钟);默认10,下限10(与后端一致)
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // 创建时下发种子意图,worker 免等首轮 planner 直接开跑;默认关闭,走标准先规划再执行
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // 资产覆盖度功能;默认开。关闭=不计算/展示覆盖度、不累积范围、隐藏范围类工具(company 关联不受影响)
+  // 安全闸门：每道闸单独开关，默认都开(勾选=生效)。关掉的闸进 disabled_gates 入参。
+  const [gateIntercept, setGateIntercept] = React.useState(true); // 拦截/审批闸：deny/ask 拦工具调用+等人工审批
+  const [gateShellProof, setGateShellProof] = React.useState(true); // prove_goal 落地校验：没真落马不许标「已拿 shell」
+  const [gateRepeat, setGateRepeat] = React.useState(true); // 重复调用护栏：同工具同参连续 3 次拦下
+  // 收集本次关闭了哪些闸（勾掉=false=关闭=进数组）。
+  const collectDisabledGates = React.useCallback((): string[] => {
+    const g: string[] = [];
+    if (!gateIntercept) g.push("intercept");
+    if (!gateShellProof) g.push("shell_proof");
+    if (!gateRepeat) g.push("repeat");
+    return g;
+  }, [gateIntercept, gateShellProof, gateRepeat]);
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // 任务级资产拦截规则(仅本任务生效,不进全局表)
   // ── 批量模式 ──
   // batchMode=true 时：描述/目标当作模板（含 {target}），按「目标列表」每行建一个任务；
@@ -3753,6 +3765,7 @@ function CreateTaskSheet({
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
         coverageEnabled,
+        disabledGates: collectDisabledGates(),
         interceptRules: interceptRules
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
@@ -3771,6 +3784,9 @@ function CreateTaskSheet({
       setHeartbeatMin("10");
       setSeedFirstIntent(false);
       setCoverageEnabled(true);
+      setGateIntercept(true);
+      setGateShellProof(true);
+      setGateRepeat(true);
       setInterceptRules([]);
       setUploadCount(0);
       draftIdRef.current = "";
@@ -3797,6 +3813,7 @@ function CreateTaskSheet({
       seedFirstIntent,
       planHeartbeatSeconds: heartbeatSec,
       coverageEnabled,
+      disabledGates: collectDisabledGates(),
       interceptRules: interceptRules.map((r) => ({ ...r, pattern: r.pattern.trim() })).filter((r) => r.pattern !== ""),
     };
   }
@@ -4175,6 +4192,46 @@ function CreateTaskSheet({
                   <p className="text-muted-foreground text-xs">
                     默认开启：计算并展示测试覆盖度、态势图显示测试进度、自动累积测试范围。关闭后不再计算/展示覆盖度，
                     态势图仅展示资产不显示进度，agent 也不再获得范围类工具。关闭不影响「关联企业资产范围」。
+                  </p>
+                </div>
+                <div className="grid gap-3">
+                  <div className="grid gap-0.5">
+                    <span className="text-sm font-medium">安全闸门</span>
+                    <p className="text-muted-foreground text-xs">
+                      默认全部开启。按需勾掉某道闸即可在本任务放开对应限制——放得越多跑得越顺，但越容易误判或越界，谨慎使用。
+                    </p>
+                  </div>
+                  <label htmlFor="gate-intercept" className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      id="gate-intercept"
+                      checked={gateIntercept}
+                      onCheckedChange={(v) => setGateIntercept(!!v)}
+                    />
+                    拦截 / 审批闸
+                  </label>
+                  <p className="text-muted-foreground -mt-1 pl-6 text-xs">
+                    开启：命中拦截规则或模型判定的工具调用会被 deny，或挂起等人工审批（默认 5 分钟超时按拒绝处理）。
+                    关闭后本任务所有工具调用直接放行、不再被拦或等待审批（审计仍记录）。
+                  </p>
+                  <label htmlFor="gate-shellproof" className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      id="gate-shellproof"
+                      checked={gateShellProof}
+                      onCheckedChange={(v) => setGateShellProof(!!v)}
+                    />
+                    prove_goal 落地校验闸
+                  </label>
+                  <p className="text-muted-foreground -mt-1 pl-6 text-xs">
+                    开启：拿 shell / 权限类目标，必须真落马登记（或证据里写明未取得）才允许标达成，命令回显不算数。
+                    关闭后只要命令能回显即可判定目标达成——跑得快但可能把「能执行」误当「已拿 shell」。
+                  </p>
+                  <label htmlFor="gate-repeat" className="flex items-center gap-2 text-sm">
+                    <Checkbox id="gate-repeat" checked={gateRepeat} onCheckedChange={(v) => setGateRepeat(!!v)} />
+                    重复调用护栏
+                  </label>
+                  <p className="text-muted-foreground -mt-1 pl-6 text-xs">
+                    开启：同一工具 + 同一参数连续重复 3 次会被拦下，提示换思路，防死循环烧 token。
+                    关闭后允许反复重放同一调用（某些需要轮询 / 重试的场景更顺，但有空转风险）。
                   </p>
                 </div>
                 {batchMode && (

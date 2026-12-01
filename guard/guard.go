@@ -34,7 +34,15 @@ type Guard struct {
 	attrib      map[string]int // failure attribution counts (Observer / G5)
 	reg         *hook.Registry
 	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
+	// bypassIntercept，当任务显式关闭「拦截/审批闸」时为 true：applyIntercept 直接放行
+	// （审计仍记 allow），不再走 deny/ask 规则与人工审批。per-task，创建时设定一次。
+	bypassIntercept bool
 }
+
+// SetBypassIntercept 由 taskFromPG 在任务关闭「拦截/审批闸」时调用：该任务的所有工具
+// 调用直接放行，不再被拦截规则 deny/ask 或人工审批阻塞。只在任务装载时设置一次，
+// 之后不会并发写，所以无需加锁。
+func (g *Guard) SetBypassIntercept(v bool) { g.bypassIntercept = v }
 
 // New creates a Guard without user-configured intercept rules (used for pentest
 // tasks where the Interceptor is not yet available).
@@ -81,6 +89,10 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 // applyIntercept evaluates user-configured intercept rules against the tool call.
 // Both rules and the fallback judge receive the complete tool input.
 func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
+	if g.bypassIntercept {
+		// 任务级关闭了拦截/审批闸：放行(preToolUse 已记 allow 审计)，不 deny/不 ask。
+		return hook.Result{}
+	}
 	if g.interceptor == nil {
 		return hook.Result{}
 	}

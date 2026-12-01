@@ -61,6 +61,11 @@ func nodeText(n *db.Node) string {
 // 未注入时只看活动记录。
 var ShellSessionLanded func(explorationID int64) bool
 
+// ShellProofGateDisabled 由 host 注入：本探索对应的任务是否在创建时关闭了「prove_goal
+// 落地校验闸」。返回 true 时 guardShellGoal 整体放行（命令能回显即可标目标达成，不要求
+// 真落马登记）。未注入或返回 false = 闸门照常生效。
+var ShellProofGateDisabled func(explorationID int64) bool
+
 // shellGoalVerdict 汇总三路证据：活动里的 Webshell 调用、任务资产上的落地会话、
 // 证据里是否如实写了「未取得 shell」。返回空串表示放行，否则是给模型的拒绝理由。
 func shellGoalVerdict(usageCount int, explorationID int64, landed func(int64) bool, evidenceText string) string {
@@ -82,6 +87,10 @@ func guardShellGoal(ts *db.ExplorationStore, goal, evidence *db.Node) string {
 		return ""
 	}
 	if !shellGoalRE.MatchString(nodeText(goal)) {
+		return ""
+	}
+	// 任务级关闭了落地校验闸 → 直接放行。
+	if ShellProofGateDisabled != nil && ShellProofGateDisabled(ts.ID()) {
 		return ""
 	}
 	usage := 0

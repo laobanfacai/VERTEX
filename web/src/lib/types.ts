@@ -39,6 +39,7 @@ export interface Task {
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
   company_ids?: number[]; // associated company scopes; current company assets join the task at creation
   coverage_enabled?: boolean; // 资产覆盖度功能开关(创建时定,默认开)；false=不计算/不展示覆盖度
+  disabled_gates?: string[]; // 任务级关闭的安全闸门(创建时定;空/缺省=全部生效)。intercept/shell_proof/repeat
 }
 
 export interface TaskCategory {
