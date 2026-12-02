@@ -345,22 +345,33 @@ func (s *AssetStore) CoverageEnabled(taskID int64) bool {
 }
 
 // task_scope→assets match predicate, reused by the count / by-type / untested queries. $1=taskID.
+// covTargetCTE is the single-task ($1=taskID) coverage variant. Decomposed into
+// one index-friendly branch per scope kind for the same reason as scopeAssetsCTE
+// (the old OR-join seq-scanned all assets per scope row). UNION dedups, so the
+// result set equals the former SELECT DISTINCT over the OR-join.
 const covTargetCTE = `
 target AS (
-  SELECT DISTINCT a.id, a.type,
-         COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+  SELECT a.id, a.type, COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+  FROM assets a JOIN task_scope ts ON ts.task_id=$1 AND ts.kind='company' AND a.company_id = ts.company_id
+  UNION
+  SELECT a.id, a.type, COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+  FROM assets a JOIN task_scope ts ON ts.task_id=$1 AND ts.kind='root_domain' AND a.root_domain = ts.domain
+  UNION
+  SELECT a.id, a.type, COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+  FROM assets a JOIN task_scope ts ON ts.task_id=$1 AND ts.kind='subdomain' AND a.domain = ts.domain
+  UNION
+  SELECT a.id, a.type, COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+  FROM assets a JOIN task_scope ts ON ts.task_id=$1 AND ts.kind IN ('ip','cidr') AND try_inet(a.ip) <<= ts.net
+  UNION
+  SELECT a.id, a.type, COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+  FROM assets a JOIN task_scope ts ON ts.task_id=$1 AND ts.kind='icp' AND (
+       lower(regexp_replace(COALESCE(a.icp,''), '[[:space:]]+', '', 'g')) = ts.value
+    OR lower(regexp_replace(COALESCE(a.app_icp,''), '[[:space:]]+', '', 'g')) = ts.value)
+  UNION
+  SELECT a.id, a.type, COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
   FROM assets a
-  JOIN task_scope ts ON ts.task_id = $1 AND (
-       (ts.kind='company'     AND a.company_id = ts.company_id)
-    OR (ts.kind='root_domain' AND a.root_domain = ts.domain)
-    OR (ts.kind='subdomain'   AND a.domain = ts.domain)
-    OR (ts.kind IN ('ip','cidr') AND ts.net >>= try_inet(a.ip))
-     OR (ts.kind='icp' AND (
-          lower(regexp_replace(COALESCE(a.icp,''), '[[:space:]]+', '', 'g')) = ts.value
-          OR lower(regexp_replace(COALESCE(a.app_icp,''), '[[:space:]]+', '', 'g')) = ts.value
-        ))
-     OR (ts.kind='collection' AND a.id IN (SELECT asset_id FROM asset_collection_members WHERE collection_id = ts.collection_id))
-  )
+  JOIN task_scope ts ON ts.task_id=$1 AND ts.kind='collection'
+  JOIN asset_collection_members acm ON acm.collection_id = ts.collection_id AND acm.asset_id = a.id
 ),
 tested AS (
   SELECT DISTINCT ea.asset_id

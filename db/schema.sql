@@ -101,6 +101,14 @@ CREATE INDEX IF NOT EXISTS idx_av2_bound_domains ON assets USING GIN(bound_domai
 CREATE INDEX IF NOT EXISTS idx_av2_open_ports   ON assets USING GIN(open_ports)    WHERE type = 'ip';
 CREATE INDEX IF NOT EXISTS idx_av2_last_seen    ON assets(last_seen DESC);
 CREATE INDEX IF NOT EXISTS idx_av2_type_seen    ON assets(type, last_seen DESC);
+-- ip/cidr scope matching (task_scope.net >>= asset ip) via a GiST index on the
+-- parsed inet, so the decomposed scope_assets CTE joins by index instead of
+-- re-parsing every asset ip per scope row. Without this the task context queries
+-- seq-scan all assets per scope row (the /api/tasks 504 meltdown root cause).
+CREATE INDEX IF NOT EXISTS idx_av2_ip_inet     ON assets USING GIST ((try_inet(ip)) inet_ops);
+-- ICP scope matching on the whitespace-stripped lowercase value.
+CREATE INDEX IF NOT EXISTS idx_av2_icp_norm    ON assets (lower(regexp_replace(COALESCE(icp,''),'[[:space:]]+','','g')));
+CREATE INDEX IF NOT EXISTS idx_av2_app_icp_norm ON assets (lower(regexp_replace(COALESCE(app_icp,''),'[[:space:]]+','','g')));
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS company_source TEXT;
 UPDATE assets SET company_source = 'explicit' WHERE company_source IS NULL;
 ALTER TABLE assets ALTER COLUMN company_source SET DEFAULT 'explicit';

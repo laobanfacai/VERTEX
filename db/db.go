@@ -292,6 +292,19 @@ ON CONFLICT (agent_id, var_name) DO UPDATE
 		}
 		_ = d.SetSetting("interactive_shell_default_v1", "true")
 	}
+	// Task concurrency cap defaults ON (limit 5) for fresh installs, so a batch
+	// create can't launch unlimited simultaneous tasks and melt the box (that was
+	// the /api/tasks 504 incident: the row was absent → ConcurrencyLimit() returned
+	// enabled=false → every task ran at once). InsertSettingIfAbsent never clobbers
+	// an operator who deliberately set either key, so existing installs keep their
+	// choice. The scheduler's reconcileConcurrency promotes queued tasks up to the
+	// limit; see server.reconcileConcurrency.
+	if _, err := d.InsertSettingIfAbsent("task_concurrency_enabled", "true"); err != nil {
+		return fmt.Errorf("seed task_concurrency_enabled: %w", err)
+	}
+	if _, err := d.InsertSettingIfAbsent("task_concurrency_limit", "5"); err != nil {
+		return fmt.Errorf("seed task_concurrency_limit: %w", err)
+	}
 	// Seed the built-in browser (Playwright) MCP once — DISABLED by default (用户
 	// 需要时自行启用), no proxy by default. The traffic-capture toggle injects/strips
 	// the recording proxy + CA at runtime (server.Manager.syncBrowserMCPProxy).
