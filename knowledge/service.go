@@ -110,6 +110,8 @@ func (s *Service) Search(ctx context.Context, query string, taskID int64, topK i
 }
 
 // SearchAndLog runs Search and records a retrieval-log row (used by agent tools).
+// It also bumps hit_count/last_used_at on the returned docs so reuse heat is
+// tracked — best-effort, never blocks the search result.
 func (s *Service) SearchAndLog(ctx context.Context, query string, taskID int64, topK int, agentKey string) ([]db.KnowledgeHit, string, error) {
 	hits, mode, err := s.Search(ctx, query, taskID, topK)
 	if err == nil {
@@ -122,8 +124,63 @@ func (s *Service) SearchAndLog(ctx context.Context, query string, taskID int64, 
 			ids = append(ids, h.DocID)
 		}
 		s.pg.AddKnowledgeRetrievalLog(taskID, agentKey, query, scope, mode, topK, len(hits), ids)
+		s.pg.BumpKnowledgeHits(ids) // 复用热度：命中即 +1
 	}
 	return hits, mode, err
+}
+
+// AddDoc stores a new knowledge document and indexes it (embed → chunks) when the
+// semantic layer is ready. Returns the new doc id. Shared by the agent write tool
+// and the finding backfill. Indexing failure does not lose the doc: it stays
+// keyword-searchable and can be reindexed later.
+func (s *Service) AddDoc(ctx context.Context, doc *db.KnowledgeDoc) (int64, error) {
+	if s == nil || s.pg == nil {
+		return 0, fmt.Errorf("knowledge service unavailable")
+	}
+	id, err := s.pg.AddKnowledgeDoc(doc)
+	if err != nil {
+		return 0, err
+	}
+	if s.SemanticReady() {
+		_ = s.IndexDoc(ctx, id) // best-effort; keyword search still works without chunks
+	}
+	return id, nil
+}
+
+// BackfillFinding records a confirmed finding as a reusable task-scoped knowledge
+// doc (polarity=positive, source=finding, unverified). Best-effort and quiet: a
+// failure never affects the finding that triggered it. title/summary are required;
+// evidence/vulnclass/cve enrich the body and metadata.
+func (s *Service) BackfillFinding(ctx context.Context, taskID int64, vulnclass, title, summary, evidence, cve string) {
+	if s == nil || s.pg == nil || taskID <= 0 {
+		return
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = strings.TrimSpace(vulnclass)
+	}
+	if title == "" || strings.TrimSpace(summary) == "" {
+		return
+	}
+	var b strings.Builder
+	if vc := strings.TrimSpace(vulnclass); vc != "" {
+		b.WriteString("漏洞类别：" + vc + "\n")
+	}
+	b.WriteString("结论：" + strings.TrimSpace(summary) + "\n")
+	if ev := strings.TrimSpace(evidence); ev != "" {
+		b.WriteString("\n证据/PoC：\n" + ev + "\n")
+	}
+	doc := &db.KnowledgeDoc{
+		Scope:    "task",
+		TaskID:   &taskID,
+		Category: strings.TrimSpace(vulnclass),
+		Title:    title,
+		Content:  b.String(),
+		Source:   "finding",
+		Polarity: "positive",
+		CVE:      strings.TrimSpace(cve),
+	}
+	_, _ = s.AddDoc(ctx, doc)
 }
 
 // Reindex re-embeds every document (after an embedder/model change). Requires

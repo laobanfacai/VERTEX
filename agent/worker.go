@@ -459,6 +459,9 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	sysBody += chainskel.ForIntent(intent.Payload)
 	// L4 原文指引:意图命中类别时追加一行静态指引(skills/chains-<cat>/refs/),匹配不中静默不注入。
 	sysBody += chainskel.RefsGuideForIntent(intent.Payload)
+	// 知识库预查:开启时按本意图自动检索知识库,把 top-N 弹药/踩坑作为参考块注入;
+	// 默认关、条数有上限、匹配不中静默不注入(见 knowledge_preflight.go)。
+	sysBody += knowledgePreflightBlock(ctx, taskID, intent.Payload)
 	if as != nil {
 		if ids := intentAssetIDs(intent); len(ids) > 0 {
 			if assets, err := as.GetByIDs(ids); err == nil && len(assets) > 0 {

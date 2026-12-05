@@ -1,6 +1,10 @@
 package db
 
-import "database/sql"
+import (
+	"database/sql"
+	"strconv"
+	"strings"
+)
 
 // Settings is a tiny key-value store for global app config the UI toggles at
 // runtime (e.g. traffic_capture). Missing keys fall back to caller defaults.
@@ -50,6 +54,19 @@ func (d *DB) GetBool(key string, def bool) bool {
 		return def
 	}
 	return v == "true" || v == "1"
+}
+
+// GetInt returns the integer setting, or def when unset/unparseable.
+func (d *DB) GetInt(key string, def int) int {
+	v, ok, err := d.GetSetting(key)
+	if err != nil || !ok {
+		return def
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil {
+		return def
+	}
+	return n
 }
 
 // SetBool stores a boolean setting as "true"/"false".

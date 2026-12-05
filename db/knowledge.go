@@ -14,19 +14,25 @@ import (
 )
 
 type KnowledgeDoc struct {
-	ID        int64     `json:"id"`
-	Scope     string    `json:"scope"` // global | task
-	TaskID    *int64    `json:"task_id,omitempty"`
-	Category  string    `json:"category"`
-	Title     string    `json:"title"`
-	Content   string    `json:"content,omitempty"` // omitted in list views
-	Source    string    `json:"source"`            // manual | upload | migrated
-	FileName  string    `json:"file_name,omitempty"`
-	Bytes     int64     `json:"bytes"`
-	Indexed   bool      `json:"indexed"`
-	Chunks    int       `json:"chunks"` // vector chunk count (computed, 0 if keyword-only)
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        int64      `json:"id"`
+	Scope     string     `json:"scope"` // global | task
+	TaskID    *int64     `json:"task_id,omitempty"`
+	Category  string     `json:"category"`
+	Title     string     `json:"title"`
+	Content   string     `json:"content,omitempty"` // omitted in list views
+	Source    string     `json:"source"`            // manual | upload | migrated | agent | finding
+	Polarity  string     `json:"polarity"`          // positive(弹药) | negative(踩坑)
+	Verified  bool       `json:"verified"`          // 是否经人工/实打核验
+	HitCount  int64      `json:"hit_count"`         // 被检索命中次数(复用热度)
+	LastUsed  *time.Time `json:"last_used_at,omitempty"`
+	CVE       string     `json:"cve,omitempty"`
+	SourceURL string     `json:"source_url,omitempty"`
+	FileName  string     `json:"file_name,omitempty"`
+	Bytes     int64      `json:"bytes"`
+	Indexed   bool       `json:"indexed"`
+	Chunks    int        `json:"chunks"` // vector chunk count (computed, 0 if keyword-only)
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // KnowledgeConfig is the singleton OpenAI-compatible embedder config.
@@ -45,6 +51,8 @@ type KnowledgeHit struct {
 	Title    string  `json:"title"`
 	Category string  `json:"category"`
 	Scope    string  `json:"scope"`
+	Polarity string  `json:"polarity"` // positive(弹药) | negative(踩坑)
+	Verified bool    `json:"verified"`
 	Content  string  `json:"content"` // the matching chunk (or doc excerpt)
 	Score    float64 `json:"score"`   // cosine similarity (semantic) or lexical rank
 }
@@ -137,11 +145,35 @@ func (d *DB) AddKnowledgeDoc(doc *KnowledgeDoc) (int64, error) {
 	if bytes == 0 {
 		bytes = int64(len(doc.Content))
 	}
+	polarity := strings.TrimSpace(doc.Polarity)
+	if polarity != "negative" {
+		polarity = "positive"
+	}
 	var id int64
-	err := d.QueryRow(`INSERT INTO knowledge_docs (scope, task_id, category, title, content, source, file_name, bytes)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-		scope, tid, strings.TrimSpace(doc.Category), strings.TrimSpace(doc.Title), doc.Content, source, doc.FileName, bytes).Scan(&id)
+	err := d.QueryRow(`INSERT INTO knowledge_docs (scope, task_id, category, title, content, source, file_name, bytes, polarity, verified, cve, source_url)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+		scope, tid, strings.TrimSpace(doc.Category), strings.TrimSpace(doc.Title), doc.Content, source, doc.FileName, bytes,
+		polarity, doc.Verified, strings.TrimSpace(doc.CVE), strings.TrimSpace(doc.SourceURL)).Scan(&id)
 	return id, err
+}
+
+// BumpKnowledgeHits increments hit_count and stamps last_used_at for the docs that
+// a retrieval returned (reuse heat). Best-effort: a failure never blocks search.
+func (d *DB) BumpKnowledgeHits(docIDs []int64) {
+	if len(docIDs) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(docIDs))
+	for _, id := range docIDs {
+		if id > 0 {
+			ids = append(ids, strconv.FormatInt(id, 10))
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	arrLit := "{" + strings.Join(ids, ",") + "}" // ints only — safe to inline
+	_, _ = d.Exec(`UPDATE knowledge_docs SET hit_count = hit_count + 1, last_used_at = now() WHERE id = ANY($1::bigint[])`, arrLit)
 }
 
 func (d *DB) UpdateKnowledgeDoc(id int64, category, title, content string) error {
@@ -153,9 +185,10 @@ func (d *DB) UpdateKnowledgeDoc(id int64, category, title, content string) error
 func (d *DB) GetKnowledgeDoc(id int64) (*KnowledgeDoc, error) {
 	var doc KnowledgeDoc
 	var tid sql.NullInt64
-	err := d.QueryRow(`SELECT id, scope, task_id, category, title, content, source, file_name, bytes, indexed, created_at, updated_at
+	var lastUsed sql.NullTime
+	err := d.QueryRow(`SELECT id, scope, task_id, category, title, content, source, polarity, verified, hit_count, last_used_at, cve, source_url, file_name, bytes, indexed, created_at, updated_at
 		FROM knowledge_docs WHERE id=$1`, id).
-		Scan(&doc.ID, &doc.Scope, &tid, &doc.Category, &doc.Title, &doc.Content, &doc.Source, &doc.FileName, &doc.Bytes, &doc.Indexed, &doc.CreatedAt, &doc.UpdatedAt)
+		Scan(&doc.ID, &doc.Scope, &tid, &doc.Category, &doc.Title, &doc.Content, &doc.Source, &doc.Polarity, &doc.Verified, &doc.HitCount, &lastUsed, &doc.CVE, &doc.SourceURL, &doc.FileName, &doc.Bytes, &doc.Indexed, &doc.CreatedAt, &doc.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -165,6 +198,10 @@ func (d *DB) GetKnowledgeDoc(id int64) (*KnowledgeDoc, error) {
 	if tid.Valid {
 		v := tid.Int64
 		doc.TaskID = &v
+	}
+	if lastUsed.Valid {
+		t := lastUsed.Time
+		doc.LastUsed = &t
 	}
 	return &doc, nil
 }
@@ -185,7 +222,7 @@ func (d *DB) ListKnowledgeDocs(scope string, taskID int64) ([]*KnowledgeDoc, err
 		where = "WHERE scope='global' OR (scope='task' AND task_id=$1)"
 		args = append(args, taskID)
 	}
-	q := `SELECT id, scope, task_id, category, title, source, file_name, bytes, indexed, created_at, updated_at
+	q := `SELECT id, scope, task_id, category, title, source, polarity, verified, hit_count, last_used_at, cve, source_url, file_name, bytes, indexed, created_at, updated_at
 		FROM knowledge_docs ` + where + ` ORDER BY scope, category, created_at DESC`
 	rows, err := d.Query(q, args...)
 	if err != nil {
@@ -196,12 +233,17 @@ func (d *DB) ListKnowledgeDocs(scope string, taskID int64) ([]*KnowledgeDoc, err
 	for rows.Next() {
 		var doc KnowledgeDoc
 		var tid sql.NullInt64
-		if err := rows.Scan(&doc.ID, &doc.Scope, &tid, &doc.Category, &doc.Title, &doc.Source, &doc.FileName, &doc.Bytes, &doc.Indexed, &doc.CreatedAt, &doc.UpdatedAt); err != nil {
+		var lastUsed sql.NullTime
+		if err := rows.Scan(&doc.ID, &doc.Scope, &tid, &doc.Category, &doc.Title, &doc.Source, &doc.Polarity, &doc.Verified, &doc.HitCount, &lastUsed, &doc.CVE, &doc.SourceURL, &doc.FileName, &doc.Bytes, &doc.Indexed, &doc.CreatedAt, &doc.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if tid.Valid {
 			v := tid.Int64
 			doc.TaskID = &v
+		}
+		if lastUsed.Valid {
+			tm := lastUsed.Time
+			doc.LastUsed = &tm
 		}
 		out = append(out, &doc)
 	}
@@ -326,7 +368,7 @@ func (d *DB) SearchKnowledgeVector(queryVec []float32, model string, taskID int6
 		args = append(args, taskID)
 	}
 	scopeClause += ")"
-	q := `SELECT dc.id, dc.title, dc.category, dc.scope, kc.content,
+	q := `SELECT dc.id, dc.title, dc.category, dc.scope, dc.polarity, dc.verified, kc.content,
 		1 - (kc.embedding <=> $1::vector) AS score
 		FROM knowledge_chunks kc JOIN knowledge_docs dc ON dc.id = kc.doc_id
 		WHERE kc.embed_model = $2 AND ` + scopeClause + `
@@ -354,7 +396,7 @@ func (d *DB) SearchKnowledgeKeyword(query string, taskID int64, topK int) ([]Kno
 		args = append(args, taskID)
 	}
 	scopeClause += ")"
-	q := `SELECT id, title, category, scope, LEFT(content, 1200) AS content,
+	q := `SELECT id, title, category, scope, polarity, verified, LEFT(content, 1200) AS content,
 		(CASE WHEN title ILIKE $1 THEN 1.0 WHEN category ILIKE $1 THEN 0.8 ELSE 0.5 END) AS score
 		FROM knowledge_docs
 		WHERE (title ILIKE $1 OR content ILIKE $1 OR category ILIKE $1) AND ` + scopeClause + `
@@ -372,7 +414,7 @@ func scanKnowledgeHits(rows *sql.Rows) ([]KnowledgeHit, error) {
 	out := []KnowledgeHit{}
 	for rows.Next() {
 		var h KnowledgeHit
-		if err := rows.Scan(&h.DocID, &h.Title, &h.Category, &h.Scope, &h.Content, &h.Score); err != nil {
+		if err := rows.Scan(&h.DocID, &h.Title, &h.Category, &h.Scope, &h.Polarity, &h.Verified, &h.Content, &h.Score); err != nil {
 			return nil, err
 		}
 		out = append(out, h)

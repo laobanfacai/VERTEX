@@ -1729,9 +1729,21 @@ CREATE TABLE IF NOT EXISTS knowledge_docs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- 极性(弹药/踩坑)、核验标记、复用计次与可选元数据。均为幂等追加列，不动存量行
+-- (旧行默认 positive/未核验/0 次)。polarity=negative 记「此路不通」的反面经验，
+-- 让检索能把 Ammo 和踩坑分开呈现；hit_count/last_used_at 由检索命中时累加。
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS polarity TEXT NOT NULL DEFAULT 'positive';
+ALTER TABLE knowledge_docs DROP CONSTRAINT IF EXISTS ck_knowledge_docs_polarity;
+ALTER TABLE knowledge_docs ADD CONSTRAINT ck_knowledge_docs_polarity CHECK (polarity IN ('positive','negative'));
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS hit_count BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS cve TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_scope ON knowledge_docs(scope);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_task ON knowledge_docs(task_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_cat ON knowledge_docs(category);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_polarity ON knowledge_docs(polarity);
 DROP TRIGGER IF EXISTS trg_knowledge_docs_updated ON knowledge_docs;
 CREATE TRIGGER trg_knowledge_docs_updated BEFORE UPDATE ON knowledge_docs
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
