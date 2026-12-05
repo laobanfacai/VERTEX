@@ -2681,6 +2681,8 @@ export interface IntranetTopology {
   nodes: IntranetNode[];
   edges: IntranetEdge[];
   segments: IntranetSegment[];
+  // 节点超过渲染上限时被截断的主机数（0 = 未截断）；仅影响拓扑图，台账页仍全量。
+  truncated?: number;
 }
 export interface ShellSession {
   id: string;

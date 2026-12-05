@@ -522,10 +522,26 @@ func segmentOf(ip, cSegment string) string {
 // buildTopology 纯组装:ip 资产 + 活会话主机去重为 nodes,隧道台账为 edges,
 // 出现的网段汇总为 segments。有隧道时追加 platform 合成节点作边的统一起点;
 // callbackHost 非空时同 IP 的主机节点也标 is_callback。
+// isIntranetIP 判定 IP 是否为内网地址（RFC1918/RFC4193 私网、回环、链路本地）。
+// 「内网作战」拓扑只画内网主机；外网扫描资产（可达数千）若全灌进 d3-force 力导向
+// 布局会把浏览器主线程跑死（线上曾有 4309 个 ip 资产导致页面卡死）。公网 DMZ 主机
+// 只有在其上有立足点会话或隧道落点时才会经由后续会话/隧道归聚进入图中。
+func isIntranetIP(raw string) bool {
+	ip := net.ParseIP(strings.TrimSpace(raw))
+	if ip == nil {
+		return false
+	}
+	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
+}
+
 func buildTopology(assets []*db.Asset, recs []*db.SessionRecord, tunnels []*db.TunnelRecord, callbackHost string) map[string]any {
 	nodes := map[string]*topoNode{} // key: ip
 	for _, a := range assets {
 		if a == nil || a.IP == "" {
+			continue
+		}
+		// 外网扫描资产不进内网图（见 isIntranetIP 说明）；公网立足点主机由会话/隧道归聚补回。
+		if !isIntranetIP(a.IP) {
 			continue
 		}
 		n := nodes[a.IP]
@@ -619,6 +635,34 @@ func buildTopology(assets []*db.Asset, recs []*db.SessionRecord, tunnels []*db.T
 		nodeList = append(nodeList, n)
 	}
 	sort.Slice(nodeList, func(i, j int) bool { return nodeList[i].IP < nodeList[j].IP })
+	// 力导向布局的节点上限兜底:即便全是内网主机,数千节点仍会拖垮浏览器主线程。
+	// 优先保留「有会话的立足点」与「隧道落点」节点,被动主机填至上限,其余截断并回报数量。
+	truncated := 0
+	const maxTopoNodes = 600
+	if len(nodeList) > maxTopoNodes {
+		edgeTarget := map[string]bool{}
+		for _, e := range edges {
+			edgeTarget[e.To] = true
+		}
+		kept := make([]*topoNode, 0, maxTopoNodes)
+		var passive []*topoNode
+		for _, n := range nodeList {
+			if n.HasSession || edgeTarget[n.ID] {
+				kept = append(kept, n)
+			} else {
+				passive = append(passive, n)
+			}
+		}
+		for _, n := range passive {
+			if len(kept) >= maxTopoNodes {
+				break
+			}
+			kept = append(kept, n)
+		}
+		truncated = len(nodeList) - len(kept)
+		nodeList = kept
+		sort.Slice(nodeList, func(i, j int) bool { return nodeList[i].IP < nodeList[j].IP })
+	}
 	// 平台自身合成节点:隧道边统一从它出发(from="platform")。标签用回连地址,
 	// 未配置回连地址时显示「平台自身」;有边才创建,空拓扑不留孤点。
 	// 不放进 nodes 表:回连地址可能与某资产同 IP,按 IP 归聚会把它吞掉。
@@ -638,7 +682,7 @@ func buildTopology(assets []*db.Asset, recs []*db.SessionRecord, tunnels []*db.T
 	for i, name := range segs {
 		segList = append(segList, topoSegment{Name: name, ColorKey: fmt.Sprintf("seg-%d", i)})
 	}
-	return map[string]any{"nodes": nodeList, "edges": edges, "segments": segList}
+	return map[string]any{"nodes": nodeList, "edges": edges, "segments": segList, "truncated": truncated}
 }
 
 // assetCSegment 取某 IP 对应资产行的 c_segment(空串表示未登记)。
