@@ -480,6 +480,38 @@ export interface AssetAuthHealth {
   last_rejected: string;
 }
 
+// ---- C2 子系统 ----
+export type C2ClientState = "active" | "stale" | "dead";
+export type C2TaskState = "queued" | "running" | "succeeded" | "failed";
+
+export interface C2Client {
+  id: string;
+  os: string;
+  arch: string;
+  host: string;
+  user: string;
+  state: C2ClientState;
+  registered: string;
+  last_seen: string;
+  tasks_total: number;
+  tasks_done: number;
+}
+
+export interface C2Task {
+  id: string;
+  client_id: string;
+  command: string;
+  args?: string[];
+  state: C2TaskState;
+  queued_at: string;
+  started_at?: string;
+  ended_at?: string;
+  result?: string;
+  error?: string;
+  exit_code: number;
+  timeout_sec?: number;
+}
+
 export interface IntentAsset {
   intent_id: number | string;
   asset_id: number;

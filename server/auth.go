@@ -129,6 +129,15 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
+		// /c2/* 是 C2 被控端回连面:植入体不是平台用户,没有 JWT 也没有门控
+		// cookie。它的认证是 client_id + 32 字节随机 key 的常量时间校验
+		// (c2.Manager.Authenticate),由 c2Auth 自己把关。放在这里豁免是因为
+		// requireAuth 会在这里就把没带 JWT 的请求全部 401 掉,被控端永远拿不到
+		// 指令。平台管理面 /api/c2/* 仍在 JWT 之后,不受影响。
+		if strings.HasPrefix(p, "/c2/") {
+			h.ServeHTTP(w, r)
+			return
+		}
 		access, valid := s.resolveRBACRequest(r)
 		if !valid {
 			writeErr(w, 401, "未授权")

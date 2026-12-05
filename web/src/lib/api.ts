@@ -167,6 +167,8 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   AttackGraphResult,
+  C2Client,
+  C2Task,
   CodeSource,
   ProxySub,
   ProxyNode,
@@ -712,6 +714,15 @@ export const api = {
   startListener: (name: string, port: number) => post<TCPListener>("/listeners", { name, port }),
   stopListener: (name: string) =>
     post<{ stopped: string; sessions: TCPListener["sessions"] }>(`/listeners/${encodeURIComponent(name)}/stop`, {}),
+  // ---- C2 子系统（平台管理面）----
+  c2Clients: () => get<{ clients: C2Client[] }>("/c2/clients").then((r) => arr(r.clients)),
+  c2Tasks: (clientId = "") =>
+    get<{ tasks: C2Task[] }>(`/c2/tasks${clientId ? `?client_id=${encodeURIComponent(clientId)}` : ""}`).then(
+      (r) => arr(r.tasks),
+    ),
+  c2SendTask: (clientId: string, command: string, args: string[] = [], timeoutSec = 0) =>
+    post<C2Task>("/c2/tasks", { client_id: clientId, command, args, timeout_sec: timeoutSec }),
+  c2RemoveClient: (id: string) => del<{ removed: string }>(`/c2/clients/${encodeURIComponent(id)}`),
   taskFileRead: (id: string, path: string) =>
     get<WorkspaceFile>(`/tasks/${id}/files/read?path=${encodeURIComponent(path)}`),
   taskFilePreview: async (id: string, path: string) => {

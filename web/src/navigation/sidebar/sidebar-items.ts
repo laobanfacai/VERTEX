@@ -29,6 +29,7 @@ import {
   Swords,
   Radar,
   Radio,
+  RadioTower,
   RefreshCw,
   Settings2,
   SquareTerminal,
@@ -107,6 +108,14 @@ export const sidebarItems: NavGroup[] = [
         desc: "管理已获取的 WebShell 会话",
       },
       { id: "listeners", title: "TCP 监听器", url: "/function/listeners", icon: Radio, desc: "反连监听与会话接管" },
+      {
+        id: "c2",
+        title: "C2 控制台",
+        url: "/function/c2",
+        icon: RadioTower,
+        badge: "new",
+        desc: "被控端台账、指令队列与结果回传",
+      },
       {
         id: "intranet",
         title: "内网作战",
