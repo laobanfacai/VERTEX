@@ -2656,3 +2656,81 @@ export interface ConfigSyncJob {
   started_at: string;
   updated_at: string;
 }
+
+// ---- 内网作战页（intranet war-room）类型（artex 对标移植） ----
+export interface IntranetNode {
+  id: string;
+  ip: string;
+  segment: string;
+  has_session: boolean;
+  alive_sessions: number;
+  is_callback: boolean;
+}
+export interface IntranetEdge {
+  id: string;
+  kind: string;
+  from: string;
+  to: string;
+  state: string;
+}
+export interface IntranetSegment {
+  name: string;
+  color_key: string;
+}
+export interface IntranetTopology {
+  nodes: IntranetNode[];
+  edges: IntranetEdge[];
+  segments: IntranetSegment[];
+}
+export interface ShellSession {
+  id: string;
+  kind: string;
+  url: string;
+  lang: string;
+  platform: string;
+  host_asset_id: string;
+  status: string;
+  last_beat: string;
+  created_by_task?: number;
+}
+export interface SessionExecResult {
+  stdout: string;
+  stderr: string;
+  ms: number;
+  timed_out: boolean;
+  error?: string;
+}
+export interface SessionFsEntry {
+  name: string;
+  is_dir: boolean;
+  size: number;
+}
+export interface SessionReadResult {
+  content?: string;
+  content_base64?: string;
+  truncated: boolean;
+}
+export interface TunnelInfo {
+  id: string;
+  task_id: number;
+  kind: string;
+  state: string;
+  listen_host: string;
+  listen_port: number;
+  target_host?: string;
+  target_port?: number;
+  via_session_id: string;
+  last_check: string;
+  error?: string;
+}
+export interface Credential {
+  id: string;
+  cred_type: string;
+  username: string;
+  domain: string;
+  secret_masked: string;
+  source: string;
+  verified: boolean;
+  created_at: string;
+  task_id?: number;
+}

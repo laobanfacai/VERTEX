@@ -24,6 +24,13 @@ import type {
   Asset,
   AssetAuthHealth,
   IntranetCredential,
+  IntranetTopology,
+  ShellSession,
+  SessionExecResult,
+  SessionFsEntry,
+  SessionReadResult,
+  TunnelInfo,
+  Credential,
   AssetInterceptRule,
   AssetInterceptRuleInput,
   Audit,
@@ -331,6 +338,7 @@ const del = <T>(p: string, body?: unknown) =>
 
 // Go serializes nil slices as JSON null — coerce to [].
 const arr = <T>(x: T[] | null | undefined): T[] => x ?? [];
+const taskQuery = (taskId?: string) => (taskId && taskId !== "all" ? `?task_id=${encodeURIComponent(taskId)}` : "");
 const tq = (task?: string, sep: "?" | "&" = "?") => (task ? `${sep}task=${encodeURIComponent(task)}` : "");
 
 // findingFilterParams 把发现页的筛选条件序列化成 query string。列表 / 分组 /
@@ -2034,4 +2042,51 @@ export const api = {
     get<WebshellPayloadsResponse>(`/webshell/payloads${type ? `?type=${encodeURIComponent(type)}` : ""}`),
   webshellPayload: (type: string, file: string) =>
     get<WebshellPayloadDetail>(`/webshell/payloads/${encodeURIComponent(type)}/${encodeURIComponent(file)}`),
+
+  // ---- 内网作战页（intranet war-room）API（artex 对标移植） ----
+  intranetTopology: (taskId?: string) =>
+    get<IntranetTopology>(`/intranet/topology${taskQuery(taskId)}`).then((r) => ({
+      nodes: arr(r?.nodes),
+      edges: arr(r?.edges),
+      segments: arr(r?.segments),
+    })),
+  shellSessions: (taskId?: string) =>
+    get<{ items: ShellSession[] }>(`/sessions${taskQuery(taskId)}`).then((r) => arr(r?.items)),
+  sessionExec: (id: string, command: string, timeout?: number) =>
+    post<SessionExecResult>(`/sessions/${encodeURIComponent(id)}/exec`, {
+      command,
+      ...(timeout ? { timeout } : {}),
+    }),
+  sessionList: (id: string, path: string) =>
+    post<{ entries: SessionFsEntry[] }>(`/sessions/${encodeURIComponent(id)}/list`, { path }).then((r) =>
+      arr(r?.entries),
+    ),
+  sessionRead: (id: string, path: string) =>
+    post<SessionReadResult>(`/sessions/${encodeURIComponent(id)}/read`, { path }),
+  sessionWrite: (id: string, path: string, contentBase64: string) =>
+    post<{ ok: boolean; bytes: number }>(`/sessions/${encodeURIComponent(id)}/write`, {
+      path,
+      content_base64: contentBase64,
+    }),
+  probeSession: (id: string) =>
+    post<{ alive: boolean; ms?: number; error?: string }>(`/sessions/${encodeURIComponent(id)}/probe`),
+  handoffSession: (id: string) => post<{ task_id: string }>(`/sessions/${encodeURIComponent(id)}/handoff`),
+  deleteSession: (id: string) => del<{ ok: boolean }>(`/sessions/${encodeURIComponent(id)}`),
+  tunnels: (taskId?: string) => get<{ items: TunnelInfo[] }>(`/tunnels${taskQuery(taskId)}`).then((r) => arr(r?.items)),
+  teardownTunnel: (id: string) => post<{ ok: boolean }>(`/tunnels/${encodeURIComponent(id)}/teardown`),
+  // 凭据台账：VERTEX 用内网资产(RFC1918)口径的脱敏凭据(secret 不下发)，
+  // 按企业而非任务过滤；映射成作战页 Credential 形状，任务过滤在此口径下为空操作。
+  credentials: (_taskId?: string): Promise<Credential[]> =>
+    get<{ credentials: IntranetCredential[] }>(`/credentials/intranet?company_id=0&limit=500&offset=0`).then((r) =>
+      arr(r?.credentials).map((c) => ({
+        id: String(c.id),
+        cred_type: c.type || "",
+        username: c.username || "",
+        domain: c.domain || c.asset_ip || "",
+        secret_masked: "（不下发）",
+        source: c.source || "",
+        verified: c.relation === "verified",
+        created_at: c.created_at || "",
+      })),
+    ),
 };

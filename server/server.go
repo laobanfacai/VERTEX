@@ -63,6 +63,7 @@ type Server struct {
 	sessReg   *session.Registry // 进程内会话注册表;nil = 未初始化
 	stage     *stage.Manager    // 受管暂存下载面(F13);nil = 禁用
 	tunnels   *tunnel.Manager   // 多层代理隧道子系统;nil = 禁用
+	reverse   *PenelopeHandler  // 受管反弹 shell handler(penelope);nil = DB 未就绪/未配置
 
 	reportMu   sync.Mutex
 	oob        *oobStore
@@ -293,6 +294,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		s.seedSessionTools()       // 立足点会话工具 seed 进 tools 表(默认绑 worker)
 		s.initTunnels(dataDir)     // 多层代理隧道:Manager + 孤儿标 error + 健康巡检
 		s.seedTunnelTools()        // 隧道工具 seed 进 tools 表(默认绑 worker)
+		s.initReverse(dataDir)     // 受管反弹 handler:penelope 受管进程 + 上期 reverse 会话诚实标 dead
+		s.seedReverseTools()       // reverse_listen 工具 seed 进 tools 表(默认绑 worker)
 		s.migrateLegacyAssetAuth() // 存量 assets.auth 一次性迁移为 discovered 凭据关系(幂等)
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
@@ -308,6 +311,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// does not wait on potentially slow stdio/remote servers.
 		go s.discoverEnabledMCPsOnStartup()
 		go s.runConfigSyncAuto(s.ctx) // 配置同步：可选的定时自动推送（默认关闭）
+		m.startPortAudit()            // 台账外监听端口审计(F13,只观测记 WARN,不处置)
 		logSink.SetDB(ctx, m.pg)      // restore last 100 log rows and enable async persistence
 	}
 	// precedence: persisted DB config > env.
@@ -966,6 +970,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exploration/activity", s.activity)
 	mux.HandleFunc("GET /api/exploration/activity/history", s.activityHistory)
 	mux.HandleFunc("GET /api/exploration/main-sessions", s.mainSessions)
+	// 内网作战页人工操作 API(JWT 后;与 agent host 工具隔离,审计走 [intranet] 日志)。
+	mux.HandleFunc("GET /api/sessions", s.intranetListSessions)
+	mux.HandleFunc("GET /api/sessions/{id}", s.intranetGetSession)
+	mux.HandleFunc("POST /api/sessions/{id}/exec", s.intranetExec)
+	mux.HandleFunc("POST /api/sessions/{id}/probe", s.intranetProbeSession)
+	mux.HandleFunc("POST /api/sessions/{id}/list", s.intranetListDir)
+	mux.HandleFunc("POST /api/sessions/{id}/read", s.intranetReadFile)
+	mux.HandleFunc("POST /api/sessions/{id}/write", s.intranetWriteFile)
+	mux.HandleFunc("DELETE /api/sessions/{id}", s.intranetDeleteSession)
+	mux.HandleFunc("POST /api/sessions/{id}/handoff", s.sessionHandoff) // 外网→内网任务移交
+	mux.HandleFunc("GET /api/tunnels", s.intranetListTunnels)
+	mux.HandleFunc("POST /api/tunnels/{id}/teardown", s.intranetTeardownTunnel)
+	mux.HandleFunc("GET /api/intranet/topology", s.intranetTopology)
 	mux.HandleFunc("POST /api/exploration/main-session/new", s.newMainSession)
 	mux.HandleFunc("GET /api/exploration/activity/stream", s.streamActivity)
 	mux.HandleFunc("GET /api/exploration/activity/{seq}", s.activityDetail)

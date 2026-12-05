@@ -43,6 +43,7 @@ func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	tools = append(tools, s.platformTools()...) // 平台操作工具(建改 skill/工具/MCP，给 Auto 用)
 	tools = append(tools, s.sessionTools()...)  // 立足点会话工具(register_session/session_exec/read/write + 加密马生成)
 	tools = append(tools, s.tunnelTools()...)   // 多层代理隧道(tunnel_probe/deploy/list/teardown)
+	tools = append(tools, s.reverseTools()...)  // 受管反弹监听(reverse_listen);penelope 未装时工具返回明确错误
 	if s.stage != nil {
 		tools = append(tools, s.stageShareTool()) // 受管文件投递(stage_share)
 	}

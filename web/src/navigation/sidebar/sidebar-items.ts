@@ -108,6 +108,13 @@ export const sidebarItems: NavGroup[] = [
       },
       { id: "listeners", title: "TCP 监听器", url: "/function/listeners", icon: Radio, desc: "反连监听与会话接管" },
       {
+        id: "intranet",
+        title: "内网作战",
+        url: "/function/intranet",
+        icon: Network,
+        desc: "立足点会话 / 隧道 / 凭据台账与内网拓扑",
+      },
+      {
         id: "payload-lab",
         title: "Payload 实验室",
         url: "/function/payload-lab",
