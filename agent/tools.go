@@ -512,13 +512,21 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	out["finding_list"] = findingList
 	// 蜜罐 L1:疑似蜜罐资产清单(静态签名命中,score>0,上限 20,评分降序)。
 	// 单信号只降级不封锁——处置纪律在系统提示固定尾(plannerHoneypotRules)。
+	// disposition 是操作者的处置决定(见 db.HoneypotDisposition*):
+	//   block = 已确认蜜罐,封锁该方向;false_positive = 已判误报,恢复正常交互;
+	//   watch / 空 = 维持单信号降级纪律。处置只改"要不要在这个方向花资源",
+	//   不改审批/拦截/范围控制。
 	if t.as != nil && t.taskID > 0 {
 		if pots, err := t.as.HoneypotAssetsByTask(t.taskID, 20); err == nil && len(pots) > 0 {
 			plist := make([]map[string]any, 0, len(pots))
 			for _, p := range pots {
-				plist = append(plist, map[string]any{
+				item := map[string]any{
 					"id": p.ID, "asset": p.Label, "score": p.Score, "signatures": p.Evidence,
-				})
+				}
+				if p.Disposition != "" {
+					item["disposition"] = p.Disposition
+				}
+				plist = append(plist, item)
 			}
 			out["honeypot_assets"] = plist
 		}

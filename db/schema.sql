@@ -1877,6 +1877,13 @@ ALTER TABLE vuln_sync_state ADD COLUMN IF NOT EXISTS page_cursor TEXT NOT NULL D
 -- ============================================================================
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS honeypot_score REAL NOT NULL DEFAULT 0;
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS honeypot_evidence TEXT NOT NULL DEFAULT '';
+-- honeypot_disposition: 操作者对该疑似蜜罐资产的处置决定。
+--   ''    = 未处置(默认,系统只按单信号降级交互)
+--   watch = 持续观察(降级交互,不投递/不爆破/不利用)——与系统默认纪律一致
+--   block = 确认蜜罐,封锁该方向(不再派任何意图)
+--   false_positive = 判定为误报,恢复正常交互
+-- 处置决定只影响"要不要在这个方向上浪费资源",不改变审批/拦截/范围控制。
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS honeypot_disposition TEXT NOT NULL DEFAULT '';
 
 -- ============================================================================
 -- 内网纵深作战栈(artex 对标移植)：立足点会话 / 凭据 / 多层隧道 / 待授权网段

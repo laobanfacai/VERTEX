@@ -466,6 +466,9 @@ export interface Asset {
   auth?: AssetAuthItem[];
   method?: string;
   params?: Record<string, unknown>[];
+  // 蜜罐虚标:honeypot_score 0-1 静态签名置信度(0=无信号),evidence 是命中证据列表。
+  honeypot_score?: number;
+  honeypot_evidence?: string[];
   extra?: Record<string, unknown>;
   last_seen: string;
   task_source?: string;
@@ -478,6 +481,19 @@ export interface AssetAuthHealth {
   auth_index: number;
   recent_count: number;
   last_rejected: string;
+}
+
+// HoneypotAsset 是「疑似蜜罐」虚标列表的一行(只读投影)。
+// disposition 是操作者的处置决定:watch / block / false_positive / ""(未处置)。
+export type HoneypotDisposition = "watch" | "block" | "false_positive" | "";
+export interface HoneypotAsset {
+  id: number;
+  type: NewAssetType;
+  label: string;
+  score: number;
+  evidence: string;
+  disposition: HoneypotDisposition;
+  task_ids: number[];
 }
 
 // ---- C2 子系统 ----

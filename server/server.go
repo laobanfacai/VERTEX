@@ -951,6 +951,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/assets", s.listAssets)
 	mux.HandleFunc("GET /api/assets/counts", s.assetCounts)
 	mux.HandleFunc("GET /api/assets/auth-health", s.assetAuthHealth)
+	mux.HandleFunc("GET /api/assets/honeypots", s.listHoneypotAssets)
+	mux.HandleFunc("PUT /api/assets/honeypots/{id}/disposition", s.setHoneypotDisposition)
+
 	mux.HandleFunc("GET /api/credentials/intranet", s.getIntranetCredentials)
 	mux.HandleFunc("POST /api/assets", s.insertAssets)
 	mux.HandleFunc("DELETE /api/assets", s.deleteAssets)

@@ -187,6 +187,8 @@ import type {
   FuzzSample,
   FuzzClusterResult,
   Hypothesis,
+  HoneypotAsset,
+  HoneypotDisposition,
   LateralResult,
   LootItem,
   PersistenceResult,
@@ -341,6 +343,17 @@ const del = <T>(p: string, body?: unknown) =>
 // Go serializes nil slices as JSON null — coerce to [].
 const arr = <T>(x: T[] | null | undefined): T[] => x ?? [];
 const taskQuery = (taskId?: string) => (taskId && taskId !== "all" ? `?task_id=${encodeURIComponent(taskId)}` : "");
+
+// honeypotQuery 拼蜜罐清单的查询串。所有参数都是可选的,所以必须由这个函数
+// 统一决定分隔符——早先的写法在没有 task_id 时会拼出
+// "/assets/honeypots&limit=200"(缺 "?"),后端收到的是一条不存在的路径,返回 404。
+const honeypotQuery = (taskId: string | number, minScore: number, limit: number) => {
+  const parts: string[] = [];
+  if (taskId !== "" && taskId !== 0) parts.push(`task_id=${encodeURIComponent(String(taskId))}`);
+  if (minScore) parts.push(`min_score=${encodeURIComponent(String(minScore))}`);
+  if (limit) parts.push(`limit=${encodeURIComponent(String(limit))}`);
+  return parts.length ? `?${parts.join("&")}` : "";
+};
 const tq = (task?: string, sep: "?" | "&" = "?") => (task ? `${sep}task=${encodeURIComponent(task)}` : "");
 
 // findingFilterParams 把发现页的筛选条件序列化成 query string。列表 / 分组 /
@@ -881,6 +894,18 @@ export const api = {
   assetCounts: (taskId = "") =>
     get<Record<string, number>>(`/assets/counts${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ""}`),
   assetAuthHealth: () => get<{ items: AssetAuthHealth[] }>("/assets/auth-health").then((r) => r?.items ?? []),
+  // 疑似蜜罐资产(虚标):静态签名命中后已落库,这里只读投影。
+  honeypotAssets: (taskId: string | number = "", minScore = 0, limit = 200) =>
+    get<{ count: number; assets: HoneypotAsset[] }>(
+      `/assets/honeypots${honeypotQuery(taskId, minScore, limit)}`,
+    ).then((r) => r?.assets ?? []),
+  // 蜜罐处置:记录操作者对某疑似蜜罐资产的处置决定。
+  // 只影响"要不要在这个方向继续花资源",不改变审批/拦截/范围控制。
+  setHoneypotDisposition: (id: number, disposition: HoneypotDisposition) =>
+    put<{ asset?: HoneypotAsset; id: number; disposition: HoneypotDisposition }>(
+      `/assets/honeypots/${encodeURIComponent(String(id))}/disposition`,
+      { disposition },
+    ),
   // 内网（RFC1918）资产上的脱敏凭据关系（discovered/verified，secret 不下发）。
   intranetCredentials: (companyId: number | string = "", limit = 50, offset = 0) =>
     get<{ count: number; total: number; credentials: IntranetCredential[] }>(
