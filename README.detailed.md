@@ -185,6 +185,8 @@ docker compose up --build -d
 > 依赖数据库 **PostgreSQL**；探索需配置 **LLM**（`ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`，也可在 UI 里配）。
 >
 > **跑起来只需要两步：装好 Python，然后运行 `start.py`。** 其余依赖（Go / Node / PostgreSQL）脚本会检测并在你确认后自动安装。
+>
+> **自动化 agent / 运维、或需要非交互逐步安装（含 penelope、suo5、chisel、ligolo、impacket 等 `start.py` 不负责的军火库工具）：见 [`AGENT-SETUP.md`](AGENT-SETUP.md)。** 那份文档可脚本化地覆盖从零到构建、交叉编译、systemd 部署、钉版工具清单的全过程。
 
 ### 启动与停止
 

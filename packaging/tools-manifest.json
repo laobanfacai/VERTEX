@@ -163,12 +163,12 @@
     },
     {
       "name": "penelope",
-      "purpose": "反弹 shell handler（期 5 reverse_listen 受管进程，Python）",
-      "version": "",
+      "purpose": "反弹 shell handler（期 5 reverse_listen 受管进程，Python；含 WSARTEX headless 守卫补丁：stdin 非 tty 时跳过交互菜单，让 --mcp 守护常驻）",
+      "version": "brightio-main+wsartex-headless-patch (2026-12-05)",
       "platform": "any",
-      "sha256": "b677f7e9ab8f3aad096f894956ff4571ab0d2eaca0c5ea4fc874997500d261e1",
+      "sha256": "21d32ea91833219ed49ee1f3b28b5c4695f441f94c30fd886dbbd6f7e3f57902",
       "path": "tools/penelope.py",
-      "env": "",
+      "env": "WSARTEX_PENELOPE_PATH",
       "category": "arsenal"
     }
   ]
