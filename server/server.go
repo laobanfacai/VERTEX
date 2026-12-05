@@ -31,7 +31,9 @@ import (
 	"wsartex/norma/transcript"
 	"wsartex/report"
 	"wsartex/session"
+	"wsartex/stage"
 	"wsartex/traffic"
+	"wsartex/tunnel"
 )
 
 // BuildVersion is the backend application version, injected from cmd/wsartex at
@@ -59,6 +61,8 @@ type Server struct {
 
 	sessStore *db.SessionStore  // 立足点会话落库层(AES-GCM);nil = DB 未就绪
 	sessReg   *session.Registry // 进程内会话注册表;nil = 未初始化
+	stage     *stage.Manager    // 受管暂存下载面(F13);nil = 禁用
+	tunnels   *tunnel.Manager   // 多层代理隧道子系统;nil = 禁用
 
 	reportMu   sync.Mutex
 	oob        *oobStore
@@ -193,7 +197,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		}
 	}
 	s.initSideQuestions()
-	s.initSessions() // 立足点会话:建注册表+落库层,从 DB 恢复存活会话,异步探活陈旧会话
+	s.initStage(dataDir) // 受管文件投递暂存(F13);失败降级为关闭,不影响启动
+	s.initSessions()     // 立足点会话:建注册表+落库层,从 DB 恢复存活会话,异步探活陈旧会话
 	go func() {
 		<-ctx.Done()
 		s.listeners.CloseAll()
@@ -284,6 +289,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
 		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
 		s.seedOrchestrationTools() // P2 跨任务编排工具 seed 进 tools 表(可按 agent 绑定)
+		s.seedStageShareTool()     // 受管文件投递工具 seed 进 tools 表(默认绑 worker)
+		s.seedSessionTools()       // 立足点会话工具 seed 进 tools 表(默认绑 worker)
+		s.initTunnels(dataDir)     // 多层代理隧道:Manager + 孤儿标 error + 健康巡检
+		s.seedTunnelTools()        // 隧道工具 seed 进 tools 表(默认绑 worker)
 		s.migrateLegacyAssetAuth() // 存量 assets.auth 一次性迁移为 discovered 凭据关系(幂等)
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
@@ -777,6 +786,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/delete-estimate", s.taskDeleteEstimate)
 	mux.HandleFunc("GET /api/tasks/{id}/pending-scope", s.pendingScopeList)     // 待授权网段列表
 	mux.HandleFunc("POST /api/pending-scope/{id}/decide", s.pendingScopeDecide) // 审批(approve 扩 scope / dismiss)
+	mux.HandleFunc("POST /api/stage", s.stageCreate)
+	mux.HandleFunc("GET /api/stage", s.stageList)
+	mux.HandleFunc("DELETE /api/stage/{token}", s.stageDelete)
 	mux.HandleFunc("GET /api/tasks/{id}/files", s.taskFilesList)
 	mux.HandleFunc("GET /api/tasks/{id}/files/all", s.taskFilesAll)
 	mux.HandleFunc("GET /api/tasks/{id}/files/read", s.taskFilesServe)
@@ -1210,6 +1222,9 @@ func (s *Server) Handler() http.Handler {
 	api := cors(s.requireAuth(mux))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
+	// /s/ 受管暂存下载面:目标机器用 curl/wget 拉取,无 JWT/门控 cookie;安全靠随机
+	// token 路径 + 一致性 404 + 限速(stage.Manager.Download);gate 对 /s/ 前缀放行。
+	root.HandleFunc("GET /s/{token}/{name}", s.stageDownload)
 	root.Handle("/", s.webuiHandler())
 	return s.gate.wrap(root)
 }
