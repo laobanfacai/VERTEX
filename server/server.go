@@ -30,6 +30,7 @@ import (
 	actool "wsartex/norma/tool"
 	"wsartex/norma/transcript"
 	"wsartex/report"
+	"wsartex/session"
 	"wsartex/traffic"
 )
 
@@ -55,6 +56,9 @@ type Server struct {
 	jwtKey   []byte // HS256 signing key loaded from / generated into dataDir/jwt.key
 
 	gate *Gate // 反测绘伪装门控(gate.go);nil = 关闭(直通)
+
+	sessStore *db.SessionStore  // 立足点会话落库层(AES-GCM);nil = DB 未就绪
+	sessReg   *session.Registry // 进程内会话注册表;nil = 未初始化
 
 	reportMu   sync.Mutex
 	oob        *oobStore
@@ -189,6 +193,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		}
 	}
 	s.initSideQuestions()
+	s.initSessions() // 立足点会话:建注册表+落库层,从 DB 恢复存活会话,异步探活陈旧会话
 	go func() {
 		<-ctx.Done()
 		s.listeners.CloseAll()
@@ -770,6 +775,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/task-templates/{id}", s.pgDeleteTaskTemplate)
 	mux.HandleFunc("GET /api/tasks/{id}", s.getTask)
 	mux.HandleFunc("GET /api/tasks/{id}/delete-estimate", s.taskDeleteEstimate)
+	mux.HandleFunc("GET /api/tasks/{id}/pending-scope", s.pendingScopeList)     // 待授权网段列表
+	mux.HandleFunc("POST /api/pending-scope/{id}/decide", s.pendingScopeDecide) // 审批(approve 扩 scope / dismiss)
 	mux.HandleFunc("GET /api/tasks/{id}/files", s.taskFilesList)
 	mux.HandleFunc("GET /api/tasks/{id}/files/all", s.taskFilesAll)
 	mux.HandleFunc("GET /api/tasks/{id}/files/read", s.taskFilesServe)
