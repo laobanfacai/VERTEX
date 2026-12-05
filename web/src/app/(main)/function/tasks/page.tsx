@@ -48,6 +48,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { QuickLaunchBar } from "@/components/quick-launch-bar";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
@@ -331,6 +332,10 @@ export default function TasksPage() {
   const [nowSec, setNowSec] = React.useState(() => Math.floor(Date.now() / 1000));
   const [batchControlling, setBatchControlling] = React.useState<"pause" | "resume" | null>(null);
   const [movingCategory, setMovingCategory] = React.useState(false);
+  // 新建任务抽屉的受控开关 + 打开时是否直接进批量模式。供顶部一键预设条复用：
+  // 「批量添加网址」→ 批量模式；「自定义范围」→ 单个模式的完整表单。
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [createInBatch, setCreateInBatch] = React.useState(false);
   // 视图模式:list=原扁平表格, group=按分类分组(可拖拽/折叠)。持久化到 localStorage。
   const [viewMode, setViewMode] = React.useState<"list" | "group">("list");
   const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(() => new Set());
@@ -918,7 +923,18 @@ export default function TasksPage() {
           <TabsTrigger value="archived">已归档</TabsTrigger>
         </TabsList>
       </div>
-      <TabsContent value="current">
+      <TabsContent value="current" className="flex flex-col gap-4">
+        <QuickLaunchBar
+          onCreated={refreshCategoriesAndTasks}
+          onOpenBatch={() => {
+            setCreateInBatch(true);
+            setCreateOpen(true);
+          }}
+          onOpenAdvanced={() => {
+            setCreateInBatch(false);
+            setCreateOpen(true);
+          }}
+        />
         <Card>
           <CardContent className="flex flex-col gap-4 px-0 pt-6">
             <div className="flex flex-wrap items-center gap-2 px-4 lg:px-6">
@@ -1072,6 +1088,12 @@ export default function TasksPage() {
                 categories={categories}
                 onCreated={refreshCategoriesAndTasks}
                 onCategoriesChanged={refreshCategoriesAndTasks}
+                open={createOpen}
+                onOpenChange={(v) => {
+                  setCreateOpen(v);
+                  if (!v) setCreateInBatch(false);
+                }}
+                openInBatch={createInBatch}
               />
             </div>
 
@@ -3648,13 +3670,29 @@ function CreateTaskSheet({
   categories,
   onCreated,
   onCategoriesChanged,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  openInBatch,
 }: {
   tasks: Task[];
   categories: TaskCategory[];
   onCreated: () => void;
   onCategoriesChanged: () => void;
+  // 受控开关(可选)：父层(如顶部一键预设条)驱动抽屉开合;未传则用内部状态。
+  open?: boolean;
+  onOpenChange?: (v: boolean) => void;
+  // 受控打开时是否直接进入批量模式(供「批量添加网址」用)。
+  openInBatch?: boolean;
 }) {
-  const [open, setOpen] = React.useState(false);
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = React.useCallback(
+    (v: boolean) => {
+      controlledOnOpenChange?.(v);
+      if (controlledOpen === undefined) setInternalOpen(v);
+    },
+    [controlledOnOpenChange, controlledOpen],
+  );
   const [name, setName] = React.useState("");
   const [categoryID, setCategoryID] = React.useState<number | undefined>(undefined);
   const [description, setDescription] = React.useState("");
@@ -3689,6 +3727,12 @@ function CreateTaskSheet({
   // batchMode=true 时：描述/目标当作模板（含 {target}），按「目标列表」每行建一个任务；
   // 共用同一套设置，前端限并发逐批调 createTask，不动后端。
   const [batchMode, setBatchMode] = React.useState(false);
+  // 受控打开时(父层驱动)按 openInBatch 决定进入单个还是批量模式。仅在 false→true 跳变时应用。
+  const prevOpenRef = React.useRef(open);
+  React.useEffect(() => {
+    if (open && !prevOpenRef.current) setBatchMode(!!openInBatch);
+    prevOpenRef.current = open;
+  }, [open, openInBatch]);
   const [targetsText, setTargetsText] = React.useState("");
   const [concurrency, setConcurrency] = React.useState("3"); // 每批最多同时启动数，避免打爆 planner/LLM
   const [batchRows, setBatchRows] = React.useState<BatchRow[]>([]);

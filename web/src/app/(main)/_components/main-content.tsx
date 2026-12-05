@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
 
+import { HeaderStats } from "@/components/header-stats";
 import { MotionDirector } from "@/components/motion-director";
 import { PointerLight } from "@/components/pointer-light";
 import { Separator } from "@/components/ui/separator";
@@ -129,6 +130,7 @@ export function MainContent({ children }: { children: ReactNode }) {
             )}
           </div>
           <div className="vx-topbar__right flex items-center gap-1">
+            <HeaderStats />
             <SearchDialog />
             {version && <span className="vx-version">v{version}</span>}
             <span className="vx-topbar__tools">
