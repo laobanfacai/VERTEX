@@ -189,12 +189,32 @@ export function TopologyGraph({
   const applyData = React.useCallback(() => {
     const graph = graphRef.current;
     if (!graph || graph.destroyed) return;
+    const count = gDataRef.current.nodes.length;
     graph.setData(gDataRef.current);
     // render() 异步跑 d3-force 布局；组件在布局落地前卸载时 G6 会在已清空的 context 上
     // 访问 transform 抛错（纯 teardown 竞态），吞掉即可；真正的渲染错误仍打日志。
-    void graph.render().catch((err) => {
-      if (!graph.destroyed) console.error("[intranet-topology] render:", err);
-    });
+    void graph
+      .render()
+      .then(() => {
+        if (graph.destroyed) return;
+        // 关键：只有 ≥2 个节点才 fitView。空集/单点的包围盒退化为零尺寸，fit 会算出
+        // Infinity/NaN 的缩放矩阵，喂给 d3-force 后 tick 产生 NaN 坐标、alpha 永不收敛，
+        // rAF 布局循环空转把浏览器主线程卡死。单点用 fitCenter 居中即可。
+        try {
+          if (count >= 2) {
+            const r = (graph as unknown as { fitView?: () => Promise<unknown> | void }).fitView?.();
+            if (r && typeof (r as Promise<unknown>).catch === "function") (r as Promise<unknown>).catch(() => {});
+          } else if (count === 1) {
+            const r = (graph as unknown as { fitCenter?: () => Promise<unknown> | void }).fitCenter?.();
+            if (r && typeof (r as Promise<unknown>).catch === "function") (r as Promise<unknown>).catch(() => {});
+          }
+        } catch {
+          /* fit 在某些时序下不可用，忽略即可 */
+        }
+      })
+      .catch((err) => {
+        if (!graph.destroyed) console.error("[intranet-topology] render:", err);
+      });
   }, []);
 
   // 建图（一次）。
@@ -207,7 +227,9 @@ export function TopologyGraph({
       graph = new Graph({
         container: containerRef.current,
         autoResize: true,
-        autoFit: "view",
+        // 不用 autoFit:"view"：空集/单点的包围盒退化为零尺寸时，内置 fit 会算出
+        // Infinity/NaN 缩放，污染 d3-force 布局使其 alpha 永不收敛、rAF 循环卡死主线程。
+        // 改为 applyData() 里按节点数手动 fitView/fitCenter（见上）。
         background: "#f0f2f7",
         node: {
           style: {
