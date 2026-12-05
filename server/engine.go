@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"wsartex/agent"
+	"wsartex/agent/chainskel"
 	"wsartex/db"
 	"wsartex/intercept"
 	"wsartex/norma/harness"
@@ -545,6 +546,11 @@ type steerHooks struct {
 	// repeat tracks identical consecutive tool calls within this work. The hook
 	// value is copied into the harness, so shared state must be pointer-owned.
 	repeat *toolRepeatState
+	// pivotHint 是按本意图 chain_tags/summary 从反问决策链骨架抽出的「转向路径」
+	// 提示段(chainskel.PivotHintsForIntent)。空转续跑时追加到 emptyTurnNudge 后面,
+	// 给卡住的 worker 一组同类场景的可选转向方向而不是只喊「继续」。空串=无匹配,
+	// 只发通用续跑指令。静态(只随意图变),不破坏跨回合缓存。
+	pivotHint string
 }
 
 type toolRepeatState struct {
@@ -680,7 +686,11 @@ func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []s
 		return prevent, blocking, msg
 	}
 	log.Printf("[work %s] 空转回合(仅思考、无正文无工具)，注入续跑指令 (%d/%d)", h.label, n, h.limit)
-	return false, []string{emptyTurnNudge}, ""
+	nudge := emptyTurnNudge
+	if h.pivotHint != "" {
+		nudge += "\n\n" + h.pivotHint
+	}
+	return false, []string{nudge}, ""
 }
 
 // KillWork cancels the in-flight work running intentID (planner's kill_work tool).
@@ -1083,6 +1093,8 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		limit:  e.emptyTurnNudgeLimit(),
 		label:  label,
 		repeat: repeat,
+		// 空转续跑时附带的类别化转向提示(按本意图攻击面,至多 3 条)。
+		pivotHint: chainskel.PivotHintsForIntent(intent.Payload, 3),
 	}
 	wTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	e.BeginLLMCall(t.ID)
