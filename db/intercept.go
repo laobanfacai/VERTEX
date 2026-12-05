@@ -413,3 +413,34 @@ func (d *DB) listInterceptsPage(taskID string, page, size int, filter InterceptA
 	}
 	return out, total, rows.Err()
 }
+
+// CreateDecidedInterceptWithSource 同 CreateDecidedIntercept,但显式指定
+// decision_source(如 "auto_allow" 一键放行无人值守批准),便于审计区分无人值守
+// 放行与规则/模型/人工裁决。source 为空时回退到 interceptSource 的自动判定。
+func (d *DB) CreateDecidedInterceptWithSource(ruleID, convID int64, taskID, agentName, toolName string, input []byte, status, reason, source string, audits ...*InterceptAudit) (int64, error) {
+	raw := json.RawMessage(input)
+	if len(raw) == 0 {
+		raw = json.RawMessage("{}")
+	}
+	var convIDPtr *int64
+	if convID != 0 {
+		convIDPtr = &convID
+	}
+	var taskIDPtr *string
+	if taskID != "" {
+		taskIDPtr = &taskID
+	}
+	var ruleIDPtr *int64
+	if ruleID != 0 {
+		ruleIDPtr = &ruleID
+	}
+	if strings.TrimSpace(source) == "" {
+		source = interceptSource(ruleID, reason)
+	}
+	var id int64
+	err := d.QueryRow(`
+INSERT INTO intercept_pending(rule_id, conversation_id, task_id, agent_name, tool_name, tool_input, status, reason, decided_at, decision_source, audit)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9, $10) RETURNING id`,
+		ruleIDPtr, convIDPtr, taskIDPtr, agentName, toolName, raw, status, reason, source, firstAudit(audits)).Scan(&id)
+	return id, err
+}

@@ -54,6 +54,8 @@ type Server struct {
 	dataDir  string // durable runtime data (reports, logos and report evidence)
 	jwtKey   []byte // HS256 signing key loaded from / generated into dataDir/jwt.key
 
+	gate *Gate // 反测绘伪装门控(gate.go);nil = 关闭(直通)
+
 	reportMu   sync.Mutex
 	oob        *oobStore
 	dnsMu      sync.Mutex
@@ -1188,16 +1190,26 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/intercept/judge", s.interceptGetJudgeConfig)
 	mux.HandleFunc("PUT /api/intercept/judge", s.interceptSetJudgeConfig)
 	mux.HandleFunc("GET /api/intercept/judge/usage", s.interceptJudgeUsage) // 兜底审批累计 token 用量
+	// 一键放行(guard auto-allow):带时限的 ask 审批自动放行开关(deny 不豁免)
+	mux.HandleFunc("GET /api/guard/auto-allow", s.guardAutoAllowGet)
+	mux.HandleFunc("PUT /api/guard/auto-allow", s.guardAutoAllowSet)
 
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the
 	// no-embed build the webui handler just 404s (run `next dev` separately).
+	// 伪装门控(反测绘)包在最外层:静态 SPA、/api/*(含 /api/health)、SSE、favicon
+	// 全部在门控后,未过门控一律返回逐字节固定的假 nginx 欢迎页而不是 JSON 401。
+	// 过了门控后 JWT/requireAuth 流程一切照旧,隐匿 ≠ 认证,两道互不替代。
 	api := cors(s.requireAuth(mux))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	root.Handle("/", s.webuiHandler())
-	return root
+	return s.gate.wrap(root)
 }
+
+// SetGate 安装反测绘伪装门控(gate.go 的 NewGate 产物;nil = 直通)。
+// 门控位于 requireAuth 外层,过了门控后 JWT 流程一切照旧。
+func (s *Server) SetGate(g *Gate) { s.gate = g }
 
 // --- handlers ---
 

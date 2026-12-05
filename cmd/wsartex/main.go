@@ -106,6 +106,13 @@ func run() int {
 	}
 	log.Printf("[config] skill 目录: %s", skillDir)
 	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
+	// 反测绘伪装门控:非 loopback 监听时默认开启(WSARTEX_GATE 可强制开关),
+	// 未过门控的请求一律返回假 nginx 欢迎页,防 fofa/shodan 指纹匹配。
+	gate, err := server.NewGate(*addr, *dataDir, config.BaseDir())
+	if err != nil {
+		log.Printf("[gate] 门控初始化失败(按关闭处理): %v", err)
+	}
+	srv.SetGate(gate)
 	resetRequested := make(chan struct{}, 1)
 	srv.ConfigureFactoryReset(func() (string, error) {
 		id, err := startResetReplacement(*dataDir, config.BaseDir(), *addr, *proxy)
