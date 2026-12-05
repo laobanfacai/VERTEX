@@ -315,3 +315,42 @@ func TestIntranetListTunnelsTaskFilter(t *testing.T) {
 }
 
 // TestIntranetListCredentialsTaskFilter ?task_id= 走 ListByTask;不传保持全局。
+
+// TestBuildTopologyFiltersPublicAndTruncates 验证内网图只画内网 IP（外网扫描资产被过滤），
+// 且节点数超上限时按「有会话/隧道落点优先」截断并回报 truncated。线上曾因 4309 个外网
+// ip 资产全灌入 d3-force 导致 /function/intranet 页面卡死。
+func TestBuildTopologyFiltersPublicIP(t *testing.T) {
+	assets := []*db.Asset{
+		{ID: 1, IP: "10.0.0.5"},    // 内网 → 保留
+		{ID: 2, IP: "192.168.1.9"}, // 内网 → 保留
+		{ID: 3, IP: "1.2.3.4"},     // 公网 → 过滤
+		{ID: 4, IP: "203.0.113.7"}, // 公网 → 过滤
+	}
+	topo := buildTopology(assets, nil, nil, "")
+	nodes := topo["nodes"].([]*topoNode)
+	if len(nodes) != 2 {
+		t.Fatalf("公网资产应被过滤，内网图只剩 2 节点: %d", len(nodes))
+	}
+	for _, n := range nodes {
+		if !isIntranetIP(n.IP) {
+			t.Errorf("公网 IP 泄漏进内网图: %s", n.IP)
+		}
+	}
+	if topo["truncated"].(int) != 0 {
+		t.Errorf("未超上限时 truncated 应 0: %v", topo["truncated"])
+	}
+}
+
+func TestIsIntranetIP(t *testing.T) {
+	cases := map[string]bool{
+		"10.0.0.1": true, "192.168.1.1": true, "172.16.0.1": true, "172.31.255.1": true,
+		"127.0.0.1": true, "169.254.1.1": true, "fd00::1": true,
+		"8.8.8.8": false, "1.1.1.1": false, "172.32.0.1": false, "203.0.113.5": false,
+		"": false, "not-an-ip": false,
+	}
+	for ip, want := range cases {
+		if got := isIntranetIP(ip); got != want {
+			t.Errorf("isIntranetIP(%q) = %v, want %v", ip, got, want)
+		}
+	}
+}

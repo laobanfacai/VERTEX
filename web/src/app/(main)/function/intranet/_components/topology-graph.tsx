@@ -66,9 +66,35 @@ type G6EdgeDatum = { source: string; target: string; state: string };
 const nd = (d: unknown) => d as G6NodeDatum;
 const ed = (d: unknown) => d as G6EdgeDatum;
 
+// 前端力导向渲染上限兜底：后端已按 isIntranetIP 过滤并截断（内网图不画外网扫描资产），
+// 这里再加一道同策略的客户端上限，防止任何异常大的载荷把浏览器主线程跑死。
+const MAX_RENDER_NODES = 800;
+
 function toG6(data: IntranetTopology): { nodes: G6NodeDatum[]; edges: G6EdgeDatum[] } {
+  const rawNodes = data.nodes ?? [];
+  const rawEdges = data.edges ?? [];
+  let picked = rawNodes;
+  if (rawNodes.length > MAX_RENDER_NODES) {
+    const edgeTarget = new Set<string>();
+    for (const e of rawEdges) {
+      edgeTarget.add(e.from);
+      edgeTarget.add(e.to);
+    }
+    const keep: typeof rawNodes = [];
+    const passive: typeof rawNodes = [];
+    for (const n of rawNodes) {
+      if (n.has_session || n.is_callback || edgeTarget.has(n.id)) keep.push(n);
+      else passive.push(n);
+    }
+    for (const n of passive) {
+      if (keep.length >= MAX_RENDER_NODES) break;
+      keep.push(n);
+    }
+    picked = keep;
+  }
+  const liveIds = new Set(picked.map((n) => n.id));
   return {
-    nodes: (data.nodes ?? []).map((n) => ({
+    nodes: picked.map((n) => ({
       id: n.id,
       lbl: n.alive_sessions > 0 ? `${n.ip} (${n.alive_sessions})` : n.ip || n.id,
       segment: n.segment,
@@ -77,7 +103,10 @@ function toG6(data: IntranetTopology): { nodes: G6NodeDatum[]; edges: G6EdgeDatu
       isCallback: n.is_callback,
       size: n.is_callback ? 34 : 26,
     })),
-    edges: (data.edges ?? []).map((e) => ({ source: e.from, target: e.to, state: e.state })),
+    // 端点被截断的边丢弃，避免 G6 指向不存在节点报错。
+    edges: rawEdges
+      .filter((e) => liveIds.has(e.from) && liveIds.has(e.to))
+      .map((e) => ({ source: e.from, target: e.to, state: e.state })),
   };
 }
 
@@ -92,6 +121,7 @@ function TopologyLegend({
 }) {
   const segments = data?.segments ?? [];
   const nodeCount = data?.nodes.length ?? 0;
+  const truncated = data?.truncated ?? 0;
   const aliveEdges = data?.edges.filter((e) => e.state === "alive").length ?? 0;
   return (
     <div className="bg-card/95 pointer-events-auto absolute top-3 left-3 flex max-w-[360px] flex-col gap-2.5 rounded-lg border p-3 text-xs shadow-sm backdrop-blur">
@@ -140,6 +170,12 @@ function TopologyLegend({
           <span className="h-0 w-4 border-t-2 border-dashed border-neutral-400" /> 停止/失败
         </span>
       </div>
+      {truncated > 0 && (
+        <p className="border-border/60 border-t pt-2 leading-relaxed text-amber-600 dark:text-amber-400">
+          内网主机较多，拓扑图仅显示 {nodeCount} 个（已隐藏 {truncated}{" "}
+          个无会话/无隧道主机以保证流畅）；完整清单见下方台账。
+        </p>
+      )}
       <p className="text-muted-foreground/80 border-border/60 border-t pt-2 leading-relaxed">
         力导向布局，可拖拽节点、滚轮缩放；点击主机节点可在下方「会话」页签中过滤该主机的会话。
       </p>
