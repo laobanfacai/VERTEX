@@ -1855,3 +1855,13 @@ CREATE TABLE IF NOT EXISTS vuln_sync_state (
     enabled       BOOLEAN NOT NULL DEFAULT true
 );
 ALTER TABLE vuln_sync_state ADD COLUMN IF NOT EXISTS page_cursor TEXT NOT NULL DEFAULT '';
+
+-- ============================================================================
+-- 蜜罐静态签名识别(L1)  — artex 对标移植(HONEYPOT-DETECTION-DESIGN 二·L1)
+-- honeypot_score: 0-1,命中静态签名的最高置信度(0=无信号);重复评估取更高分。
+-- honeypot_evidence: 命中签名证据 JSON 数组文本(如 ["cowrie_default_ssh_banner(Cowrie, 0.99)"]),合并去重。
+-- 签名库在 honeydetect 包 go:embed;server 启动若 dataDir/signatures/honeypot.json
+-- 存在则优先并按 mtime 热更新,否则用内嵌库,永不空载。
+-- ============================================================================
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS honeypot_score REAL NOT NULL DEFAULT 0;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS honeypot_evidence TEXT NOT NULL DEFAULT '';

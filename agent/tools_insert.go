@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"wsartex/db"
+	"wsartex/honeydetect"
 	actool "wsartex/norma/tool"
 )
 
@@ -112,6 +113,9 @@ type assetInputItem struct {
 	// ---- service (other) ----
 	Port  int    `json:"port"`
 	Proto string `json:"proto"`
+
+	// ---- honeypot L1 signature input (optional; banner/server header/cert) ----
+	Banner string `json:"banner"`
 
 	// ---- endpoint ----
 	Method string           `json:"method"`
@@ -308,6 +312,12 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 							IP:            svcIP,
 							TaskID:        taskID,
 						})
+						if err == nil {
+							// 蜜罐 L1:HTTP service 落库后跑静态签名(title/banner)。
+							t.evaluateHoneypot(id, honeydetect.ServiceView{
+								Port: urlPort(item.URL), Banner: item.Banner, Title: item.PageTitle,
+							})
+						}
 					} else {
 						id, err = t.as.UpsertOtherService(db.UpsertOtherServiceReq{
 							Domain:      item.Domain,
@@ -317,6 +327,12 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 							Auth:        item.Auth,
 							TaskID:      taskID,
 						})
+						if err == nil {
+							// 蜜罐 L1:其它 service 落库后跑静态签名(port/banner)。
+							t.evaluateHoneypot(id, honeydetect.ServiceView{
+								Port: item.Port, Banner: item.Banner,
+							})
+						}
 					}
 
 				case "endpoint":

@@ -20,6 +20,7 @@ import (
 	pgdb "wsartex/db"
 	"wsartex/enrich"
 	"wsartex/guard"
+	"wsartex/honeydetect"
 	"wsartex/intercept"
 	actool "wsartex/norma/tool"
 	"wsartex/server/proxycore"
@@ -395,6 +396,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
+	// 蜜罐 L1 签名库:dataDir/signatures/honeypot.json 存在则优先并按 mtime 热更新,
+	// 否则用 honeydetect 包内嵌库(go:embed),永不空载。
+	honeydetect.SetSignaturesPath(filepath.Join(dir, "signatures", "honeypot.json"))
 	dsn, source, err := pgdb.DSN()
 	if err != nil {
 		return nil, err
