@@ -399,6 +399,8 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// 蜜罐 L1 签名库:dataDir/signatures/honeypot.json 存在则优先并按 mtime 热更新,
 	// 否则用 honeydetect 包内嵌库(go:embed),永不空载。
 	honeydetect.SetSignaturesPath(filepath.Join(dir, "signatures", "honeypot.json"))
+	// 外部工具钉版清单启动自检(缺失常态,只打汇总日志;哈希不匹配只警告不阻断)。
+	checkToolsManifest(dir)
 	dsn, source, err := pgdb.DSN()
 	if err != nil {
 		return nil, err
