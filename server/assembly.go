@@ -225,6 +225,9 @@ func seedPrompts(pg *db.DB) {
 func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	agent.FindingTrafficBindingEnabled = func() bool { return pg.GetBool(settingAgentTrafficBinding, false) }
 	agent.CrossTaskFindingNotifyDedupEnabled = func() bool { return pg.GetBool("notify_cross_task_dedup", true) }
+	// 知识库预查:默认关;开启后 worker 开跑前按意图自动检索,注入 top-K(默认3,上限10)。
+	agent.KnowledgePreflightEnabled = func() bool { return pg.GetBool("knowledge_preflight_enabled", false) }
+	agent.KnowledgePreflightTopK = func() int { return pg.GetInt("knowledge_preflight_top_k", 3) }
 	// Seed the built-in domain tools (first-insert only; DO NOTHING preserves edits).
 	// No startup prune: rows we didn't seed are left alone so future user-defined
 	// custom tools (system=false, added via the UI) survive restarts.
