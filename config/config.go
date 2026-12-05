@@ -190,3 +190,23 @@ func Redact(dsn string) string {
 	}
 	return fmt.Sprintf("%s", u.String())
 }
+
+// --- 内网纵深栈(artex 对标)运行期配置:env 优先,无配置文件字段依赖 ---
+
+// CallbackAddr 平台回连地址(反弹 shell / 隧道回连目标声明的平台可达地址)。
+// 仅 env：WSARTEX_CALLBACK_ADDR;未设置返回空(调用方据此报不可用)。
+func CallbackAddr() string {
+	return strings.TrimSpace(os.Getenv("WSARTEX_CALLBACK_ADDR"))
+}
+
+// TunnelPortRange 多层代理隧道平台侧监听端口池 "min-max":
+//
+//	env WSARTEX_TUNNEL_PORT_RANGE  >  "20000-21000"
+//
+// 合法性由 tunnel.ParsePortRange 校验。
+func TunnelPortRange() string {
+	if v := strings.TrimSpace(os.Getenv("WSARTEX_TUNNEL_PORT_RANGE")); v != "" {
+		return v
+	}
+	return "20000-21000"
+}
