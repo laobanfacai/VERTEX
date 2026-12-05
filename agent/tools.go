@@ -1451,6 +1451,17 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			t.notify()
 		}
 		t.writes.Findings++
+		// 发现→知识回填：新确认的漏洞(非重复)写回一条任务范围的可复用知识(弹药)，
+		// 让后续检索能复用这条手法/判据。best-effort、异步，绝不拖慢或影响漏洞登记。
+		if t.kb != nil && recorded != nil && !recorded.Duplicate && t.taskID > 0 {
+			tid, vc, name, summ, ev := t.taskID, a.VulnClass, a.Name, a.Summary, a.Evidence
+			kb := t.kb
+			title := name
+			if strings.TrimSpace(title) == "" {
+				title = vc
+			}
+			go kb.BackfillFinding(context.Background(), tid, vc, title, summ, ev, "")
+		}
 		// Keep the first line's node-ID contract for existing reporter triggers.
 		for i := range recorded.Traffic.Bindings {
 			recorded.Traffic.Bindings[i].Snapshot.ReqHead = ""
