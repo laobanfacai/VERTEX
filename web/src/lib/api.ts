@@ -1843,6 +1843,11 @@ export const api = {
   // ---- intercept rules ----
   interceptRules: () => get<{ rules: InterceptRule[] }>("/intercept/rules").then((r) => arr(r.rules)),
   interceptRuleStats: () => get<{ stats: InterceptRuleStats[] }>("/intercept/rules/stats").then((r) => arr(r.stats)),
+
+  // ---- guard 一键放行 (auto-allow) ----
+  guardAutoAllow: () => get<import("@/lib/types").GuardAutoAllowState>("/guard/auto-allow"),
+  setGuardAutoAllow: (enabled: boolean, hours = 0) =>
+    put<import("@/lib/types").GuardAutoAllowState>("/guard/auto-allow", { enabled, hours }),
   createInterceptRule: (rule: Omit<InterceptRule, "id" | "created_at" | "updated_at">) =>
     post<InterceptRule>("/intercept/rules", rule),
   updateInterceptRule: (id: number, rule: Omit<InterceptRule, "id" | "created_at" | "updated_at">) =>

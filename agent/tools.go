@@ -1097,7 +1097,7 @@ func highFindingFollowupFor(vulnClass, severity string) string {
 		base := "独立复核该高危发现：仅在已授权资产和原有测试边界内，核对触发条件、对照结果与可观察影响；保留请求数和样本上限，避免扩大范围。"
 		switch strings.ToLower(strings.TrimSpace(vulnClass)) {
 		case "sqli", "sql injection", "sql注入", "sql injection (sqli)":
-			return base + " SQL 注入只用数据库身份/版本函数证明可执行性，不读取业务表数据。"
+			return base + " SQL 注入可用数据库身份/版本函数及 information_schema 枚举库/表/列结构元数据（仅名称与类型）证明影响范围；不读取、不导出业务表真实行数据。"
 		case "idor", "broken access control", "越权", "未授权访问":
 			return base + " 只用操作者提供的测试身份做成对对照，不枚举或读取真实用户数据。"
 		case "ssrf", "server-side request forgery":

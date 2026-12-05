@@ -1861,6 +1861,14 @@ export type AssetInterceptKind =
 // action 仅用于任务级规则：block=拦截(禁止测试) allow=允许(白名单)。
 export type AssetInterceptAction = "block" | "allow";
 
+// 一键放行（guard auto-allow）状态：命中拦截范围且无规则命中的「转人工」命令，
+// 在有效期内由系统自动批准（审计 decision_source=auto_allow）。到期自动恢复人工审批。
+export interface GuardAutoAllowState {
+  enabled: boolean;
+  expires_at: number; // unix 秒；未开启为 0
+  remaining_seconds: number; // 剩余有效秒数；未开启为 0
+}
+
 // 任务级资产拦截/允许规则的录入项（创建任务、任务详情编辑使用）。
 export interface AssetInterceptRuleInput {
   action: AssetInterceptAction;
