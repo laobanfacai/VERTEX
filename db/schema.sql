@@ -1740,10 +1740,23 @@ ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS hit_count BIGINT NOT NULL DE
 ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
 ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS cve TEXT NOT NULL DEFAULT '';
 ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT '';
+-- 检索维度（对标老魏 SearchOptions）。均为幂等追加列，空串=不参与筛选。
+-- component : 涉及的组件/产品名（CVE 条目的适用面），如 nginx/log4j。
+-- language  : 目标语言/技术栈（java/php/go/…），用于只取同栈经验。
+-- tags      : 逗号分隔标签，筛选时按「包含任一标签」匹配。
+-- action    : 关联的行动/项目名（如某次渗透项目），用于按项目沉淀检索。
+-- asset     : 关联的资产目标（如某域名/系统），用于按目标沉淀检索。
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS component TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS asset TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_scope ON knowledge_docs(scope);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_task ON knowledge_docs(task_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_cat ON knowledge_docs(category);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_polarity ON knowledge_docs(polarity);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_cve ON knowledge_docs(cve);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_component ON knowledge_docs(component);
 DROP TRIGGER IF EXISTS trg_knowledge_docs_updated ON knowledge_docs;
 CREATE TRIGGER trg_knowledge_docs_updated BEFORE UPDATE ON knowledge_docs
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();

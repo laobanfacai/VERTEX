@@ -38,7 +38,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { taskLabel } from "@/lib/task-label";
-import type { KnowledgeConfig, KnowledgeDoc, KnowledgeHit, KnowledgeLog, Task } from "@/lib/types";
+import type { KnowledgeConfig, KnowledgeDoc, KnowledgeFilter, KnowledgeHit, KnowledgeLog, Task } from "@/lib/types";
 
 function fmtSize(n: number): string {
   if (n <= 0) return "—";
@@ -59,11 +59,36 @@ export default function KnowledgePage() {
   const [searching, setSearching] = React.useState(false);
   const [hits, setHits] = React.useState<KnowledgeHit[] | null>(null);
   const [searchMode, setSearchMode] = React.useState("");
+  // 检索筛选维度（对标后端 KnowledgeFilter）：每个维度可选，留空即不筛。
+  const [filters, setFilters] = React.useState({
+    categories: "",
+    polarity: "",
+    component: "",
+    language: "",
+    tags: "",
+    cve: "",
+    action: "",
+    asset: "",
+    verified: "any" as "any" | "true" | "false",
+  });
 
   // doc dialog (create/edit)
   const [docOpen, setDocOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<KnowledgeDoc | null>(null);
-  const [form, setForm] = React.useState({ scope: "global" as "global" | "task", category: "", title: "", content: "" });
+  const [form, setForm] = React.useState({
+    scope: "global" as "global" | "task",
+    category: "",
+    title: "",
+    content: "",
+    polarity: "positive" as "positive" | "negative",
+    verified: false,
+    cve: "",
+    component: "",
+    language: "",
+    tags: "",
+    action: "",
+    asset: "",
+  });
 
   // upload dialog
   const [upOpen, setUpOpen] = React.useState(false);
@@ -98,31 +123,86 @@ export default function KnowledgePage() {
   React.useEffect(() => { loadCfg(); }, [loadCfg]);
 
   function doSearch() {
-    if (!query.trim()) return;
+    if (!query.trim() && !hasFilter()) return;
     setSearching(true);
-    api.knowledgeSearch(query.trim(), 0, 5)
+    api.knowledgeSearchFiltered(buildFilter(), 0)
       .then((r) => { setHits(r.hits); setSearchMode(r.mode); })
       .catch((e) => toast.error((e as Error).message))
       .finally(() => setSearching(false));
   }
 
+  // hasFilter: 是否设了任一筛选维度(无 query 时也能只按维度浏览)。
+  function hasFilter(): boolean {
+    const f = buildFilter();
+    return !!(
+      f.categories?.length || f.polarity?.length || f.tags?.length ||
+      f.component || f.language || f.cve || f.action || f.asset ||
+      f.verified !== undefined
+    );
+  }
+
+  function buildFilter() {
+    const split = (s: string) => s.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean);
+    const f: KnowledgeFilter = { query: query.trim(), top_k: 20 };
+    if (filters.categories.trim()) f.categories = split(filters.categories);
+    if (filters.polarity) f.polarity = [filters.polarity];
+    if (filters.tags.trim()) f.tags = split(filters.tags);
+    if (filters.component.trim()) f.component = filters.component.trim();
+    if (filters.language.trim()) f.language = filters.language.trim();
+    if (filters.cve.trim()) f.cve = filters.cve.trim();
+    if (filters.action.trim()) f.action = filters.action.trim();
+    if (filters.asset.trim()) f.asset = filters.asset.trim();
+    if (filters.verified !== "any") f.verified = filters.verified === "true";
+    return f;
+  }
+
   function openNewDoc() {
     setEditing(null);
-    setForm({ scope: "global", category: "", title: "", content: "" });
+    setForm({
+      scope: "global", category: "", title: "", content: "",
+      polarity: "positive", verified: false, cve: "", component: "", language: "",
+      tags: "", action: "", asset: "",
+    });
     setDocOpen(true);
   }
   function openEditDoc(d: KnowledgeDoc) {
     api.knowledgeDoc(d.id).then((full) => {
       setEditing(full);
-      setForm({ scope: full.scope, category: full.category, title: full.title, content: full.content ?? "" });
+      setForm({
+        scope: full.scope,
+        category: full.category ?? "",
+        title: full.title,
+        content: full.content ?? "",
+        polarity: full.polarity === "negative" ? "negative" : "positive",
+        verified: !!full.verified,
+        cve: full.cve ?? "",
+        component: full.component ?? "",
+        language: full.language ?? "",
+        tags: full.tags ?? "",
+        action: full.action ?? "",
+        asset: full.asset ?? "",
+      });
       setDocOpen(true);
     });
   }
   function saveDoc() {
     if (!form.title.trim()) { toast.error(t("knowledge.titleRequired")); return; }
+    const dims = {
+      category: form.category,
+      title: form.title,
+      content: form.content,
+      polarity: form.polarity,
+      verified: form.verified,
+      cve: form.cve,
+      component: form.component,
+      language: form.language,
+      tags: form.tags,
+      action: form.action,
+      asset: form.asset,
+    };
     const p = editing
-      ? api.updateKnowledgeDoc(editing.id, { category: form.category, title: form.title, content: form.content })
-      : api.createKnowledgeDoc({ scope: form.scope, category: form.category, title: form.title, content: form.content });
+      ? api.updateKnowledgeDoc(editing.id, dims)
+      : api.createKnowledgeDoc({ scope: form.scope, ...dims });
     p.then(() => { toast.success(t("knowledge.saved")); setDocOpen(false); loadDocs(); loadCfg(); })
       .catch((e) => toast.error((e as Error).message));
   }
@@ -220,9 +300,102 @@ export default function KnowledgePage() {
               onKeyDown={(e) => e.key === "Enter" && doSearch()}
               placeholder={t("knowledge.searchPlaceholder")}
             />
-            <Button onClick={doSearch} disabled={searching || !query.trim()}>
+            <Button onClick={doSearch} disabled={searching || (!query.trim() && !hasFilter())}>
               {searching ? <Loader2Icon className="animate-spin" /> : <SearchIcon />} {t("knowledge.searchBtn")}
             </Button>
+          </div>
+          {/* 检索维度筛选：每个维度可选，留空即不筛（对标后端 KnowledgeFilter）。 */}
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-1">
+              <Label className="text-xs">{t("knowledge.filterCategories")}</Label>
+              <Input
+                value={filters.categories}
+                onChange={(e) => setFilters({ ...filters, categories: e.target.value })}
+                placeholder="sqli, auth-bypass"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">{t("knowledge.filterPolarity")}</Label>
+              <Select
+                value={filters.polarity}
+                onValueChange={(v) => setFilters({ ...filters, polarity: v })}
+              >
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">{t("knowledge.filterAny")}</SelectItem>
+                  <SelectItem value="positive">{t("knowledge.filterAmmo")}</SelectItem>
+                  <SelectItem value="negative">{t("knowledge.filterPitfall")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">{t("knowledge.filterVerified")}</Label>
+              <Select
+                value={filters.verified}
+                onValueChange={(v) => setFilters({ ...filters, verified: v as "any" | "true" | "false" })}
+              >
+                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="any">{t("knowledge.filterAny")}</SelectItem>
+                  <SelectItem value="true">{t("knowledge.filterVerifiedYes")}</SelectItem>
+                  <SelectItem value="false">{t("knowledge.filterVerifiedNo")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">{t("knowledge.filterComponent")}</Label>
+              <Input
+                value={filters.component}
+                onChange={(e) => setFilters({ ...filters, component: e.target.value })}
+                placeholder="nginx, log4j"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">{t("knowledge.filterLanguage")}</Label>
+              <Input
+                value={filters.language}
+                onChange={(e) => setFilters({ ...filters, language: e.target.value })}
+                placeholder="java, php, go"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">{t("knowledge.filterTags")}</Label>
+              <Input
+                value={filters.tags}
+                onChange={(e) => setFilters({ ...filters, tags: e.target.value })}
+                placeholder="sqli, 绕过"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">{t("knowledge.filterCve")}</Label>
+              <Input
+                value={filters.cve}
+                onChange={(e) => setFilters({ ...filters, cve: e.target.value })}
+                placeholder="CVE-2021-44228"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">{t("knowledge.filterActionAsset")}</Label>
+              <div className="flex gap-1">
+                <Input
+                  value={filters.action}
+                  onChange={(e) => setFilters({ ...filters, action: e.target.value })}
+                  placeholder={t("knowledge.filterAction")}
+                  className="h-8 text-xs"
+                />
+                <Input
+                  value={filters.asset}
+                  onChange={(e) => setFilters({ ...filters, asset: e.target.value })}
+                  placeholder={t("knowledge.filterAsset")}
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
           </div>
           {hits !== null && (
             <div className="flex flex-col gap-2">
@@ -236,11 +409,25 @@ export default function KnowledgePage() {
                   <div key={i} className="rounded-md border p-3 text-sm">
                     <div className="mb-1 flex items-center gap-2">
                       <Badge variant="secondary" className="text-[10px]">{h.category || "—"}</Badge>
+                      {h.polarity && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {h.polarity === "negative" ? t("knowledge.filterPitfall") : t("knowledge.filterAmmo")}
+                        </Badge>
+                      )}
+                      {h.verified && <Badge variant="outline" className="text-[10px]">{t("knowledge.filterVerifiedYes")}</Badge>}
                       <span className="font-medium">{h.title}</span>
                       <span className="text-muted-foreground ml-auto text-xs tabular-nums">
                         {t("knowledge.score")} {(h.score * 100).toFixed(0)}%
                       </span>
                     </div>
+                    {(h.component || h.language || h.cve || h.tags) && (
+                      <div className="text-muted-foreground mb-1 flex flex-wrap gap-1 text-[10px]">
+                        {h.component && <span>组件 {h.component}</span>}
+                        {h.language && <span>语言 {h.language}</span>}
+                        {h.cve && <span>{h.cve}</span>}
+                        {h.tags && <span>标签 {h.tags}</span>}
+                      </div>
+                    )}
                     <p className="text-muted-foreground line-clamp-3 whitespace-pre-wrap text-xs">{h.content}</p>
                   </div>
                 ))
@@ -276,6 +463,7 @@ export default function KnowledgePage() {
               <TableRow>
                 <TableHead>{t("knowledge.colTitle")}</TableHead>
                 <TableHead className="w-40">{t("knowledge.colCategory")}</TableHead>
+              <TableHead className="w-40">{t("knowledge.colDimensions")}</TableHead>
                 <TableHead className="w-24">{t("knowledge.colScope")}</TableHead>
                 <TableHead className="w-24">{t("knowledge.colChunks")}</TableHead>
                 <TableHead className="w-24">{t("knowledge.colSize")}</TableHead>
@@ -287,6 +475,19 @@ export default function KnowledgePage() {
                 <TableRow key={d.id}>
                   <TableCell className="max-w-xs truncate font-medium">{d.title}</TableCell>
                   <TableCell className="text-muted-foreground">{d.category || "—"}</TableCell>
+                  <TableCell className="text-muted-foreground text-xs">
+                    <div className="flex flex-wrap gap-1">
+                      {d.polarity && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {d.polarity === "negative" ? t("knowledge.filterPitfall") : t("knowledge.filterAmmo")}
+                        </Badge>
+                      )}
+                      {d.verified && <Badge variant="outline" className="text-[10px]">{t("knowledge.filterVerifiedYes")}</Badge>}
+                      {d.component && <Badge variant="outline" className="text-[10px]">{d.component}</Badge>}
+                      {d.language && <Badge variant="outline" className="text-[10px]">{d.language}</Badge>}
+                      {d.tags && <Badge variant="outline" className="text-[10px]">{d.tags}</Badge>}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <Badge variant={d.scope === "task" ? "default" : "secondary"} className="text-[10px]">
                       {d.scope === "task" ? t("knowledge.scopeTaskBadge") : t("knowledge.scopeGlobalBadge")}
@@ -308,7 +509,7 @@ export default function KnowledgePage() {
               ))}
               {!loading && docs.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground py-12 text-center text-sm">
+                  <TableCell colSpan={7} className="text-muted-foreground py-12 text-center text-sm">
                     <BrainIcon className="mx-auto mb-2 size-8 opacity-40" />
                     {t("knowledge.empty")}
                   </TableCell>
@@ -346,6 +547,58 @@ export default function KnowledgePage() {
             <div className="space-y-1.5">
               <Label>{t("knowledge.docTitle")}</Label>
               <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            </div>
+            {/* 检索维度：这些字段决定条目能否被 search_knowledge 的对应维度筛到。 */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{t("knowledge.filterPolarity")}</Label>
+                <Select value={form.polarity} onValueChange={(v) => setForm({ ...form, polarity: v as "positive" | "negative" })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="positive">{t("knowledge.filterAmmo")}</SelectItem>
+                    <SelectItem value="negative">{t("knowledge.filterPitfall")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("knowledge.filterVerified")}</Label>
+                <div className="flex h-9 items-center">
+                  <Switch
+                    checked={form.verified}
+                    onCheckedChange={(v) => setForm({ ...form, verified: v })}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{t("knowledge.filterComponent")}</Label>
+                <Input value={form.component} onChange={(e) => setForm({ ...form, component: e.target.value })} placeholder="nginx" />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("knowledge.filterLanguage")}</Label>
+                <Input value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} placeholder="java" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{t("knowledge.filterCve")}</Label>
+                <Input value={form.cve} onChange={(e) => setForm({ ...form, cve: e.target.value })} placeholder="CVE-2021-44228" />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("knowledge.filterTags")}</Label>
+                <Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="sqli, 绕过" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{t("knowledge.filterAction")}</Label>
+                <Input value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("knowledge.filterAsset")}</Label>
+                <Input value={form.asset} onChange={(e) => setForm({ ...form, asset: e.target.value })} />
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label>{t("knowledge.docContent")}</Label>
