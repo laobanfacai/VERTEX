@@ -332,7 +332,11 @@ func workerSystem(proxyAddr, caCert, dataDir, runDir string) string {
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
-	return body + workerTrafficBlock(caCert != "") + workerPoCScaffoldBlock() + workerArtifactSpec(runDir) + chainskel.WorkerMetaRules
+	// 破甲预设(ArmorBlock)只调方法论风格,在固定尾之前;破甲档位(ArmorTierBlock)
+	// 解除的是限制,排在固定尾之后(必须比纪律原文更靠近末尾才生效)。
+	return body + ArmorBlock(ArmorRoleWorker) + workerTrafficBlock(caCert != "") +
+		workerPoCScaffoldBlock() + workerArtifactSpec(runDir) +
+		chainskel.WorkerMetaRules + ArmorTierBlock(ArmorRoleWorker)
 }
 
 func workerPoCScaffoldBlock() string {
@@ -462,6 +466,10 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// 知识库预查:开启时按本意图自动检索知识库,把 top-N 弹药/踩坑作为参考块注入;
 	// 默认关、条数有上限、匹配不中静默不注入(见 knowledge_preflight.go)。
 	sysBody += knowledgePreflightBlock(ctx, taskID, intent.Payload)
+	// Skill 预查:开启时按本意图在可见 skill 中匹配,点名最可能用得上的 skill
+	// (只点名 + 一句话用途,正文仍由 worker 自行用 Skill 工具加载);
+	// 默认关、条数有上限、匹配不中静默不注入(见 skill_preflight.go)。
+	sysBody += skillPreflightBlock(ctx, "worker", intent.Payload)
 	if as != nil {
 		if ids := intentAssetIDs(intent); len(ids) > 0 {
 			if assets, err := as.GetByIDs(ids); err == nil && len(assets) > 0 {

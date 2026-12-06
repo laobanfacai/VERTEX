@@ -350,7 +350,14 @@ func plannerSystem(goal, dataDir, workDir string) string {
 	body := renderSystem("planner", plannerDefaultTmpl, PlannerVars{Goal: goal, DataDir: dataDir, Now: nowStr()})
 	// chainskel.PlannerMetaRules(L2 元规则)与 plannerHoneypotRules(蜜罐 L1 处置
 	// 纪律)都是代码固定尾,不可被 DB 正文覆盖。
-	return body + artifactSpec(workDir) + chainskel.PlannerMetaRules + plannerHoneypotRules
+	//
+	// 注入顺序(重要):预设(ArmorBlock)在固定尾【之前】——预设只调方法论风格;
+	// 破甲档位(ArmorTierBlock)在固定尾【之后】——档位解除的是【限制】,必须比
+	// 纪律原文更靠近提示词末尾,否则「已放宽」会被后面的收紧原文盖过去。
+	// 档位只解除限制,不与硬边界冲突:它不写「可以删数据 / 可以真实转账」。
+	return body + ArmorBlock(ArmorRolePlanner) + artifactSpec(workDir) +
+		chainskel.PlannerMetaRules + plannerHoneypotRulesBlock() +
+		ArmorTierBlock(ArmorRolePlanner)
 }
 
 // Plan runs one planning round. emit, if non-nil, receives the planner's execution

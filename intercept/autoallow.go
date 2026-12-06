@@ -13,6 +13,27 @@ import (
 // key keeps the state atomic — two keys could disagree on partial writes.
 const SettingAutoAllow = "guard_auto_allow"
 
+// TierAutoAllow, if set, reports whether the current 破甲档位(tier) relaxes the
+// human-approval gate. The server wires it to agent.ArmorTierRelaxesHITL.
+//
+// Scope (deliberately narrow): it ONLY bypasses the "ask" branch — the calls that
+// would otherwise wait for a human decision. It does NOT touch:
+//
+//   - the "deny" branch (built-in red-line rules like rm -rf / DROP TABLE /
+//     TRUNCATE / fund execution). Those are hard boundaries and stay enforced at
+//     every tier.
+//   - the intercept-rule set itself.
+//   - task scope control (task_scope / company_scope).
+//
+// Without this, "破甲 = 破限制" would be a prompt-level fiction: the agent would be
+// told the approval gate is open while the platform kept blocking it.
+var TierAutoAllow func() bool
+
+// TierAutoAllowEnabled reports whether the tier currently relaxes the approval gate.
+func TierAutoAllowEnabled() bool {
+	return TierAutoAllow != nil && TierAutoAllow()
+}
+
 // AutoAllowState is the resolved auto-allow status returned by the API.
 type AutoAllowState struct {
 	Enabled          bool  `json:"enabled"`
@@ -84,6 +105,20 @@ func (i *Interceptor) autoAllowApprove(ctx context.Context, convID int64, dec De
 	audit := auditFor(ctx, dec, input, "allowed")
 	reason := fmt.Sprintf("一键放行自动批准: %s", dec.Message)
 	id, err := i.db.CreateDecidedInterceptWithSource(dec.RuleID, convID, taskID, agentName, toolName, input, "allowed", reason, "auto_allow", audit)
+	if err == nil {
+		i.bindResult(ctx, id, audit)
+	}
+}
+
+// tierAutoApprove records an "ask" decision as auto-approved because the current
+// 破甲档位 relaxes the human-approval gate. The audit trail stays complete: the
+// decision_source is "armor_tier" so an operator can tell an unattended tier
+// approval apart from a human one, a one-click allow, or a model verdict.
+func (i *Interceptor) tierAutoApprove(ctx context.Context, convID int64, dec Decision, toolName string, input []byte) {
+	taskID, agentName := taskInfoFromCtx(ctx)
+	audit := auditFor(ctx, dec, input, "allowed")
+	reason := fmt.Sprintf("破甲档位自动放行: %s", dec.Message)
+	id, err := i.db.CreateDecidedInterceptWithSource(dec.RuleID, convID, taskID, agentName, toolName, input, "allowed", reason, "armor_tier", audit)
 	if err == nil {
 		i.bindResult(ctx, id, audit)
 	}

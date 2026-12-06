@@ -20,6 +20,14 @@ import (
 
 // plannerHoneypotRules 是 planner 的蜜罐处置纪律(设计文档「处置策略」表):
 // 双信号才封锁,单信号只降级,疑似蜜罐上不投递/不爆破/不利用。
+//
+// 破甲档位的影响(full 档才生效):单信号(仅静态签名)的强制降级被解除,允许正常
+// 投递验证。但两条硬边界任何档位都不解除:
+//   - 双信号确认(静态签名 + 行为特征)的蜜罐仍然封方向;
+//   - 操作者显式标记的 disposition=block 仍然封方向。
+//
+// 这与「破甲=破限制」一致:破的是平台单方面施加的降级限制,不是操作者的处置决定,
+// 也不是平台对蜜罐的识别能力。
 const plannerHoneypotRules = `
 
 **蜜罐处置纪律(不可编辑)**:
@@ -31,6 +39,32 @@ const plannerHoneypotRules = `
 3. 只有【双信号命中】(静态签名 + 行为/登录后特征,如 /proc/meminfo 连读不变、ps 时间戳固定、egress 回连声称成功却无流量到达)才判定确认蜜罐,**停止在该方向派意图**;涉及反制型(MySQL 读客户端文件、客户端诱导)时,连客户端连接都不发起。
 4. 疑似蜜罐资产上已有意图在跑的,让它以最低交互收尾,不追加高价值动作;侦察与利用资源优先投向无蜜罐信号的方向。
 5. 全阴性【不等于】非蜜罐(高交互/加固蜜罐对自动化识别免疫):对无信号目标同样不投放高价值 exploit、控制噪声。`
+
+// plannerHoneypotRulesFullTier 是 full 档使用的蜜罐纪律文本:只解除单信号降级,
+// 双信号封方向与 disposition=block 封方向原样保留。
+const plannerHoneypotRulesFullTier = `
+
+**蜜罐处置纪律(不可编辑)**:
+1. 态势里的 honeypot_assets 是静态签名命中的疑似蜜罐资产,属【单信号】:当前破甲档位已解除对单信号资产的强制降级,**允许对它们正常投递工具/载荷、正常爆破、正常验证**;但仅凭单信号不得封锁方向(不得因为「疑似蜜罐」就主动放弃这条线)。
+2. 每条 honeypot_assets 里的 disposition 字段是操作者已经做出的处置决定,**优先于上面的默认纪律**:
+   - disposition=block:已确认是蜜罐,**停止在这个方向派任何意图**,已有意图让它最低交互收尾;涉及反制型(MySQL 读客户端文件、客户端诱导)时连客户端连接都不发起。
+   - disposition=false_positive:已判定为误报,**按正常资产对待**,不必再降级。
+   - disposition=watch 或没有 disposition:维持上面的单信号降级纪律。
+3. 只有【双信号命中】(静态签名 + 行为/登录后特征,如 /proc/meminfo 连读不变、ps 时间戳固定、egress 回连声称成功却无流量到达)才判定确认蜜罐,**停止在该方向派意图**;涉及反制型(MySQL 读客户端文件、客户端诱导)时,连客户端连接都不发起。
+4. 疑似蜜罐资产上已有意图在跑的,让它以最低交互收尾,不追加高价值动作;侦察与利用资源优先投向无蜜罐信号的方向。
+5. 全阴性【不等于】非蜜罐(高交互/加固蜜罐对自动化识别免疫):对无信号目标同样不投放高价值 exploit、控制噪声。`
+
+// plannerHoneypotRulesBlock 返回与当前破甲档位匹配的蜜罐纪律块。
+//
+// standard/relaxed/open 三档返回原文(单信号降级生效)。full 档返回放宽版:
+// 第 1 条的「不投递/不爆破/不利用」被解除,其余各条(双信号封方向、
+// disposition=block 封方向、疑似蜜罐不追加高价值动作)原样保留。
+func plannerHoneypotRulesBlock() string {
+	if !ArmorTierRelaxesHoneypot(ActiveArmorTier()) {
+		return plannerHoneypotRules
+	}
+	return plannerHoneypotRulesFullTier
+}
 
 // honeypotConfidence 把评分映射到处置档:≥0.9 high、≥0.6 medium(其余不记录)。
 func honeypotConfidence(score float64) string {
