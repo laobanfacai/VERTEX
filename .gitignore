@@ -76,3 +76,11 @@ Thumbs.db
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# 本机开发辅助脚本与运行日志(不进版本库)
+/gofmtapply.py
+/gofmtcheck.py
+/verify_stage.ps1
+/run_dev.ps1
+/run_stdout.log
+/run_stderr.log
