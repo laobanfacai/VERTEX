@@ -64,10 +64,12 @@ func (s *Server) resolveRBACRequest(r *http.Request) (*db.RBACAccess, bool) {
 	token := extractToken(r)
 	if claims, ok := parseRBACJWT(token, s.jwtKey); ok {
 		a, err := s.m.pg.ResolveRBACAccess(claims.Subject)
-		if err != nil || a == nil || !a.User.Enabled || a.User.TokenVersion != claims.Version {
-			return nil, false
+		if err == nil && a != nil && a.User.Enabled && a.User.TokenVersion == claims.Version {
+			return a, true
 		}
-		return a, true
+		// The token parsed as RBAC but does not resolve to a usable user — it may
+		// still be a pre-RBAC session (subject "WSARTEX"). Fall through to the
+		// legacy check instead of rejecting outright.
 	}
 	// Gracefully accept existing sessions issued before the RBAC migration.
 	if verifyJWT(token, s.jwtKey) && !s.m.pg.GetBool("auth.legacy_tokens_invalidated", false) {
