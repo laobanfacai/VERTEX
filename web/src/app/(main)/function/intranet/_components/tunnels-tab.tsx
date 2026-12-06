@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { Loader2Icon, RefreshCwIcon, UnplugIcon } from "lucide-react";
+import { Loader2Icon, PlusIcon, RefreshCwIcon, UnplugIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -17,10 +17,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import type { TunnelInfo } from "@/lib/types";
+import type { ShellSession, TunnelInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { fmtTime } from "./format";
@@ -45,15 +47,60 @@ function StateBadge({ state }: { state: string }) {
 // 隧道台账：状态颜色区分，存活隧道可二次确认后回收（teardown）。
 export function TunnelsTab({
   tunnels,
+  sessions,
   loading,
   onRefresh,
+  taskId,
 }: {
   tunnels: TunnelInfo[];
+  sessions: ShellSession[];
   loading: boolean;
   onRefresh: () => void;
+  taskId?: number;
 }) {
   const [pendingTeardown, setPendingTeardown] = React.useState<TunnelInfo | null>(null);
   const [tearingDown, setTearingDown] = React.useState(false);
+  const [creating, setCreating] = React.useState(false);
+  const [sessionId, setSessionId] = React.useState("");
+  const [kind, setKind] = React.useState<"socks" | "portfwd">("socks");
+  const [adapter, setAdapter] = React.useState<"auto" | "chisel" | "suo5">("auto");
+  const [target, setTarget] = React.useState("");
+
+  // 只有存活会话能承载隧道(隧道要经它回连)。
+  const usableSessions = React.useMemo(
+    () => sessions.filter((s) => s.status === "alive"),
+    [sessions],
+  );
+
+  const create = async () => {
+    const sid = Number(sessionId);
+    if (!sid) {
+      toast.error("先选一个立足点会话");
+      return;
+    }
+    if (kind === "portfwd" && !target.trim()) {
+      toast.error("端口转发需要填目标 host:port");
+      return;
+    }
+    setCreating(true);
+    try {
+      const out = await api.createTunnel({
+        session_id: sid,
+        kind,
+        adapter,
+        target: kind === "portfwd" ? target.trim() : undefined,
+        task_id: taskId,
+      });
+      toast.success(`隧道 #${out.tunnel_id} 已建立（${out.adapter}）`);
+      if (out.roe_warning) toast.warning(out.roe_warning);
+      setTarget("");
+      onRefresh();
+    } catch (e) {
+      toast.error((e as Error)?.message || "建隧道失败");
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const confirmTeardown = () => {
     const target = pendingTeardown;
@@ -72,11 +119,64 @@ export function TunnelsTab({
 
   return (
     <>
+      {/* 建隧道 */}
+      <Card className="mb-2 py-0">
+        <CardContent className="flex flex-wrap items-center gap-2 py-3">
+          <span className="text-xs font-medium text-muted-foreground">建隧道</span>
+          <Select value={sessionId} onValueChange={setSessionId}>
+            <SelectTrigger size="sm" className="w-56" aria-label="立足点会话">
+              <SelectValue
+                placeholder={usableSessions.length ? "选择立足点会话" : "没有存活会话"}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {usableSessions.map((s) => (
+                <SelectItem key={s.id} value={String(s.id)}>
+                  #{s.id} · {s.kind} · {s.host_asset_id || "—"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={kind} onValueChange={(v) => setKind(v as "socks" | "portfwd")}>
+            <SelectTrigger size="sm" className="w-32" aria-label="隧道类型">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="socks">socks5 反向代理</SelectItem>
+              <SelectItem value="portfwd">单端口转发</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={adapter} onValueChange={(v) => setAdapter(v as "auto" | "chisel" | "suo5")}>
+            <SelectTrigger size="sm" className="w-36" aria-label="适配器">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="auto">自动选型</SelectItem>
+              <SelectItem value="chisel">chisel</SelectItem>
+              <SelectItem value="suo5">suo5（无出网）</SelectItem>
+            </SelectContent>
+          </Select>
+          {kind === "portfwd" && (
+            <Input
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              placeholder="内网目标 host:port，如 10.0.0.8:3306"
+              className="h-8 w-64 font-mono text-xs"
+              aria-label="转发目标"
+            />
+          )}
+          <Button size="sm" onClick={create} disabled={creating || !sessionId}>
+            {creating ? <Loader2Icon className="size-3.5 animate-spin" /> : <PlusIcon className="size-3.5" />}
+            建立
+          </Button>
+          <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
+            <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
+            刷新
+          </Button>
+        </CardContent>
+      </Card>
+
       <div className="flex items-center justify-end gap-2 px-1 pb-2">
-        <Button variant="outline" size="sm" className="h-7 gap-1" onClick={onRefresh} disabled={loading}>
-          <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
-          刷新
-        </Button>
       </div>
       <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
         <div className="min-h-0 flex-1 overflow-auto">

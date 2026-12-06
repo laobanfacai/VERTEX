@@ -215,137 +215,172 @@ func (s *Server) tunnelDeployTool() actool.CoreTool {
 				Adapter   string `json:"adapter"`
 			}
 			_ = json.Unmarshal(in, &a)
-			sess, err := s.lookupSession(a.SessionID)
+			out, err := s.deployTunnel(ctx, tunnelDeployReq{
+				SessionID: a.SessionID,
+				Kind:      a.Kind,
+				Target:    a.Target,
+				Adapter:   a.Adapter,
+			})
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
-			}
-			cbHost, err := callbackHost()
-			if err != nil {
-				return actool.Errorf(err.Error()), nil
-			}
-			kind := strings.TrimSpace(a.Kind)
-			adapter := strings.ToLower(strings.TrimSpace(a.Adapter))
-			if adapter == "" {
-				adapter = "auto"
-			}
-			switch adapter {
-			case "auto", tunnel.AdapterChisel, tunnel.AdapterSuo5:
-			default:
-				return actool.Errorf(fmt.Sprintf("adapter 非法： %q(auto|chisel|suo5)", a.Adapter)), nil
-			}
-			if adapter == tunnel.AdapterSuo5 && kind != tunnel.KindSocks {
-				return actool.Errorf("suo5 适配器只支持 kind=socks（无出网场景的 HTTP socks 隧道）;portfwd 请用 chisel"), nil
-			}
-			if adapter == "auto" {
-				// probe 结论驱动：portfwd 只能 chisel;socks 现场跑 probe,
-				// 能 TCP 出网→chisel，全 filtered/仅 DNS/仅 ICMP→suo5（不依赖出网）。
-				adapter = tunnel.AdapterChisel
-				if kind == tunnel.KindSocks {
-					rep, perr := tunnel.Probe(ctx, sess, tunnel.ProbeAddrs(cbHost, config.TunnelPortRange()), false)
-					if perr != nil {
-						return actool.Errorf("auto 选型探测失败（可显式 adapter=chisel|suo5 跳过）：" + perr.Error()), nil
-					}
-					if concl := tunnel.Conclude(rep); concl.Grade != tunnel.GradeTCPEgress {
-						adapter = tunnel.AdapterSuo5
-						log.Printf("[tunnel] auto 选型：probe 分档 %s（目标无 TCP 出网）→ adapter=suo5", concl.Grade)
-					}
-				}
-			}
-			ri := agent.RunInfoFrom(ctx)
-			opts := &tunnel.PlanOpts{
-				TaskID:       ri.TaskID,
-				ViaSessionID: a.SessionID,
-				CallbackHost: cbHost,
-				DataDir:      s.tunnels.PlanDataDir(),
-			}
-			opts.PortMin, opts.PortMax, err = tunnel.ParsePortRange(config.TunnelPortRange())
-			if err != nil {
-				return actool.Errorf(err.Error()), nil
-			}
-			used, err := s.tunnels.OccupiedPorts(ctx)
-			if err != nil {
-				return actool.Errorf("端口占用汇总失败：" + err.Error()), nil
-			}
-			opts.UsedPorts = used
-			opts.CanListen = tunnel.CanListen
-			var roeWarn string
-			var plan *tunnel.Plan
-			if adapter == tunnel.AdapterSuo5 {
-				shellURL := s.sessionShellURL(ctx, a.SessionID)
-				if shellURL == "" {
-					return actool.Errorf(fmt.Sprintf("取不到会话 %d 的 webshell URL(suo5 payload 要写同目录），无法部署 suo5", a.SessionID)), nil
-				}
-				plan, err = tunnel.PlanSuo5(&tunnel.Suo5PlanOpts{
-					TaskID:       ri.TaskID,
-					ViaSessionID: a.SessionID,
-					ShellURL:     shellURL,
-					SessionKind:  sess.Kind(),
-					VerifyAddr:   s.sessionVerifyAddr(ctx, a.SessionID),
-					PortMin:      opts.PortMin,
-					PortMax:      opts.PortMax,
-					UsedPorts:    opts.UsedPorts,
-					CanListen:    opts.CanListen,
-					DataDir:      opts.DataDir,
-				})
-			} else {
-				switch kind {
-				case tunnel.KindSocks:
-					opts.VerifyAddr = s.sessionVerifyAddr(ctx, a.SessionID)
-					plan, err = tunnel.PlanSocks(opts)
-				case tunnel.KindPortfwd:
-					host, portStr, perr := net.SplitHostPort(strings.TrimSpace(a.Target))
-					if perr != nil || host == "" {
-						return actool.Errorf("portfwd 需要 target=host:port（如 10.0.0.8:3306)"), nil
-					}
-					port, perr := strconv.Atoi(portStr)
-					if perr != nil || port <= 0 {
-						return actool.Errorf("target 端口非法： " + portStr), nil
-					}
-					warn, roeErr := s.roeCheckHost(ctx, host)
-					if roeErr != nil {
-						return actool.Errorf(roeErr.Error()), nil
-					}
-					roeWarn = warn
-					opts.TargetHost, opts.TargetPort = host, port
-					plan, err = tunnel.PlanPortfwd(opts)
-				default:
-					return actool.Errorf("kind 必填：socks | portfwd"), nil
-				}
-			}
-			if err != nil {
-				return actool.Errorf("计划生成失败：" + err.Error()), nil
-			}
-			rec, err := s.tunnels.Deploy(ctx, plan)
-			if err != nil {
-				return actool.Errorf("部署失败（已逐层回滚）：" + err.Error()), nil
-			}
-			out := map[string]any{
-				"tunnel_id": rec.ID,
-				"kind":      rec.Kind,
-				"adapter":   rec.Adapter,
-				"state":     rec.State,
-				"note": "隧道为受管长寿命资源：用完 tunnel_teardown 回收；断链平台自动重拉（上限 3 次）。" +
-					"auth token 只存台账 deploy_params。",
-			}
-			if rec.Kind == tunnel.KindSocks {
-				addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(plan.SocksPort))
-				out["socks_addr"] = addr
-				out["socks_url"] = "socks5://" + addr // 期 3b 按任务 proxyEnv 直接消费此形式
-				if rec.Adapter == tunnel.AdapterSuo5 {
-					// suo5 入口带 --auth 鉴权：消费方必须带口令（台账 deploy_params 有，平台内部消费用）。
-					out["socks_url"] = "socks5://" + plan.AuthUser + ":" + plan.AuthPass + "@" + addr
-					out["payload_url"] = plan.PayloadURL
-				}
-			} else {
-				out["forward_addr"] = net.JoinHostPort("127.0.0.1", strconv.Itoa(plan.LocalPort))
-				out["forward_to"] = net.JoinHostPort(plan.TargetHost, strconv.Itoa(plan.TargetPort))
-			}
-			if roeWarn != "" {
-				out["roe_warning"] = roeWarn
 			}
 			return jsonResult(out)
 		},
 	})
+}
+
+// tunnelDeployReq 是一次隧道部署的请求参数。
+type tunnelDeployReq struct {
+	SessionID int64
+	Kind      string
+	Target    string
+	Adapter   string
+	TaskID    int64
+}
+
+// deployTunnel 是 tunnel_deploy 工具与管理 API 共用的部署实现。
+//
+// 单一事实来源很重要:UI 建隧道与 agent 建隧道走同一条路径,才有同样的
+// 适配器选型(probe 结论驱动)、同样的 RoE 范围校验、同样的逐层回滚。
+// 返回给调用方的 map 与工具返回值同构。
+func (s *Server) deployTunnel(ctx context.Context, a tunnelDeployReq) (map[string]any, error) {
+	if s.tunnels == nil {
+		return nil, fmt.Errorf("隧道子系统未就绪")
+	}
+	// 先校验参数再做有副作用的查询——参数写错时立刻给出准确的报错,
+	// 而不是先被"session 不存在"盖住。
+	kind := strings.TrimSpace(a.Kind)
+	adapter := strings.ToLower(strings.TrimSpace(a.Adapter))
+	if adapter == "" {
+		adapter = "auto"
+	}
+	switch adapter {
+	case "auto", tunnel.AdapterChisel, tunnel.AdapterSuo5:
+	default:
+		return nil, fmt.Errorf("adapter 非法： %q(auto|chisel|suo5)", a.Adapter)
+	}
+	if adapter == tunnel.AdapterSuo5 && kind != tunnel.KindSocks {
+		return nil, fmt.Errorf("suo5 适配器只支持 kind=socks（无出网场景的 HTTP socks 隧道）;portfwd 请用 chisel")
+	}
+	if kind != tunnel.KindSocks && kind != tunnel.KindPortfwd {
+		return nil, fmt.Errorf("kind 必填：socks | portfwd")
+	}
+	sess, err := s.lookupSession(a.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	cbHost, err := callbackHost()
+	if err != nil {
+		return nil, err
+	}
+	if adapter == "auto" {
+		// probe 结论驱动：portfwd 只能 chisel;socks 现场跑 probe,
+		// 能 TCP 出网→chisel，全 filtered/仅 DNS/仅 ICMP→suo5（不依赖出网）。
+		adapter = tunnel.AdapterChisel
+		if kind == tunnel.KindSocks {
+			rep, perr := tunnel.Probe(ctx, sess, tunnel.ProbeAddrs(cbHost, config.TunnelPortRange()), false)
+			if perr != nil {
+				return nil, fmt.Errorf("auto 选型探测失败（可显式 adapter=chisel|suo5 跳过）：%w", perr)
+			}
+			if concl := tunnel.Conclude(rep); concl.Grade != tunnel.GradeTCPEgress {
+				adapter = tunnel.AdapterSuo5
+				log.Printf("[tunnel] auto 选型：probe 分档 %s（目标无 TCP 出网）→ adapter=suo5", concl.Grade)
+			}
+		}
+	}
+	taskID := a.TaskID
+	opts := &tunnel.PlanOpts{
+		TaskID:       taskID,
+		ViaSessionID: a.SessionID,
+		CallbackHost: cbHost,
+		DataDir:      s.tunnels.PlanDataDir(),
+	}
+	opts.PortMin, opts.PortMax, err = tunnel.ParsePortRange(config.TunnelPortRange())
+	if err != nil {
+		return nil, err
+	}
+	used, err := s.tunnels.OccupiedPorts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("端口占用汇总失败：%w", err)
+	}
+	opts.UsedPorts = used
+	opts.CanListen = tunnel.CanListen
+	var roeWarn string
+	var plan *tunnel.Plan
+	if adapter == tunnel.AdapterSuo5 {
+		shellURL := s.sessionShellURL(ctx, a.SessionID)
+		if shellURL == "" {
+			return nil, fmt.Errorf("取不到会话 %d 的 webshell URL(suo5 payload 要写同目录），无法部署 suo5", a.SessionID)
+		}
+		plan, err = tunnel.PlanSuo5(&tunnel.Suo5PlanOpts{
+			TaskID:       taskID,
+			ViaSessionID: a.SessionID,
+			ShellURL:     shellURL,
+			SessionKind:  sess.Kind(),
+			VerifyAddr:   s.sessionVerifyAddr(ctx, a.SessionID),
+			PortMin:      opts.PortMin,
+			PortMax:      opts.PortMax,
+			UsedPorts:    opts.UsedPorts,
+			CanListen:    opts.CanListen,
+			DataDir:      opts.DataDir,
+		})
+	} else {
+		switch kind {
+		case tunnel.KindSocks:
+			opts.VerifyAddr = s.sessionVerifyAddr(ctx, a.SessionID)
+			plan, err = tunnel.PlanSocks(opts)
+		case tunnel.KindPortfwd:
+			host, portStr, perr := net.SplitHostPort(strings.TrimSpace(a.Target))
+			if perr != nil || host == "" {
+				return nil, fmt.Errorf("portfwd 需要 target=host:port（如 10.0.0.8:3306)")
+			}
+			port, perr := strconv.Atoi(portStr)
+			if perr != nil || port <= 0 {
+				return nil, fmt.Errorf("target 端口非法： %s", portStr)
+			}
+			warn, roeErr := s.roeCheckHost(ctx, host)
+			if roeErr != nil {
+				return nil, roeErr
+			}
+			roeWarn = warn
+			opts.TargetHost, opts.TargetPort = host, port
+			plan, err = tunnel.PlanPortfwd(opts)
+		default:
+			return nil, fmt.Errorf("kind 必填：socks | portfwd")
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("计划生成失败：%w", err)
+	}
+	rec, err := s.tunnels.Deploy(ctx, plan)
+	if err != nil {
+		return nil, fmt.Errorf("部署失败（已逐层回滚）：%w", err)
+	}
+	out := map[string]any{
+		"tunnel_id": rec.ID,
+		"kind":      rec.Kind,
+		"adapter":   rec.Adapter,
+		"state":     rec.State,
+		"note": "隧道为受管长寿命资源：用完 tunnel_teardown 回收；断链平台自动重拉（上限 3 次）。" +
+			"auth token 只存台账 deploy_params。",
+	}
+	if rec.Kind == tunnel.KindSocks {
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(plan.SocksPort))
+		out["socks_addr"] = addr
+		out["socks_url"] = "socks5://" + addr // 期 3b 按任务 proxyEnv 直接消费此形式
+		if rec.Adapter == tunnel.AdapterSuo5 {
+			// suo5 入口带 --auth 鉴权：消费方必须带口令（台账 deploy_params 有，平台内部消费用）。
+			out["socks_url"] = "socks5://" + plan.AuthUser + ":" + plan.AuthPass + "@" + addr
+			out["payload_url"] = plan.PayloadURL
+		}
+	} else {
+		out["forward_addr"] = net.JoinHostPort("127.0.0.1", strconv.Itoa(plan.LocalPort))
+		out["forward_to"] = net.JoinHostPort(plan.TargetHost, strconv.Itoa(plan.TargetPort))
+	}
+	if roeWarn != "" {
+		out["roe_warning"] = roeWarn
+	}
+	return out, nil
 }
 
 // sessionShellURL 取立足点会话的 webshell URL(suo5 payload 定位同目录用）。
