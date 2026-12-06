@@ -171,6 +171,12 @@ func (s *AssetStore) TaskCoverageWithSources(taskID int64) (*Coverage, error) {
 	cov := &Coverage{ByType: []CoverageByType{}}
 	_ = s.db.QueryRow(`WITH `+directTaskContextCTE+`
 SELECT count(*) FROM task_scope ts JOIN context_tasks ctx ON ctx.task_id=ts.task_id`, taskID).Scan(&cov.ScopeRows)
+	// The scope rows themselves, so the agent can see what it is authorized to
+	// test. company rows carry only a company_id in task_scope; the concrete
+	// domains/nets/keywords live in company_scope and are expanded below.
+	if scope, err := s.ListTaskScopeWithSources(taskID); err == nil {
+		cov.Scope = scope
+	}
 	rows, err := s.db.Query(`WITH `+contextCoverageCTE+`
 SELECT target.type, count(*) AS total,
        count(*) FILTER (WHERE target.id IN (SELECT asset_id FROM tested)) AS tested
