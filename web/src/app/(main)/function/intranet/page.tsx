@@ -225,7 +225,9 @@ export default function IntranetPage() {
         <TabsContent value="tunnels" className="flex min-h-0 flex-1 flex-col pt-2">
           <TunnelsTab
             tunnels={tunnels}
+            sessions={sessions}
             loading={loadingTunnels}
+            taskId={taskId === "all" ? undefined : Number(taskId)}
             onRefresh={() => {
               loadTunnels();
               loadTopology();

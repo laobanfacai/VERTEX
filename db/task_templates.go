@@ -26,9 +26,11 @@ var (
 // TaskTemplate is a reusable task preset (description/goal + optional category
 // and task-level intercept/allow rules).
 type TaskTemplate struct {
-	ID             int64                    `json:"id"`
-	Name           string                   `json:"name"`
-	NKey           string                   `json:"-"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// NKey 是模版的稳定标识(内置模版用手工 nkey,用户自建用名字归一化)。
+	// 下发给前端是为了让快速启动预设能按 nkey 绑定到对应的内置作业书。
+	NKey           string                   `json:"nkey,omitempty"`
 	Description    string                   `json:"description"`
 	Goal           string                   `json:"goal"`
 	CategoryID     *int64                   `json:"category_id"`

@@ -328,6 +328,13 @@ type Coverage struct {
 	Tested      int              `json:"tested"`      // 已测(约)
 	Pct         *float64         `json:"pct"`         // 覆盖度；分母 0 时 null
 	ByType      []CoverageByType `json:"by_type"`     // 按资产类型的 总数/已测
+	Scope       []TaskScope      `json:"scope"`       // 逐条范围（含来源任务），company 行已展开其企业范围
+}
+
+// ScopeCompanyRule is one company_scope rule expanded into the task context.
+type ScopeCompanyRule struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 }
 
 // CoverageEnabled reports whether a task has the asset-coverage feature turned on

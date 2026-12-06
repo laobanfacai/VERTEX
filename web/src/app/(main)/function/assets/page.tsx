@@ -4,6 +4,7 @@ import * as React from "react";
 
 import {
   BuildingIcon,
+  BugIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   GlobeIcon,
@@ -19,6 +20,8 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { HoneypotBadge } from "@/components/honeypot-badge";
+import { HoneypotDispositionPanel } from "@/components/honeypot-disposition-panel";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -106,6 +109,7 @@ const TABS: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "app", label: "应用", icon: SmartphoneIcon },
   { key: "service", label: "服务", icon: LayoutTemplateIcon },
   { key: "endpoint", label: "接口", icon: LinkIcon },
+  { key: "honeypot", label: "蜜罐", icon: BugIcon },
   ...(INTRANET_CREDENTIALS_UI ? [{ key: "intranet", label: "内网凭据", icon: KeyRoundIcon }] : []),
 ];
 
@@ -133,6 +137,7 @@ export default function AssetsPage() {
   const [rowsTab, setRowsTab] = React.useState("");
   const [credRows, setCredRows] = React.useState<IntranetCredential[]>([]);
   const [authHealth, setAuthHealth] = React.useState<Record<string, AssetAuthHealth>>({});
+  const [honeypotCount, setHoneypotCount] = React.useState(0);
 
   React.useEffect(() => {
     let active = true;
@@ -277,6 +282,17 @@ export default function AssetsPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is an explicit manual-reload trigger.
   React.useEffect(() => {
     if (tab === "company") return;
+    // 蜜罐标签页不是资产类型:它渲染自己的处置面板(自己拉 /assets/honeypots),
+    // 不走下面的分页资产加载器。
+    if (tab === "honeypot") {
+      setRows([]);
+      setRowsTab(tab);
+      setTotal(0);
+      setDslError("");
+      setLoading(false);
+      setLoaded(true);
+      return;
+    }
     const request = ++assetsRequestRef.current;
     const dsl = query.trim();
     setLoading(true);
@@ -335,8 +351,19 @@ export default function AssetsPage() {
 
   const companyName = (id?: number) => (id ? (companyById.get(id) ?? "") : "");
 
-  const tabCounts: Record<string, number> = { ...counts, company: companies.length };
-  const totalAssets = Object.values(counts).reduce((a, b) => a + b, 0);
+  const tabCounts: Record<string, number> = {
+    ...counts,
+    company: companies.length,
+    // 蜜罐徽章优先用后端计数(assetCounts.honeypot):页面加载就有数。
+    // honeypotCount 是蜜罐面板懒挂载后回传的,两者一致时无所谓,但徽章不能
+    // 依赖"用户先点开蜜罐标签页"才有值。
+    honeypot: counts.honeypot ?? honeypotCount,
+  };
+  // 蜜罐是按资产类型计数的子集(服务/IP/... 里的一部分),不能计入总数,
+  // 否则同一个资产会被数两次。
+  const totalAssets = Object.entries(counts)
+    .filter(([k]) => k !== "honeypot")
+    .reduce((a, [, b]) => a + b, 0);
 
   // rows are already the current server-side page.
   const tabData = (type: string): Asset[] => (rowsTab === type ? rows : []);
@@ -631,7 +658,7 @@ export default function AssetsPage() {
         <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
-            cols={["", "服务", "域名", "IP", "端口", "状态码", "标题", "指纹", "认证", ""]}
+            cols={["", "服务", "域名", "IP", "端口", "状态码", "标题", "指纹", "认证", "蜜罐", ""]}
             loaded={loaded}
             total={total}
             page={page}
@@ -726,6 +753,9 @@ export default function AssetsPage() {
                       })
                     )}
                   </TableCell>
+                  <TableCell>
+                    <HoneypotBadge score={a.honeypot_score} evidence={a.honeypot_evidence} />
+                  </TableCell>
                   <TableCell className="w-8 pl-0">
                     <Button
                       variant="ghost"
@@ -741,6 +771,11 @@ export default function AssetsPage() {
               );
             })}
           </AssetCard>
+        </TabsContent>
+
+        {/* 蜜罐处置 */}
+        <TabsContent value="honeypot" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
+          <HoneypotDispositionPanel onCountChange={setHoneypotCount} />
         </TabsContent>
 
         {/* 接口 */}

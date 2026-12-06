@@ -38,6 +38,7 @@ Thumbs.db
 
 # 内嵌前端的单二进制产物
 /wsartex
+/wsartex_check.exe
 /server/webui/dist/
 
 # 交叉编译产物与本机一次性构建输出
@@ -49,6 +50,15 @@ Thumbs.db
 
 # JWT 签名密钥（运行时生成，存项目根，绝不提交）
 /jwt.key
+
+# 伪装门控的口令种子（本机生成，绝不提交）
+/gate.key
+
+# 测试用的独立配置目录（与真实配置分家，避免测试改写操作者设置）
+/data_testconfig/
+
+# 测试跑出来的标记文件
+/server/.report_demo_template_seeded
 
 # 调度器运行/模拟产生的事件日志（测试产物，不提交）
 *-events.csv
@@ -67,3 +77,12 @@ Thumbs.db
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# 本机开发辅助脚本与运行日志(不进版本库)
+/gofmtapply.py
+/gofmtcheck.py
+/verify_stage.ps1
+/run_dev.ps1
+/run_stdout.log
+/run_stderr.log
+/split_history.py

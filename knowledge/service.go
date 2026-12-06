@@ -91,21 +91,34 @@ func (s *Service) IndexDoc(ctx context.Context, docID int64) error {
 // Search retrieves the top-k relevant chunks/docs for a query across global + the
 // given task. Returns the hits and the mode used ("semantic" | "keyword").
 func (s *Service) Search(ctx context.Context, query string, taskID int64, topK int) ([]db.KnowledgeHit, string, error) {
+	return s.SearchFiltered(ctx, query, taskID, db.KnowledgeFilter{TopK: topK})
+}
+
+// SearchFiltered is Search with the full filter dimension set (categories,
+// polarity, verified, source, tags, component, CVE, language, action, asset).
+// The zero filter behaves exactly like Search.
+func (s *Service) SearchFiltered(ctx context.Context, query string, taskID int64, f db.KnowledgeFilter) ([]db.KnowledgeHit, string, error) {
 	query = strings.TrimSpace(query)
-	if query == "" {
+	f.Query = query
+	f = f.Normalized()
+	// An empty query is only meaningful as a pure browse over the filter
+	// dimensions; with no filter at all there is nothing to return.
+	if query == "" && !f.HasDimension() {
 		return nil, "keyword", nil
 	}
-	if s.SemanticReady() {
+	// The semantic path needs a real text query; a filter-only browse goes
+	// straight to keyword (which orders by recency).
+	if s.SemanticReady() && query != "" {
 		if cfg, err := s.embedConfig(); err == nil {
 			if vecs, err := EmbedTexts(ctx, cfg, []string{query}); err == nil && len(vecs) == 1 {
-				if hits, err := s.pg.SearchKnowledgeVector(vecs[0], cfg.Model, taskID, topK); err == nil {
+				if hits, err := s.pg.SearchKnowledgeVector(vecs[0], cfg.Model, taskID, f); err == nil {
 					return hits, "semantic", nil
 				}
 			}
 		}
 		// any semantic failure (embed/query) silently falls through to keyword
 	}
-	hits, err := s.pg.SearchKnowledgeKeyword(query, taskID, topK)
+	hits, err := s.pg.SearchKnowledgeKeyword(query, taskID, f)
 	return hits, "keyword", err
 }
 
@@ -113,7 +126,12 @@ func (s *Service) Search(ctx context.Context, query string, taskID int64, topK i
 // It also bumps hit_count/last_used_at on the returned docs so reuse heat is
 // tracked — best-effort, never blocks the search result.
 func (s *Service) SearchAndLog(ctx context.Context, query string, taskID int64, topK int, agentKey string) ([]db.KnowledgeHit, string, error) {
-	hits, mode, err := s.Search(ctx, query, taskID, topK)
+	return s.SearchAndLogFiltered(ctx, query, taskID, db.KnowledgeFilter{TopK: topK}, agentKey)
+}
+
+// SearchAndLogFiltered is SearchAndLog with the full filter dimension set.
+func (s *Service) SearchAndLogFiltered(ctx context.Context, query string, taskID int64, f db.KnowledgeFilter, agentKey string) ([]db.KnowledgeHit, string, error) {
+	hits, mode, err := s.SearchFiltered(ctx, query, taskID, f)
 	if err == nil {
 		scope := "global"
 		if taskID > 0 {
@@ -122,6 +140,10 @@ func (s *Service) SearchAndLog(ctx context.Context, query string, taskID int64, 
 		ids := make([]int64, 0, len(hits))
 		for _, h := range hits {
 			ids = append(ids, h.DocID)
+		}
+		topK := f.TopK
+		if topK <= 0 {
+			topK = 5
 		}
 		s.pg.AddKnowledgeRetrievalLog(taskID, agentKey, query, scope, mode, topK, len(hits), ids)
 		s.pg.BumpKnowledgeHits(ids) // 复用热度：命中即 +1
@@ -145,6 +167,42 @@ func (s *Service) AddDoc(ctx context.Context, doc *db.KnowledgeDoc) (int64, erro
 		_ = s.IndexDoc(ctx, id) // best-effort; keyword search still works without chunks
 	}
 	return id, nil
+}
+
+// Doc fetches one knowledge document (including its body). Used by the
+// curator agent to read an entry before editing it.
+func (s *Service) Doc(id int64) (*db.KnowledgeDoc, error) {
+	if s == nil || s.pg == nil {
+		return nil, fmt.Errorf("knowledge service unavailable")
+	}
+	return s.pg.GetKnowledgeDoc(id)
+}
+
+// BrowseDocs lists documents matching the filter dimensions, newest first,
+// WITHOUT the free-text query and without semantic ranking. It is the
+// curator's inventory view: the whole corpus, or one slice of it.
+// Content is omitted (call Doc for the body).
+func (s *Service) BrowseDocs(taskID int64, f db.KnowledgeFilter) ([]*db.KnowledgeDoc, error) {
+	if s == nil || s.pg == nil {
+		return nil, fmt.Errorf("knowledge service unavailable")
+	}
+	return s.pg.ListKnowledgeDocsFiltered(taskID, f)
+}
+
+// UpdateDoc applies a curator edit (body + classification axes) and
+// re-indexes the document. Indexing failure does not lose the edit: the doc
+// stays keyword-searchable and can be reindexed later.
+func (s *Service) UpdateDoc(ctx context.Context, id int64, doc *db.KnowledgeDoc) error {
+	if s == nil || s.pg == nil {
+		return fmt.Errorf("knowledge service unavailable")
+	}
+	if err := s.pg.UpdateKnowledgeDocCurator(id, doc); err != nil {
+		return err
+	}
+	if s.SemanticReady() {
+		_ = s.IndexDoc(ctx, id) // best-effort
+	}
+	return nil
 }
 
 // BackfillFinding records a confirmed finding as a reusable task-scoped knowledge

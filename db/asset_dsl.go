@@ -59,12 +59,18 @@ var knownNumericFields = map[string]string{
 	"status":      "status_code",
 }
 
+// knownFloatFields maps DSL field name → SQL column name (real).
+var knownFloatFields = map[string]string{
+	"honeypot_score": "honeypot_score",
+}
+
 func isKnownField(f string) bool {
 	f = strings.ToLower(f)
 	_, s := knownStringFields[f]
 	_, a := knownArrayFields[f]
 	_, n := knownNumericFields[f]
-	return s || a || n || f == "company_id" || f == "task_id"
+	_, fl := knownFloatFields[f]
+	return s || a || n || fl || f == "company_id" || f == "task_id"
 }
 
 // ── tokeniser ────────────────────────────────────────────────────────────────
@@ -344,6 +350,22 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 			return "", fmt.Errorf("字段 %s 不支持运算符 %s", f, e.Op)
 		}
 		return fmt.Sprintf("%s %s %s", col, op, b.next(n)), nil
+	}
+
+	// float fields (honeypot_score)
+	if col, ok := knownFloatFields[f]; ok {
+		v, err := strconv.ParseFloat(e.Value, 64)
+		if err != nil {
+			return "", fmt.Errorf("字段 %s 需要数值: %s", f, e.Value)
+		}
+		op := e.Op
+		if op == "==" {
+			op = "="
+		}
+		if op != "=" && op != "!=" && op != ">" && op != ">=" && op != "<" && op != "<=" {
+			return "", fmt.Errorf("字段 %s 不支持运算符 %s", f, e.Op)
+		}
+		return fmt.Sprintf("%s %s %s", col, op, b.next(v)), nil
 	}
 
 	// array fields

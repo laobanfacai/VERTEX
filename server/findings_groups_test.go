@@ -176,6 +176,14 @@ func TestDeepenFindingCreatesAuditedIntentAndRevivesTask(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // admission is exercised without starting background planner/worker work
 	s := &Server{m: m, engine: NewEngine(m), ctx: ctx}
+	// No LLM profile is configured in the test database, so the scheduler has no
+	// runnable provider and every task would stay queued. This test asserts the
+	// revive path (task running, intent open), which requires admission to
+	// actually admit — so take the concurrency cap out of the picture.
+	defer restoreConcurrencySetting(t, m)()
+	if err := m.SetConcurrency(false, defaultConcurrencyLimit); err != nil {
+		t.Fatal(err)
+	}
 	live, unsubscribe := s.engine.Broadcaster().Subscribe(task.ID)
 	defer unsubscribe()
 	body := bytes.NewBufferString(`{"description":"验证完整利用链并保留可复现证据"}`)

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // writeSigs 在临时目录落一份签名文件并返回路径。
@@ -76,11 +77,15 @@ func TestHotReloadByMtime(t *testing.T) {
 	if score, _ := e.Evaluate(ServiceView{Banner: "OpenSSH_6.0p1 Debian-4+deb7u2"}); score != 0 {
 		t.Fatalf("empty sigs should score 0, got %v", score)
 	}
-	// 重写文件(睡眠确保 mtime 变化可观测),无需重启即应热更新。
-	if err := os.Chtimes(p, mustStat(t, p).ModTime(), mustStat(t, p).ModTime()); err != nil {
+	// 重写文件并把 mtime 明确推到未来:热更新是靠 mtime 变化触发的,而文件
+	// 系统的时间戳精度不一(有的只到秒),同一个 tick 内的两次写入可能得到
+	// 相同的 mtime,那样重载就不会发生。这里显式设置一个确定更晚的 mtime,
+	// 让测试与文件系统的时间戳精度无关。
+	if err := os.WriteFile(p, []byte(testSigs), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(testSigs), 0o644); err != nil {
+	next := mustStat(t, p).ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(p, next, next); err != nil {
 		t.Fatal(err)
 	}
 	if score, _ := e.Evaluate(ServiceView{Banner: "OpenSSH_6.0p1 Debian-4+deb7u2"}); score != 0.99 {

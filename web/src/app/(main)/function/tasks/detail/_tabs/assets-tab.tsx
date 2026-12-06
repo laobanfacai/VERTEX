@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { HoneypotBadge } from "@/components/honeypot-badge";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -600,7 +601,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
 
         <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col">
           <AssetCard
-            cols={["地址 / 服务", "状态码", "标题", "响应长度", "指纹", "认证", "来源", "操作"]}
+            cols={["地址 / 服务", "状态码", "标题", "响应长度", "指纹", "认证", "蜜罐", "来源", "操作"]}
             {...commonCardProps}
           >
             {rows.map((asset) => {
@@ -648,6 +649,9 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                         );
                       })
                     )}
+                  </TableCell>
+                  <TableCell>
+                    <HoneypotBadge score={asset.honeypot_score} evidence={asset.honeypot_evidence} />
                   </TableCell>
                   <TableCell>
                     <SourceCell asset={asset} />

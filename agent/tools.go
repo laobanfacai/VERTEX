@@ -316,6 +316,9 @@ func obj(props map[string]any, required ...string) map[string]any {
 	return m
 }
 func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+func arr(desc string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
+}
 func intp(desc string) map[string]any {
 	return map[string]any{"type": "integer", "description": desc}
 }
@@ -512,13 +515,21 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	out["finding_list"] = findingList
 	// 蜜罐 L1:疑似蜜罐资产清单(静态签名命中,score>0,上限 20,评分降序)。
 	// 单信号只降级不封锁——处置纪律在系统提示固定尾(plannerHoneypotRules)。
+	// disposition 是操作者的处置决定(见 db.HoneypotDisposition*):
+	//   block = 已确认蜜罐,封锁该方向;false_positive = 已判误报,恢复正常交互;
+	//   watch / 空 = 维持单信号降级纪律。处置只改"要不要在这个方向花资源",
+	//   不改审批/拦截/范围控制。
 	if t.as != nil && t.taskID > 0 {
 		if pots, err := t.as.HoneypotAssetsByTask(t.taskID, 20); err == nil && len(pots) > 0 {
 			plist := make([]map[string]any, 0, len(pots))
 			for _, p := range pots {
-				plist = append(plist, map[string]any{
+				item := map[string]any{
 					"id": p.ID, "asset": p.Label, "score": p.Score, "signatures": p.Evidence,
-				})
+				}
+				if p.Disposition != "" {
+					item["disposition"] = p.Disposition
+				}
+				plist = append(plist, item)
 			}
 			out["honeypot_assets"] = plist
 		}
@@ -588,6 +599,7 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 					m["denominator"] = cov.Denominator
 					m["tested"] = cov.Tested
 					m["by_type"] = cov.ByType
+					m["scope"] = scopeRowsForOverview(t.as, cov.Scope)
 					m["note"] = "coverage资产测试覆盖度（包括接口等各种相关资产），粗略估计、仅供参考：包含当前任务与直接关联任务的 scope、事实锚点；关联 scope 只读。容器型资产/大量枚举会让它偏低，勿据此认为已测完；可用 add_task_scope 增补本任务范围、list_untested_assets 看未测资产【通常不调用list_untested_assets，按照任务推进即可】；"
 					if cov.Denominator == 0 {
 						m["pct"] = nil
@@ -608,6 +620,54 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		}
 	}
 	return out
+}
+
+// scopeRowsForOverview renders the task's scope rows for the graph overview.
+// A company scope row stores only a company id; the domains/nets/keywords that
+// actually bound the authorization live in company_scope, so each company row
+// is expanded into its concrete rules and keywords.
+func scopeRowsForOverview(as *db.AssetStore, scope []db.TaskScope) []map[string]any {
+	rows := make([]map[string]any, 0, len(scope))
+	for _, s := range scope {
+		row := map[string]any{
+			"kind":   s.Kind,
+			"value":  scopeValue(s),
+			"source": s.Source,
+		}
+		if s.CompanyName != "" {
+			row["company_name"] = s.CompanyName
+		}
+		if s.CompanyID != nil {
+			row["company_id"] = *s.CompanyID
+			rules, err := as.CompanyScopeRules(*s.CompanyID)
+			if err == nil {
+				companyScope := make([]map[string]any, 0, len(rules))
+				keywords := make([]string, 0)
+				for _, r := range rules {
+					companyScope = append(companyScope, map[string]any{"kind": r.Kind, "value": r.Value})
+					if r.Kind == "keyword" {
+						keywords = append(keywords, r.Value)
+					}
+				}
+				row["company_scope"] = companyScope
+				row["company_keywords"] = keywords
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// scopeValue picks the human-meaningful value of a scope row, whichever column
+// carries it for that kind.
+func scopeValue(s db.TaskScope) string {
+	switch s.Kind {
+	case "domain", "root_domain", "subdomain":
+		return s.Domain
+	case "ip", "cidr":
+		return s.Net
+	}
+	return s.Value
 }
 
 func inheritedMap(m map[string]any, sourceTaskID int64) map[string]any {

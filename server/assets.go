@@ -401,7 +401,8 @@ func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 	}
 	var counts map[string]int
 	var err error
-	if taskID, _ := strconv.ParseInt(r.URL.Query().Get("task_id"), 10, 64); taskID > 0 {
+	taskID, _ := strconv.ParseInt(r.URL.Query().Get("task_id"), 10, 64)
+	if taskID > 0 {
 		counts, err = as.CountsByTypeForTask(taskID)
 	} else {
 		counts, err = as.CountsByType()
@@ -409,6 +410,13 @@ func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	// 蜜罐虚标计数一并下发:前端标签页徽章在页面加载时就得有数字,
+	// 不能等用户点开蜜罐标签页才从面板回传(面板是懒挂载的)。
+	if n, herr := as.CountHoneypotFlagged(taskID); herr == nil {
+		counts["honeypot"] = n
+	} else {
+		counts["honeypot"] = 0
 	}
 	writeJSON(w, 200, counts)
 }
@@ -428,6 +436,78 @@ func (s *Server) assetAuthHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"items": items})
+}
+
+// =====================================================================
+// GET /api/assets/honeypots
+// =====================================================================
+
+// listHoneypotAssets 返回被静态签名标记为「疑似蜜罐」的资产(虚标列表)。
+// 只读投影:评分与证据均已落库,本接口不重跑检测,也不下发任何载荷。
+// 参数:task_id(可选,限定任务)、min_score(可选,评分下限)、limit(可选)。
+func (s *Server) listHoneypotAssets(w http.ResponseWriter, r *http.Request) {
+	as := s.assetStore()
+	if as == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	q := r.URL.Query()
+	taskID, _ := strconv.ParseInt(q.Get("task_id"), 10, 64)
+	minScore, _ := strconv.ParseFloat(q.Get("min_score"), 64)
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	items, err := as.HoneypotFlaggedAssets(taskID, minScore, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"count": len(items), "assets": items})
+}
+
+// =====================================================================
+// PUT /api/assets/honeypots/{id}/disposition
+// =====================================================================
+
+// setHoneypotDisposition 记录操作者对某疑似蜜罐资产的处置决定。
+//
+// 合法档:watch(持续观察) / block(确认蜜罐,封锁方向) / false_positive(误报) /
+// 空串(清除处置,回到未处置)。
+//
+// 语义边界:处置只决定"要不要在这个方向上继续花资源",不改变审批、拦截与范围
+// 控制。误报档只影响蜜罐相关的降级/封锁,不会关闭任何安全闸门。
+func (s *Server) setHoneypotDisposition(w http.ResponseWriter, r *http.Request) {
+	as := s.assetStore()
+	if as == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, 400, "asset id 非法")
+		return
+	}
+	var req struct {
+		Disposition string `json:"disposition"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := as.SetHoneypotDisposition(id, req.Disposition); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	items, err := as.HoneypotFlaggedAssets(0, 0, 0)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	for _, it := range items {
+		if it.ID == id {
+			writeJSON(w, 200, map[string]any{"asset": it})
+			return
+		}
+	}
+	writeJSON(w, 200, map[string]any{"id": id, "disposition": req.Disposition})
 }
 
 // =====================================================================

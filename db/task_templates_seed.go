@@ -148,6 +148,17 @@ func (d *DB) seedBuiltinTaskTemplates() error {
 			return err
 		}
 	}
+	// v5 增量门:补快速启动栏 8 个预设对应的详细作业书模版(正文在 Go 源码里,
+	// 不走 task_templates_seed.json —— 那份是「按技术栈分」的,这批是「按作业
+	// 意图分」的,粒度不同)。规则同前:只补新 nkey,不复活用户删过的旧模版。
+	if v, _, _ := d.GetSetting("task_templates_seed_v5"); v != "true" {
+		if err := d.insertTaskTemplateSeeds(seedTemplateSubset(presetTemplateRows(), builtinTaskTemplatesV5Keys)); err != nil {
+			return err
+		}
+		if err := d.SetSetting("task_templates_seed_v5", "true"); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -1740,10 +1740,23 @@ ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS hit_count BIGINT NOT NULL DE
 ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
 ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS cve TEXT NOT NULL DEFAULT '';
 ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS source_url TEXT NOT NULL DEFAULT '';
+-- 检索维度（对标老魏 SearchOptions）。均为幂等追加列，空串=不参与筛选。
+-- component : 涉及的组件/产品名（CVE 条目的适用面），如 nginx/log4j。
+-- language  : 目标语言/技术栈（java/php/go/…），用于只取同栈经验。
+-- tags      : 逗号分隔标签，筛选时按「包含任一标签」匹配。
+-- action    : 关联的行动/项目名（如某次渗透项目），用于按项目沉淀检索。
+-- asset     : 关联的资产目标（如某域名/系统），用于按目标沉淀检索。
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS component TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge_docs ADD COLUMN IF NOT EXISTS asset TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_scope ON knowledge_docs(scope);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_task ON knowledge_docs(task_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_cat ON knowledge_docs(category);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_polarity ON knowledge_docs(polarity);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_cve ON knowledge_docs(cve);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_component ON knowledge_docs(component);
 DROP TRIGGER IF EXISTS trg_knowledge_docs_updated ON knowledge_docs;
 CREATE TRIGGER trg_knowledge_docs_updated BEFORE UPDATE ON knowledge_docs
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -1877,6 +1890,13 @@ ALTER TABLE vuln_sync_state ADD COLUMN IF NOT EXISTS page_cursor TEXT NOT NULL D
 -- ============================================================================
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS honeypot_score REAL NOT NULL DEFAULT 0;
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS honeypot_evidence TEXT NOT NULL DEFAULT '';
+-- honeypot_disposition: 操作者对该疑似蜜罐资产的处置决定。
+--   ''    = 未处置(默认,系统只按单信号降级交互)
+--   watch = 持续观察(降级交互,不投递/不爆破/不利用)——与系统默认纪律一致
+--   block = 确认蜜罐,封锁该方向(不再派任何意图)
+--   false_positive = 判定为误报,恢复正常交互
+-- 处置决定只影响"要不要在这个方向上浪费资源",不改变审批/拦截/范围控制。
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS honeypot_disposition TEXT NOT NULL DEFAULT '';
 
 -- ============================================================================
 -- 内网纵深作战栈(artex 对标移植)：立足点会话 / 凭据 / 多层隧道 / 待授权网段

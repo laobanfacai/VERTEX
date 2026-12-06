@@ -13,6 +13,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -106,6 +107,13 @@ func (s *Store) writeBody(r io.Reader, expectedLength int64, expectedHash string
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
 		return "", err
+	}
+	// fsync the parent directory so the rename is durable. POSIX allows fsync on
+	// a directory fd; Windows does not — FlushFileBuffers on a directory handle
+	// fails with ERROR_ACCESS_DENIED. Skip it there: NTFS already orders the
+	// directory-entry write, so the extra flush buys nothing on Windows.
+	if runtime.GOOS == "windows" {
+		return hash, nil
 	}
 	d, err := os.Open(filepath.Dir(path))
 	if err != nil {

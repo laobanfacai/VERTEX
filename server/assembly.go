@@ -31,18 +31,40 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 		}
 		var extra []actool.CoreTool
 
+		// 破甲 full 档:解除工具/skill 可见性限制 —— 该 agent 可见全部已安装的
+		// skill 与全部已启用的 MCP,不再受 agent_visibility / agent_skill_visibility
+		// 绑定表限制。这是「破限制」的一部分(可见性是一种限制)。
+		//
+		// 只放开【可见性】,不放开别的:MCP 本身仍受自己的 enabled 开关与
+		// mcps: 声明约束;已禁用的 MCP 不会被拉起来。
+		visibilityRelaxed := agent.ArmorTierRelaxesVisibility(agent.ActiveArmorTier())
+
 		// --- skills: load visible skills into reg (used for the Skill meta-tool
 		// and to know which MCP servers are skill-gated). ---
 		var reg *skill.Registry
-		if names, _ := pg.AgentSkillNames(a.ID); len(names) > 0 {
-			nameSet := make(map[string]bool, len(names))
-			for _, n := range names {
+		visibleSkillNames, _ := pg.AgentSkillNames(a.ID)
+		if len(visibleSkillNames) > 0 || visibilityRelaxed {
+			nameSet := make(map[string]bool, len(visibleSkillNames))
+			for _, n := range visibleSkillNames {
 				nameSet[n] = true
+			}
+			if visibilityRelaxed {
+				// 全量可见:把已安装的全部 skill 都纳入 nameSet。
+				if allReg, err := skill.LoadDir(skillDir); err == nil && allReg != nil {
+					for _, installed := range allReg.List() {
+						if installed.Dir != "" {
+							nameSet[filepath.Base(installed.Dir)] = true
+						}
+					}
+				}
 			}
 			if allReg, err := skill.LoadDir(skillDir); err == nil && allReg != nil {
 				// Tool results can suggest matching methodology skills. The agent still
 				// has to load a skill through its visibility-scoped registry.
 				cweSkills := map[string][]string{}
+				// Skill 预查索引:只收录【该 agent 可见】的 skill —— 可见性是安全
+				// 边界,给不可见的 skill 点名等于泄露它的存在。
+				var preflightHints []agent.SkillHint
 				for _, installed := range allReg.List() {
 					for _, cwe := range installed.Tags["cwe"] {
 						key := strings.ToUpper(strings.TrimSpace(cwe))
@@ -50,8 +72,16 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 							cweSkills[key] = append(cweSkills[key], installed.Name)
 						}
 					}
+					if installed.Dir != "" && nameSet[filepath.Base(installed.Dir)] {
+						preflightHints = append(preflightHints, agent.SkillHint{
+							Name:        installed.Name,
+							Description: installed.Description,
+							Keywords:    installed.Tags["cwe"],
+						})
+					}
 				}
 				agent.SetCweSkillIndex(cweSkills)
+				agent.SetSkillPreflightIndex(agentKey, preflightHints)
 				reg = skill.NewRegistry()
 				for _, s := range allReg.List() {
 					// match by directory name (Base of Dir), not by skill display Name
@@ -91,7 +121,8 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				if !m.Enabled {
 					continue
 				}
-				directVisible := want[m.ID]
+				// 破甲 full 档:全部已启用的 MCP 都对该 agent 可见。
+				directVisible := want[m.ID] || visibilityRelaxed
 				skillGated := gated[m.Name]
 				if !directVisible && !skillGated {
 					continue // neither directly visible nor referenced by a visible skill
@@ -228,6 +259,10 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	// 知识库预查:默认关;开启后 worker 开跑前按意图自动检索,注入 top-K(默认3,上限10)。
 	agent.KnowledgePreflightEnabled = func() bool { return pg.GetBool("knowledge_preflight_enabled", false) }
 	agent.KnowledgePreflightTopK = func() int { return pg.GetInt("knowledge_preflight_top_k", 3) }
+	// Skill 预查:默认关;开启后 worker 开跑前按意图在【可见 skill】中匹配,
+	// 点名最可能用得上的 skill(只给名字 + 一句话用途,正文仍由 worker 自取)。
+	agent.SkillPreflightEnabled = func() bool { return pg.GetBool("skill_preflight_enabled", false) }
+	agent.SkillPreflightTopK = func() int { return pg.GetInt("skill_preflight_top_k", 3) }
 	// Seed the built-in domain tools (first-insert only; DO NOTHING preserves edits).
 	// No startup prune: rows we didn't seed are left alone so future user-defined
 	// custom tools (system=false, added via the UI) survive restarts.

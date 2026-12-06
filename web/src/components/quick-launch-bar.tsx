@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import type { TaskTemplate } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // 一键模式预设条（图3）。输入目标地址 → 选一个阶段预设 → 开始，直接按预设的
@@ -60,6 +61,9 @@ export type QuickPreset = {
   // 描述/目标模板，含 {target} 占位符，建任务时替换为输入的目标地址。
   description: string;
   goal: string;
+  // templateNKey 绑定到内置详细作业书模版(task_templates.nkey)。
+  // 建任务时优先用该模版的 description/goal 全文,而不是这段短模板。
+  templateNKey?: string;
   builtin?: boolean;
 };
 
@@ -67,6 +71,7 @@ export type QuickPreset = {
 const BUILTIN_PRESETS: QuickPreset[] = [
   {
     id: "full",
+    templateNKey: "preset_full_flow",
     label: "我不确定 · 全流程",
     icon: "target",
     description:
@@ -75,6 +80,7 @@ const BUILTIN_PRESETS: QuickPreset[] = [
   },
   {
     id: "recon",
+    templateNKey: "preset_recon_only",
     label: "仅侦察",
     icon: "radar",
     description:
@@ -83,6 +89,7 @@ const BUILTIN_PRESETS: QuickPreset[] = [
   },
   {
     id: "webapp",
+    templateNKey: "preset_web_app",
     label: "Web 应用",
     icon: "globe",
     description:
@@ -91,6 +98,7 @@ const BUILTIN_PRESETS: QuickPreset[] = [
   },
   {
     id: "internal",
+    templateNKey: "preset_internal_lateral",
     label: "内网横向",
     icon: "network",
     description:
@@ -103,6 +111,47 @@ const BUILTIN_PRESETS: QuickPreset[] = [
     icon: "sliders",
     description: "对已授权目标 {target} 进行渗透测试，具体范围与手法在下方自定义描述中补充。严格限定在授权范围内。",
     goal: "在授权范围内完成针对 {target} 的测试目标（请在描述中细化）。",
+  },
+  // ---- 业务场景预设（授权测试场景分类）----
+  // 「打后台」= 管理后台访问控制审计；「取订单料」= 订单/个人敏感数据的越权可读性
+  // 与泄露面评估；「拖数据库」= 数据库访问与取数边界评估；「打到出金」= 资金/出金
+  // 相关业务流程的权限与业务逻辑审计。四者都是合法的审计目标类型，描述里始终带
+  // 「授权范围内」限定；预设只填描述与目标模板，不改任何安全闸门。
+  {
+    id: "admin-panel",
+    templateNKey: "preset_admin_panel",
+    label: "打后台",
+    icon: "layers",
+    description:
+      "对已授权目标 {target} 的管理后台做访问控制审计：定位后台入口与角色划分，验证未授权/低权限访问是否可达后台功能、是否存在水平/垂直越权、后台接口是否缺少鉴权。严格限定在授权范围内，仅做最小必要的验证（不改动业务数据、不执行破坏性操作），产出可复核的越权证据链。",
+    goal: "在授权范围内验证 {target} 管理后台的鉴权与越权边界，输出后台可达性矩阵、越权复现步骤与修复建议。",
+  },
+  {
+    id: "order-data",
+    templateNKey: "preset_order_data",
+    label: "取订单料",
+    icon: "globe",
+    description:
+      "对已授权目标 {target} 的订单/交易类数据做敏感数据可读性与越权访问评估：梳理订单查询接口与参数（订单号、用户 ID、时间范围等），验证普通用户能否读到他人订单、敏感字段是否脱敏、导出与批量接口是否受控、响应是否夹带多余字段。严格限定在授权范围内。",
+    goal: "在授权范围内查清 {target} 订单类数据的访问控制与敏感字段暴露情况，输出越权可读性判定、字段清单与脱敏/鉴权修复建议。",
+  },
+  {
+    id: "db-access",
+    templateNKey: "preset_db_access",
+    label: "拖数据库",
+    icon: "network",
+    description:
+      "对已授权目标 {target} 做数据库访问与取数边界评估：识别数据库服务与凭据获取路径（配置泄露、注入点、管理端口暴露等），验证现有数据库账号的权限范围（库/表/列级别）、是否可读高敏表、是否存在可写权限，并核对实际可取到的数据范围。严格限定在授权范围内。",
+    goal: "在授权范围内查清 {target} 的数据库可达性与账号权限边界，输出凭据来源链、权限矩阵、最小化整改建议。",
+  },
+  {
+    id: "payment-flow",
+    templateNKey: "preset_payment_flow",
+    label: "打到出金",
+    icon: "crosshair",
+    description:
+      "对已授权目标 {target} 的资金/出金类业务流程做权限与业务逻辑审计：梳理出金、提现、退款、结算等关键流程，验证身份校验、金额与收款方校验、状态机流转、幂等与并发控制、审批与限额绕过、审计留痕是否缺失。严格限定在授权范围内，涉及资金操作一律只做不落地的逻辑验证（如金额边界、字段篡改的判定），不发起真实转账。",
+    goal: "在授权范围内验证 {target} 资金/出金流程的权限与业务逻辑安全性，输出可复现的逻辑缺陷、影响判定与风控/校验修复建议。",
   },
 ];
 
@@ -190,11 +239,35 @@ export function QuickLaunchBar({
   const [selected, setSelected] = React.useState<string>("full");
   const [creating, setCreating] = React.useState(false);
   const [manageOpen, setManageOpen] = React.useState(false);
+  // 内置作业书模版(task_templates.nkey → 完整 description/goal)。
+  // 预设只带一段短模板;真正的作业书在模版表里,建任务时用模版全文。
+  const [templates, setTemplates] = React.useState<TaskTemplate[]>([]);
 
   React.useEffect(() => {
     setCustom(loadCustom());
     setHidden(loadHidden());
   }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    api
+      .taskTemplates()
+      .then((list) => {
+        if (active) setTemplates(list);
+      })
+      .catch(() => {
+        /* 模版拉不到就退回预设自带的短模板,不影响建任务。 */
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const templateByNKey = React.useMemo(() => {
+    const m = new Map<string, TaskTemplate>();
+    for (const t of templates) if (t.nkey) m.set(t.nkey, t);
+    return m;
+  }, [templates]);
 
   const presets = React.useMemo(() => {
     const builtins = BUILTIN_PRESETS.filter((p) => !hidden.includes(p.id)).map((p) => ({ ...p, builtin: true }));
@@ -227,10 +300,14 @@ export function QuickLaunchBar({
     }
     setCreating(true);
     try {
+      // 优先用内置作业书全文；取不到就退回预设自带的短模板。
+      const bound = activePreset.templateNKey ? templateByNKey.get(activePreset.templateNKey) : undefined;
+      const description = bound?.description || activePreset.description;
+      const goal = bound?.goal || activePreset.goal;
       await api.createTask({
         name: `${activePreset.label} · ${t}`,
-        description: applyTargetTemplate(activePreset.description, t),
-        goal: applyTargetTemplate(activePreset.goal, t),
+        description: applyTargetTemplate(description, t),
+        goal: applyTargetTemplate(goal, t),
         coverageEnabled: true,
         disabledGates: [], // 不关闭任何安全闸门：HITL 审批/拦截/落地校验全开。
       });

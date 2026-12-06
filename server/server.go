@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"wsartex/agent"
+	"wsartex/c2"
 	"wsartex/db"
 	"wsartex/intercept"
 	"wsartex/knowledge"
@@ -64,6 +65,7 @@ type Server struct {
 	stage     *stage.Manager    // 受管暂存下载面(F13);nil = 禁用
 	tunnels   *tunnel.Manager   // 多层代理隧道子系统;nil = 禁用
 	reverse   *PenelopeHandler  // 受管反弹 shell handler(penelope);nil = DB 未就绪/未配置
+	c2mgr     *c2.Manager       // C2 子系统(监听+植入回传+指令队列);nil = 禁用
 
 	reportMu   sync.Mutex
 	oob        *oobStore
@@ -187,7 +189,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
 		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1),
-		reportJobs: map[string]*reportJob{}, enrichJobs: map[int64]*enrichJob{}, oob: newOOBStore()}
+		reportJobs: map[string]*reportJob{}, enrichJobs: map[int64]*enrichJob{}, oob: newOOBStore(),
+		c2mgr: c2.New()}
 	if m != nil && m.pg != nil {
 		agent.SetKnowledgeService(knowledge.NewService(m.pg))
 		legacyHash, _, err := m.pg.GetSetting(authPassKey)
@@ -294,6 +297,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		s.seedSessionTools()       // 立足点会话工具 seed 进 tools 表(默认绑 worker)
 		s.initTunnels(dataDir)     // 多层代理隧道:Manager + 孤儿标 error + 健康巡检
 		s.seedTunnelTools()        // 隧道工具 seed 进 tools 表(默认绑 worker)
+		s.seedC2Tools()            // C2 工具 seed 进 tools 表(默认绑 worker)
 		s.initReverse(dataDir)     // 受管反弹 handler:penelope 受管进程 + 上期 reverse 会话诚实标 dead
 		s.seedReverseTools()       // reverse_listen 工具 seed 进 tools 表(默认绑 worker)
 		s.migrateLegacyAssetAuth() // 存量 assets.auth 一次性迁移为 discovered 凭据关系(幂等)
@@ -303,10 +307,16 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		go s.evidenceStore().RunGC(s.ctx)
 		s.seedPythonInterpreter()     // 自定义脚本工具:开机检测 python 解释器入库(仅空时)
 		go s.seedKnowledgeBase()      // 内置漏洞方法论/修复 playbook 幂等播种(按标题去重)
+		s.seedKnowledgeCurator()      // 预置「知识整理」agent(独立知识整理流程,一次性)
+		s.wireArmorPresets()          // 破甲预设:装配当前生效的方法论风格(不改任何安全边界)
+		s.wireArmorTier()             // 破甲档位:装配当前生效的限制放宽档位(取数/审批/约束/横向/蜜罐)
 		go newScheduler(s).Run(s.ctx) // P3 触发器调度(定时/finding/目标事件),仅自定义 agent
 		// 漏洞 IM 推送投递引擎。与 Scheduler 并列但独立：推送的实时性要求(3s)
 		// 与触发器的业务节奏不同，且两者失败互不牵连——推送卡住不该影响 agent 触发。
 		go newNotifier(s).Run(s.ctx)
+		// C2 心跳巡检:把长时间没心跳的被控端标 stale/dead(stale 仍可投递指令,
+		// dead 不再投递——被控端可能已下线)。每分钟一次。
+		go s.c2HeartbeatSweeper(s.ctx)
 		// Probe every enabled MCP and refresh tool cache asynchronously; startup
 		// does not wait on potentially slow stdio/remote servers.
 		go s.discoverEnabledMCPsOnStartup()
@@ -793,6 +803,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/stage", s.stageCreate)
 	mux.HandleFunc("GET /api/stage", s.stageList)
 	mux.HandleFunc("DELETE /api/stage/{token}", s.stageDelete)
+	mux.HandleFunc("GET /api/stage/stats", s.stageStats)
 	mux.HandleFunc("GET /api/tasks/{id}/files", s.taskFilesList)
 	mux.HandleFunc("GET /api/tasks/{id}/files/all", s.taskFilesAll)
 	mux.HandleFunc("GET /api/tasks/{id}/files/read", s.taskFilesServe)
@@ -892,6 +903,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/listeners", s.listenerStart)
 	mux.HandleFunc("GET /api/listeners/{name}", s.listenerSessions)
 	mux.HandleFunc("POST /api/listeners/{name}/stop", s.listenerStop)
+
+	// C2 子系统。平台管理面走 /api/c2/*(JWT + admin);被控端回连面走 /c2/*,
+	// 靠 client_id + key 校验,不走 JWT(被控端不是平台用户)。
+	mux.HandleFunc("GET /api/c2/clients", s.c2Clients)
+	mux.HandleFunc("GET /api/c2/tasks", s.c2Tasks)
+	mux.HandleFunc("POST /api/c2/tasks", s.c2Enqueue)
+	mux.HandleFunc("DELETE /api/c2/clients/{id}", s.c2RemoveClient)
+	mux.HandleFunc("POST /c2/register", s.c2Register)
+	mux.HandleFunc("POST /c2/poll", s.c2Poll)
+	mux.HandleFunc("POST /c2/result", s.c2Result)
+	mux.HandleFunc("POST /c2/heartbeat", s.c2Heartbeat)
+
 	mux.HandleFunc("GET /api/artifacts/{id}/download", s.downloadTaskArtifact)
 	mux.HandleFunc("GET /api/artifacts/{id}/preview", s.previewTaskArtifact)
 	mux.HandleFunc("DELETE /api/artifacts/{id}", s.deleteTaskArtifact)
@@ -932,6 +955,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/assets", s.listAssets)
 	mux.HandleFunc("GET /api/assets/counts", s.assetCounts)
 	mux.HandleFunc("GET /api/assets/auth-health", s.assetAuthHealth)
+	mux.HandleFunc("GET /api/assets/honeypots", s.listHoneypotAssets)
+	mux.HandleFunc("PUT /api/assets/honeypots/{id}/disposition", s.setHoneypotDisposition)
+
+	// 破甲预设(方法论风格切换;不改变任何审批/拦截/范围边界)。
+	mux.HandleFunc("GET /api/armor/presets", s.listArmorPresets)
+	mux.HandleFunc("POST /api/armor/presets", s.createArmorPreset)
+	mux.HandleFunc("PUT /api/armor/presets/{id}", s.updateArmorPreset)
+	mux.HandleFunc("DELETE /api/armor/presets/{id}", s.deleteArmorPreset)
+	mux.HandleFunc("POST /api/armor/presets/active", s.selectArmorPreset)
+	// 破甲档位(破限制:取数预算 / 人工审批 / 操作约束 / 内网横向 / 蜜罐降级)。
+	mux.HandleFunc("GET /api/armor/tiers", s.listArmorTiers)
+	mux.HandleFunc("POST /api/armor/tiers/active", s.selectArmorTier)
+
+	// 反测绘伪装门控:状态展示 + 入口轮换(仅 admin)。口令永不下发。
+	mux.HandleFunc("GET /api/gate/status", s.gateStatus)
+	mux.HandleFunc("POST /api/gate/rotate", s.gateRotate)
+
 	mux.HandleFunc("GET /api/credentials/intranet", s.getIntranetCredentials)
 	mux.HandleFunc("POST /api/assets", s.insertAssets)
 	mux.HandleFunc("DELETE /api/assets", s.deleteAssets)
@@ -981,6 +1021,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.intranetDeleteSession)
 	mux.HandleFunc("POST /api/sessions/{id}/handoff", s.sessionHandoff) // 外网→内网任务移交
 	mux.HandleFunc("GET /api/tunnels", s.intranetListTunnels)
+	mux.HandleFunc("POST /api/tunnels", s.intranetCreateTunnel)
 	mux.HandleFunc("POST /api/tunnels/{id}/teardown", s.intranetTeardownTunnel)
 	mux.HandleFunc("GET /api/intranet/topology", s.intranetTopology)
 	mux.HandleFunc("POST /api/exploration/main-session/new", s.newMainSession)
@@ -1239,6 +1280,12 @@ func (s *Server) Handler() http.Handler {
 	api := cors(s.requireAuth(mux))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
+	// /c2/ 是 C2 被控端回连面:植入体既不是平台用户也没有 JWT/门控 cookie,
+	// 安全靠 client_id + 32 字节随机 key 的常量时间校验(c2.Manager.Authenticate),
+	// 由各 handler 自己把关。必须在这里单独转发到 mux——否则 /c2/* 会落到下面
+	// 的 webui 兜底,被当成前端路由返回 SPA HTML,被控端拿到 HTML 而不是 JSON。
+	// 走 api 而不是裸 mux,是为了保留 requireAuth 里的 factory-reset 守卫和 CORS。
+	root.Handle("/c2/", api)
 	// /s/ 受管暂存下载面:目标机器用 curl/wget 拉取,无 JWT/门控 cookie;安全靠随机
 	// token 路径 + 一致性 404 + 限速(stage.Manager.Download);gate 对 /s/ 前缀放行。
 	root.HandleFunc("GET /s/{token}/{name}", s.stageDownload)
@@ -3730,7 +3777,20 @@ func (s *Server) settingsPayload() map[string]any {
 		"constraints_inject_worker":  s.constraintInjectWorker(),
 		// 实验功能:noa 模型驱动上下文压缩(默认关)。开启后平台接入的四类 agent 由 noa
 		// 接管上下文压缩,取代内置 compaction;每 run 读一次,对之后启动的 run 生效。
-		"noa_compaction":               s.m.NoaCompactionEnabled(),
+		"noa_compaction": s.m.NoaCompactionEnabled(),
+		// 知识库预查 / Skill 预查(默认都关)。开启后 worker 开跑前按意图自动检索知识库 /
+		// 在可见 skill 中点名,把参考块注入系统提示。
+		"knowledge_preflight_enabled": s.m.pg.GetBool("knowledge_preflight_enabled", false),
+		"knowledge_preflight_top_k":   s.m.pg.GetInt("knowledge_preflight_top_k", 3),
+		"skill_preflight_enabled":     s.m.pg.GetBool("skill_preflight_enabled", false),
+		"skill_preflight_top_k":       s.m.pg.GetInt("skill_preflight_top_k", 3),
+		// 破甲预设:当前生效的方法论风格 id("standard" = 不注入额外内容)。
+		// 只影响提示词风格,不影响审批/拦截/范围/门控/蜜罐处置。
+		"armor_preset_active": s.armorPresetSummary(),
+		// 破甲档位:当前生效的限制放宽档位("standard" = 什么都不放宽)。
+		// 档位会真的松开取数预算 / 人工审批 / 操作约束 / 内网横向 / 蜜罐降级,
+		// 但写侧红线、内置 deny 规则、范围控制、门控隐匿任何档位都不解除。
+		"armor_tier_active":            string(s.armorTierID()),
 		"asset_auto_discovery_enabled": s.m.pg.GetBool(settingAutoAssetDiscovery, true),
 		// 自定义 XSS payload:payload 原文 + 自动注入开关(默认开)。开启且已配置时,
 		// 执行 agent 探测存储型 XSS 会优先用这条 payload。
@@ -3808,8 +3868,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		ConstraintsInjectPlanner *bool `json:"constraints_inject_planner"`
 		ConstraintsInjectWorker  *bool `json:"constraints_inject_worker"`
 		// 实验功能:noa 上下文压缩开关(默认关);每 run 读,对之后启动的 run 生效,无需重建 agent。
-		NoaCompaction      *bool `json:"noa_compaction"`
-		AutoAssetDiscovery *bool `json:"asset_auto_discovery_enabled"`
+		NoaCompaction *bool `json:"noa_compaction"`
+		// 知识库预查 / Skill 预查开关 + 条数(默认关)。每 run 读,改完即时生效。
+		KnowledgePreflightEnabled *bool `json:"knowledge_preflight_enabled"`
+		KnowledgePreflightTopK    *int  `json:"knowledge_preflight_top_k"`
+		SkillPreflightEnabled     *bool `json:"skill_preflight_enabled"`
+		SkillPreflightTopK        *int  `json:"skill_preflight_top_k"`
+		AutoAssetDiscovery        *bool `json:"asset_auto_discovery_enabled"`
 		// 自定义 XSS payload:payload 原文(null=不改,""=清空) + 自动注入开关。
 		XssCustomPayload    *string `json:"xss_custom_payload"`
 		XssAutoInjectEnable *bool   `json:"xss_auto_inject_enabled"`
@@ -3839,6 +3904,30 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if req.NoaCompaction != nil {
 		// 每 run 读的解析器,切换即时对之后启动的 run 生效,无需 applyLLM 重建。
 		if err := s.m.SetNoaCompaction(*req.NoaCompaction); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.KnowledgePreflightEnabled != nil {
+		if err := s.m.pg.SetBool("knowledge_preflight_enabled", *req.KnowledgePreflightEnabled); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.KnowledgePreflightTopK != nil {
+		if err := s.m.pg.SetSetting("knowledge_preflight_top_k", strconv.Itoa(*req.KnowledgePreflightTopK)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.SkillPreflightEnabled != nil {
+		if err := s.m.pg.SetBool("skill_preflight_enabled", *req.SkillPreflightEnabled); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.SkillPreflightTopK != nil {
+		if err := s.m.pg.SetSetting("skill_preflight_top_k", strconv.Itoa(*req.SkillPreflightTopK)); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

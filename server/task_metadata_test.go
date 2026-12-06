@@ -18,6 +18,13 @@ func TestTaskMetadataPatchReturnsRenameAndPin(t *testing.T) {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer m.Close()
+	// The task must be admitted (not queued) for the patch to report the
+	// running state this test asserts. The test database has no LLM profile,
+	// so the scheduler would otherwise park the task in the concurrency queue.
+	defer restoreConcurrencySetting(t, m)()
+	if err := m.SetConcurrency(false, defaultConcurrencyLimit); err != nil {
+		t.Fatal(err)
+	}
 	task, err := m.CreateTask("metadata patch", "goal", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)

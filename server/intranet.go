@@ -479,6 +479,48 @@ func (s *Server) intranetTeardownTunnel(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, map[string]any{"tunnel_id": id, "state": db.TunnelStopped})
 }
 
+// POST /api/tunnels — 建隧道(管理面)。
+//
+// 与 agent 的 tunnel_deploy 工具走同一个 deployTunnel 实现,所以适配器选型
+// (probe 结论驱动)、RoE 任务范围校验、决定性验证、失败逐层回滚全都一致。
+// 差别只有两点:task_id 由请求显式给(UI 知道自己在哪个任务里),工具则取运行
+// 上下文;返回值里不回传 auth token(那在台账 deploy_params 里,JWT 后可见)。
+func (s *Server) intranetCreateTunnel(w http.ResponseWriter, r *http.Request) {
+	if s.tunnels == nil {
+		writeErr(w, 503, "隧道子系统未就绪")
+		return
+	}
+	var req struct {
+		SessionID int64  `json:"session_id"`
+		Kind      string `json:"kind"`
+		Target    string `json:"target"`
+		Adapter   string `json:"adapter"`
+		TaskID    int64  `json:"task_id"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if req.SessionID <= 0 {
+		writeErr(w, 400, "session_id 必填")
+		return
+	}
+	out, err := s.deployTunnel(r.Context(), tunnelDeployReq{
+		SessionID: req.SessionID,
+		Kind:      req.Kind,
+		Target:    req.Target,
+		Adapter:   req.Adapter,
+		TaskID:    req.TaskID,
+	})
+	if err != nil {
+		s.auditIntranet(r, "tunnel_create 失败: %v", err)
+		writeErr(w, 400, err.Error())
+		return
+	}
+	s.auditIntranet(r, "tunnel_create 成功: id=%v kind=%v", out["tunnel_id"], out["kind"])
+	writeJSON(w, 201, out)
+}
+
 // ---------------- 拓扑组装(纯函数,可测) ----------------
 
 type topoNode struct {
