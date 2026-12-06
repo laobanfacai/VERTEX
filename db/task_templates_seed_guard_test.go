@@ -19,8 +19,8 @@ import (
 // 恢复出来的仍然是宽松正文,档位与正文对不上,而且没有任何报错。
 //
 // 所以这里做两件事:
-//   1. 断言种子文件本身仍是标准档(带取数上限、不带「已解除/unlimited」标记);
-//   2. 断言 cmd/tplrelax 里不再出现写种子文件的代码路径。
+//  1. 断言种子文件本身仍是标准档(带取数上限、不带「已解除/unlimited」标记);
+//  2. 断言 cmd/tplrelax 里不再出现写种子文件的代码路径。
 func TestSeedFileNeverRewrittenByTool(t *testing.T) {
 	// ---- 1. 种子文件内容必须是标准档 ----------------------------------
 	raw, err := os.ReadFile("task_templates_seed.json")
