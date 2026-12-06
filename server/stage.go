@@ -48,6 +48,16 @@ func (s *Server) SetStageBaseURL(addr string) {
 	if strings.HasPrefix(host, "0.0.0.0") {
 		host = strings.Replace(host, "0.0.0.0", "127.0.0.1", 1) // 监听全接口时给回环占位,实际按目标可达地址替换
 	}
+	// 监听地址常写成 ":8787"(省略主机)或 "[::]:8787"。这两种形态直接拼
+	// "http://" + addr 会得到 "http://:8787/..." —— 主机名为空,目标机拿到的
+	// URL 根本不可用。这里补成 127.0.0.1,让 URL 至少是可解析的绝对地址;
+	// 目标机不可达时由使用者替换主机部分(路径与 token 不变)。
+	if host == "" || strings.HasPrefix(host, ":") {
+		host = "127.0.0.1" + host
+	}
+	if strings.HasPrefix(host, "[::]:") {
+		host = "127.0.0.1:" + strings.TrimPrefix(host, "[::]:")
+	}
 	s.stage.SetBaseURL("http://" + host)
 }
 
@@ -149,10 +159,22 @@ func (s *Server) stageCreate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) stageList(w http.ResponseWriter, r *http.Request) {
 	if s.stage == nil {
-		writeJSON(w, 200, []stage.Entry{})
+		writeJSON(w, 200, map[string]any{"entries": []stage.Entry{}})
 		return
 	}
-	writeJSON(w, 200, s.stage.List())
+	// 支持按任务过滤:台账里条目归属不同任务,操作者通常只关心自己那条线的投递物。
+	taskID := strings.TrimSpace(r.URL.Query().Get("task_id"))
+	entries := s.stage.List()
+	if taskID != "" {
+		filtered := make([]stage.Entry, 0, len(entries))
+		for _, e := range entries {
+			if e.TaskID == taskID {
+				filtered = append(filtered, e)
+			}
+		}
+		entries = filtered
+	}
+	writeJSON(w, 200, map[string]any{"entries": entries})
 }
 
 func (s *Server) stageDelete(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +187,32 @@ func (s *Server) stageDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"deleted": r.PathValue("token")})
+}
+
+// stageStats 是暂存服务的整体状态,供 UI 顶部概览。
+//
+// 语义:entries=当前存活条目数;bytes=存活条目总大小;expired=已过期销毁条目数;
+// downloaded=被成功拉取过的条目数(累计,含已过期条目);one_shot=一次性即焚条目数。
+// 这些数字只反映平台自己的记账,不反映目标侧是否真的执行了投递的文件。
+func (s *Server) stageStats(w http.ResponseWriter, _ *http.Request) {
+	out := map[string]any{
+		"entries":    0,
+		"bytes":      int64(0),
+		"expired":    int64(0),
+		"downloaded": 0,
+		"one_shot":   0,
+	}
+	if s.stage == nil {
+		writeJSON(w, 200, out)
+		return
+	}
+	st := s.stage.Stats()
+	out["entries"] = st.Entries
+	out["bytes"] = st.Bytes
+	out["expired"] = st.Expired
+	out["downloaded"] = st.Downloaded
+	out["one_shot"] = st.OneShot
+	writeJSON(w, 200, out)
 }
 
 // --- stage_share host 工具(默认绑 worker;经 tools 表按 agent 过滤) ---

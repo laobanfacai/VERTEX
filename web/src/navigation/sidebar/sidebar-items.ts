@@ -17,6 +17,7 @@ import {
   type LucideIcon,
   MessageSquare,
   Network,
+  Package,
   FileCode2,
   FileText,
   FlaskConical,
@@ -115,6 +116,14 @@ export const sidebarItems: NavGroup[] = [
         icon: RadioTower,
         badge: "new",
         desc: "被控端台账、指令队列与结果回传",
+      },
+      {
+        id: "stage",
+        title: "受管暂存",
+        url: "/function/stage",
+        icon: Package,
+        badge: "new",
+        desc: "向目标投递工具/载荷的暂存文件区",
       },
       {
         id: "intranet",

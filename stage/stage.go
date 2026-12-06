@@ -99,6 +99,10 @@ type Manager struct {
 	tokenHit map[string][]time.Time // token → 最近的下载尝试时间
 	ipHit    map[string][]time.Time
 
+	// expiredCount 累计因到期被销毁的条目数（进程内计数，重启归零）。
+	// 只用于 UI 概览展示"暂存服务清理了多少"，不是安全信号。
+	expiredCount int64
+
 	stopGC context.CancelFunc
 }
 
@@ -244,6 +248,37 @@ func (m *Manager) Delete(token string) bool {
 	return e != nil
 }
 
+// Stats 是暂存服务的统计快照，供管理 UI 概览。
+//
+// 语义诚实：downloaded 只说明"目标确实拉走过这个文件"，不说明目标执行了它；
+// expired 只统计因到期被销毁的条目（进程内累计，重启归零）。
+type Stats struct {
+	Entries    int   `json:"entries"`    // 当前存活条目数
+	Bytes      int64 `json:"bytes"`      // 存活条目总大小
+	Expired    int64 `json:"expired"`    // 累计到期销毁数（进程内）
+	Downloaded int   `json:"downloaded"` // 被成功拉取过的存活条目数
+	OneShot    int   `json:"one_shot"`   // 一次性即焚条目数
+}
+
+// Stats 返回统计快照。
+func (m *Manager) Stats() Stats {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var s Stats
+	s.Entries = len(m.entries)
+	s.Expired = m.expiredCount
+	for _, e := range m.entries {
+		s.Bytes += e.Size
+		if e.OneShot {
+			s.OneShot++
+		}
+		if e.Hits > 0 {
+			s.Downloaded++
+		}
+	}
+	return s
+}
+
 // Download 服务一次下载（挂载在 GET /s/{token}/{name}）。防枚举要点：
 // token 不存在 / name 不匹配 / 已过期 / 命中限速——全部返回同一个 404。
 func (m *Manager) Download(w http.ResponseWriter, r *http.Request, token, name string) {
@@ -300,6 +335,9 @@ func (m *Manager) remove(token, kind string) *Entry {
 	e, ok := m.entries[token]
 	if ok {
 		delete(m.entries, token)
+	}
+	if kind == EventExpire {
+		m.expiredCount++
 	}
 	m.mu.Unlock()
 	if !ok {
