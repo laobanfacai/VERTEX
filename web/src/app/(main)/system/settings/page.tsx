@@ -13,7 +13,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ArmorPresetCard } from "@/components/armor-preset-card";
+import { ArmorTierCard } from "@/components/armor-tier-card";
 import { DbMaintenanceCard } from "@/components/db-maintenance-card";
+import { GateStatusPanel } from "@/components/gate-status-panel";
 import { ResetDataCard } from "@/components/reset-data-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -60,6 +63,10 @@ export default function SystemSettingsPage() {
   const [injectWorker, setInjectWorker] = React.useState(true);
   // 实验功能:noa 上下文压缩(默认关)。
   const [noaCompaction, setNoaCompaction] = React.useState(false);
+  // 知识库预查 / Skill 预查(默认都关):worker 开跑前按意图自动检索知识库 /
+  // 在可见 skill 中点名,把参考块注入系统提示。
+  const [knowledgePreflight, setKnowledgePreflight] = React.useState(false);
+  const [skillPreflight, setSkillPreflight] = React.useState(false);
   // 纯前端偏好：不走 /api/settings，直接读写 localStorage。
   const sendMode = useChatSendMode();
 
@@ -78,6 +85,8 @@ export default function SystemSettingsPage() {
     setInjectPlanner(s.constraints_inject_planner !== false);
     setInjectWorker(s.constraints_inject_worker !== false);
     setNoaCompaction(!!s.noa_compaction);
+    setKnowledgePreflight(!!s.knowledge_preflight_enabled);
+    setSkillPreflight(!!s.skill_preflight_enabled);
     setAutoAssetDiscovery(s.asset_auto_discovery_enabled !== false);
     setXssPayload(s.xss_custom_payload ?? "");
     setXssAutoInject(s.xss_auto_inject_enabled !== false);
@@ -210,6 +219,34 @@ export default function SystemSettingsPage() {
       .then(() => toast.success(v ? "已开启新任务自动资产发现" : "已关闭新任务自动资产发现"))
       .catch((e) => {
         setAutoAssetDiscovery(!v);
+        toast.error(`保存失败：${(e as Error).message}`);
+      });
+  };
+
+  const toggleKnowledgePreflight = (v: boolean) => {
+    setKnowledgePreflight(v); // optimistic
+    api
+      .setSettings({ knowledge_preflight_enabled: v })
+      .then((s) => {
+        apply(s);
+        toast.success(v ? "已开启知识库预查（对之后启动的运行生效）" : "已关闭知识库预查");
+      })
+      .catch((e) => {
+        setKnowledgePreflight(!v);
+        toast.error(`保存失败：${(e as Error).message}`);
+      });
+  };
+
+  const toggleSkillPreflight = (v: boolean) => {
+    setSkillPreflight(v); // optimistic
+    api
+      .setSettings({ skill_preflight_enabled: v })
+      .then((s) => {
+        apply(s);
+        toast.success(v ? "已开启 Skill 预查（对之后启动的运行生效）" : "已关闭 Skill 预查");
+      })
+      .catch((e) => {
+        setSkillPreflight(!v);
         toast.error(`保存失败：${(e as Error).message}`);
       });
   };
@@ -386,6 +423,10 @@ export default function SystemSettingsPage() {
           多列则自动按内容高度平衡填充。卡片间距靠 mb 而非 gap——多列布局下
           column-gap 只管列间距，行间距要由子元素自己给。 */}
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
+        {/* 伪装门控放在最前面:它是"平台对外长什么样"的第一道配置,操作者
+            进后台第一眼就该知道当前是隐匿态还是直露态。 */}
+        <GateStatusPanel />
+
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -680,6 +721,9 @@ export default function SystemSettingsPage() {
           </CardContent>
         </Card>
 
+        <ArmorPresetCard />
+        <ArmorTierCard />
+
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -704,6 +748,28 @@ export default function SystemSettingsPage() {
               checked={noaCompaction}
               disabled={!loaded}
               onCheckedChange={toggleNoaCompaction}
+            />
+          </CardContent>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="kb-preflight" className="text-sm font-normal text-muted-foreground">
+              知识库预查{knowledgePreflight ? " · 已开启" : " · 已关闭"}
+            </Label>
+            <Switch
+              id="kb-preflight"
+              checked={knowledgePreflight}
+              disabled={!loaded}
+              onCheckedChange={toggleKnowledgePreflight}
+            />
+          </CardContent>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="skill-preflight" className="text-sm font-normal text-muted-foreground">
+              Skill 预查{skillPreflight ? " · 已开启" : " · 已关闭"}
+            </Label>
+            <Switch
+              id="skill-preflight"
+              checked={skillPreflight}
+              disabled={!loaded}
+              onCheckedChange={toggleSkillPreflight}
             />
           </CardContent>
         </Card>

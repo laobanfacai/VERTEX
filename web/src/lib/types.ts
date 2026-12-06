@@ -53,6 +53,7 @@ export interface TaskCategory {
 export interface TaskTemplate {
   id: number;
   name: string;
+  nkey?: string; // 稳定标识：内置模版用它跟快速启动预设绑定
   description: string;
   goal: string;
   category_id?: number | null; // 预设分类；null/缺省=无
@@ -466,10 +467,10 @@ export interface Asset {
   auth?: AssetAuthItem[];
   method?: string;
   params?: Record<string, unknown>[];
+  extra?: Record<string, unknown>;
   // 蜜罐虚标:honeypot_score 0-1 静态签名置信度(0=无信号),evidence 是命中证据列表。
   honeypot_score?: number;
   honeypot_evidence?: string[];
-  extra?: Record<string, unknown>;
   last_seen: string;
   task_source?: string;
   task_source_summary?: string;
@@ -494,6 +495,23 @@ export interface HoneypotAsset {
   evidence: string;
   disposition: HoneypotDisposition;
   task_ids: number[];
+}
+
+// ---- 伪装门控(gate)状态 ----
+// 反测绘隐匿层的状态投影。**没有 token 字段** —— 握手口令永不下发到前端。
+// path 只在 admin 的请求里下发(非 admin 拿到空串)。
+export interface GateStatus {
+  enabled: boolean;
+  path: string;
+  token_exposed: boolean;
+  token_equals_path: boolean;
+  has_custom_token: boolean;
+  ttl_hours: number;
+  cookie_name: string;
+  rate_limit: number;
+  rate_window_sec: number;
+  path_file: string;
+  exempt_paths: string[];
 }
 
 // ---- C2 子系统 ----
@@ -526,6 +544,60 @@ export interface C2Task {
   error?: string;
   exit_code: number;
   timeout_sec?: number;
+}
+
+// ---- 破甲预设（方法论风格切换）----
+export type ArmorRole = "planner" | "worker" | "mainagent" | "goals";
+
+export interface ArmorPreset {
+  id: string;
+  name: string;
+  summary: string;
+  description: string;
+  tags: string[];
+  prompt: Partial<Record<ArmorRole, string>>;
+  builtin: boolean;
+}
+
+export interface CustomArmorPreset {
+  id: string;
+  name: string;
+  summary: string;
+  description: string;
+  tags: string[];
+  prompt: Partial<Record<ArmorRole, string>>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ArmorPresetPayload {
+  builtins: ArmorPreset[];
+  custom: CustomArmorPreset[];
+  active: string;
+  roles: string[];
+}
+
+// ---- 破甲档位（破限制）：standard / relaxed / open / full ----
+export type ArmorTierID = "standard" | "relaxed" | "open" | "full";
+
+export interface ArmorTier {
+  id: ArmorTierID;
+  name: string;
+  summary: string;
+  description: string;
+  /** 这一档真正放宽掉的限制项 */
+  relaxed: string[];
+  /** 这一档仍然保留的红线 */
+  kept: string[];
+}
+
+export interface ArmorTierPayload {
+  tiers: ArmorTier[];
+  active: ArmorTierID;
+  /** 当前生效档位真正放宽掉的限制项 */
+  relaxed: string[];
+  /** 当前生效档位仍然保留的红线 */
+  kept: string[];
 }
 
 export interface IntentAsset {
@@ -983,6 +1055,16 @@ export interface KnowledgeDoc {
   title: string;
   content?: string;
   source: string;
+  polarity?: "positive" | "negative";
+  verified?: boolean;
+  hit_count?: number;
+  cve?: string;
+  source_url?: string;
+  component?: string;
+  language?: string;
+  tags?: string;
+  action?: string;
+  asset?: string;
   file_name?: string;
   bytes: number;
   indexed: boolean;
@@ -995,8 +1077,32 @@ export interface KnowledgeHit {
   title: string;
   category: string;
   scope: string;
+  polarity?: string;
+  verified?: boolean;
+  component?: string;
+  language?: string;
+  cve?: string;
+  tags?: string;
+  action?: string;
+  asset?: string;
   content: string;
   score: number;
+}
+
+// 知识检索的筛选维度（对标后端 db.KnowledgeFilter）。每个维度可选，留空即不筛。
+export interface KnowledgeFilter {
+  query?: string;
+  categories?: string[];
+  polarity?: string[];
+  verified?: boolean;
+  source?: string[];
+  tags?: string[];
+  component?: string;
+  cve?: string;
+  language?: string;
+  action?: string;
+  asset?: string;
+  top_k?: number;
 }
 
 export interface FindingPoC {
@@ -1549,6 +1655,12 @@ export interface Settings {
   // worker/主 agent/对话)由 noa 接管上下文压缩,取代内置 compaction;每 run 读一次,对
   // 之后启动的 run 生效。
   noa_compaction?: boolean;
+  // 知识库预查 / Skill 预查(默认关)。开启后 worker 开跑前按意图自动检索知识库 /
+  // 在可见 skill 中点名,把参考块注入系统提示。
+  knowledge_preflight_enabled?: boolean;
+  knowledge_preflight_top_k?: number;
+  skill_preflight_enabled?: boolean;
+  skill_preflight_top_k?: number;
   asset_auto_discovery_enabled?: boolean; // 新建任务时自动调用 FOFA/IP.THC 并扩展同域授权范围，默认开
   xss_custom_payload?: string;
   xss_auto_inject_enabled?: boolean;
@@ -2791,4 +2903,26 @@ export interface Credential {
   verified: boolean;
   created_at: string;
   task_id?: number;
+}
+
+// ---- 受管暂存（stage）：向目标投递工具/载荷的一次性文件区 ----
+export interface StageEntry {
+  token: string;
+  name: string;
+  size: number;
+  url: string;
+  expires_at: string;
+  one_shot: boolean;
+  task_id?: string;
+  hits: number;
+  bytes_served: number;
+  created_at: string;
+}
+
+export interface StageStats {
+  entries: number;
+  bytes: number;
+  expired: number;
+  downloaded: number;
+  one_shot: number;
 }

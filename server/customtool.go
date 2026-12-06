@@ -183,13 +183,33 @@ func (s *Server) pgTestCustomTool(w http.ResponseWriter, r *http.Request) {
 const settingPythonInterp = "python_interpreter"
 
 // detectPython finds a python interpreter absolute path (python3 preferred).
+//
+// On Windows the "python3" name is often a Microsoft Store app-execution
+// alias: a stub that prints "Python was not found" and exits 9009 without ever
+// running an interpreter. Preferring it makes every python-backed tool fail
+// even though a working interpreter sits next to it on PATH, so each candidate
+// is probed with a trivial script before it is accepted.
 func detectPython() string {
 	for _, c := range []string{"python3", "python"} {
-		if p, err := exec.LookPath(c); err == nil {
-			return p
+		p, err := exec.LookPath(c)
+		if err != nil {
+			continue
 		}
+		if !pythonUsable(p) {
+			continue
+		}
+		return p
 	}
 	return ""
+}
+
+// pythonUsable reports whether the interpreter at path actually runs code.
+// A missing interpreter and a Store stub both fail here; a real one exits 0.
+func pythonUsable(path string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "-c", "import sys; sys.stdout.write('ok')").CombinedOutput()
+	return err == nil && strings.Contains(string(out), "ok")
 }
 
 // pythonInterpreter resolves the interpreter: user-set > stored auto-detect > live

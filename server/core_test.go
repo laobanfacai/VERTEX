@@ -23,6 +23,15 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer m.Close()
+	// The new task must be admitted immediately — a queued task never seeds its
+	// goal nodes, so the assertion below would time out. The concurrency cap is
+	// on by default since commit 3f0523a, and a test database that still holds
+	// tasks from an earlier package (db) would occupy every slot and push this
+	// task into the FIFO queue. Take the cap out of the picture.
+	defer restoreConcurrencySetting(t, m)()
+	if err := m.SetConcurrency(false, defaultConcurrencyLimit); err != nil {
+		t.Fatal(err)
+	}
 	td := t.TempDir()
 	s := New(context.Background(), m, td, td, td)
 	h := s.Handler()

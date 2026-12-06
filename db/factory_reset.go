@@ -57,6 +57,12 @@ func FactoryReset(ctx context.Context, dsn string, removeFiles func() error) err
 	for _, match := range regexp.MustCompile(`(?i)CREATE TABLE IF NOT EXISTS\s+(\w+)`).FindAllStringSubmatch(schemaSQL, -1) {
 		known[match[1]] = true
 	}
+	// 部分表由 Go 代码按需创建（CREATE TABLE IF NOT EXISTS 写在各自的 .go 里，
+	// 不在 schema.sql 中），同样属于本项目，清除时必须一并处理，否则会因
+	// “数据库包含非本项目的数据表”被误判而拒绝清除。
+	for name := range auxTableSet() {
+		known[name] = true
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename`)
 	if err != nil {
 		return err
