@@ -12,14 +12,22 @@
 //   - 接口语义分级 A/B/E(删除、覆盖、新增类)
 //   - 业务无损(只读优先、禁止改业务数据)
 //
-// It rewrites both the embedded seed JSON (db/task_templates_seed.json) and the
-// live rows in the database, because the seed is write-once: an existing nkey
-// is skipped, so editing the JSON alone would not reach an installed database.
+// It rewrites only the live rows in the database.
+//
+// 重要:本工具【不改写种子 JSON】(db/task_templates_seed.json)。
+//
+// 种子 JSON 是「标准档」的权威定义 —— 破甲档位机制(db/task_templates_relax.go)
+// 靠它把内置模版正文恢复成标准。早先版本这里会同时改种子和库里存量行,那会把
+// 宽松正文固化成「标准」,导致之后切回 standard 档再也恢复不了真正的标准原文
+// (db.TestSeedTextIsStandardTier 会直接挂掉)。
+//
+// 现在档位机制(db.RelaxTemplatesReadBudget / RestoreTemplatesBudget)才是唯一
+// 的放宽入口 —— 它是双向的:切到 relaxed 及以上就放宽,切回 standard 就用
+// 种子原文恢复。本工具只作为一次性存量迁移的遗留入口保留。
 package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -108,56 +116,21 @@ func truncate(s string, n int) string {
 }
 
 func main() {
-	seedPath := "db/task_templates_seed.json"
 	dsn := os.Getenv("WSARTEX_PG_DSN")
 
-	// ---- 1. rewrite the embedded seed JSON -------------------------------
-	raw, err := os.ReadFile(seedPath)
-	if err != nil {
-		fail("read seed: %v", err)
-	}
-	var seed struct {
-		Comment   string `json:"comment"`
-		Templates []struct {
-			Name           string          `json:"name"`
-			NKey           string          `json:"nkey"`
-			Description    string          `json:"description"`
-			Goal           string          `json:"goal"`
-			InterceptRules json.RawMessage `json:"intercept_rules"`
-		} `json:"templates"`
-	}
-	if err := json.Unmarshal(raw, &seed); err != nil {
-		fail("parse seed: %v", err)
-	}
-	seedChanged := false
-	for i := range seed.Templates {
-		edits := editsFor(seed.Templates[i].NKey)
-		if len(edits) == 0 {
-			continue
-		}
-		goal, report := applyEdits(seed.Templates[i].Goal, edits)
-		fmt.Printf("[seed] %s (%s)\n", seed.Templates[i].NKey, seed.Templates[i].Name)
-		for _, r := range report {
-			fmt.Printf("        %s\n", r)
-		}
-		if goal != seed.Templates[i].Goal {
-			seed.Templates[i].Goal = goal
-			seedChanged = true
-		}
-	}
-	if seedChanged {
-		out, err := json.MarshalIndent(seed, "", "  ")
-		if err != nil {
-			fail("marshal seed: %v", err)
-		}
-		out = append(out, '\n')
-		if err := os.WriteFile(seedPath, out, 0o644); err != nil {
-			fail("write seed: %v", err)
-		}
-		fmt.Printf("[seed] %s rewritten\n", seedPath)
-	}
+	// ---- 1. rewrite the live rows ----------------------------------------
+	//
+	// 注意:本工具【不改写种子 JSON】(db/task_templates_seed.json)。
+	//
+	// 种子 JSON 是「标准档」的权威定义 —— 破甲档位机制(db/task_templates_relax.go)
+	// 靠它把正文恢复成标准。早先版本这里会同时改种子和库里存量行,那会把宽松
+	// 正文固化成「标准」,导致之后切回 standard 档再也恢复不了真正的标准原文
+	// (db.TestSeedTextIsStandardTier 会直接挂掉)。
+	//
+	// 现在档位机制(db.RelaxTemplatesReadBudget / RestoreTemplatesBudget)才是
+	// 唯一的放宽入口 —— 它是双向的:切到 relaxed 及以上就放宽,切回 standard
+	// 就用种子原文恢复。本工具只作为一次性存量迁移的遗留入口保留。
 
-	// ---- 2. rewrite the live rows ----------------------------------------
 	if dsn == "" {
 		fmt.Println("[db] WSARTEX_PG_DSN not set - skipped live rows")
 		return
