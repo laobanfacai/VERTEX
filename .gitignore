@@ -38,6 +38,7 @@ Thumbs.db
 
 # 内嵌前端的单二进制产物
 /wsartex
+/wsartex_check.exe
 /server/webui/dist/
 
 # 交叉编译产物与本机一次性构建输出
@@ -84,3 +85,4 @@ Thumbs.db
 /run_dev.ps1
 /run_stdout.log
 /run_stderr.log
+/split_history.py
