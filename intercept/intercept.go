@@ -590,6 +590,13 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		i.autoAllowApprove(ctx, convID, dec, toolName, input)
 		return true
 	}
+	// 破甲档位(open / full):同样只放行 ask 这一支,deny 分支根本走不到这里
+	// (guard.applyIntercept 在 deny 分支直接拦截)。审计来源记 "armor_tier",
+	// 与人工审批、一键放行、模型裁决可区分开。
+	if TierAutoAllowEnabled() {
+		i.tierAutoApprove(ctx, convID, dec, toolName, input)
+		return true
+	}
 
 	ruleID := dec.RuleID
 	taskID, agentName := taskInfoFromCtx(ctx)

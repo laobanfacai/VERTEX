@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"wsartex/agent"
 	"wsartex/db"
 )
 
@@ -22,11 +23,21 @@ const (
 
 // constraintInjectPlanner / constraintInjectWorker 报告是否把操作约束注入对应 agent 的
 // 系统提示(默认开)。作为 resolver 传给 planner/worker,每轮读 → 改开关即时生效。
+//
+// 破甲档位(open / full)会强制关闭注入:档位解除的是【限制】,而任务级操作约束
+// 就是一种限制(allow/deny 清单)。硬边界(范围控制 / 写侧红线)不受影响 —— 那些
+// 不走这条注入路径。
 func (s *Server) constraintInjectPlanner() bool {
+	if agent.ArmorTierSkipsConstraints(agent.ActiveArmorTier()) {
+		return false
+	}
 	return s.m.pg.GetBool(settingConstraintsInjectPlanner, true)
 }
 
 func (s *Server) constraintInjectWorker() bool {
+	if agent.ArmorTierSkipsConstraints(agent.ActiveArmorTier()) {
+		return false
+	}
 	return s.m.pg.GetBool(settingConstraintsInjectWorker, true)
 }
 

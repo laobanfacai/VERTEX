@@ -1552,7 +1552,12 @@ func skillRelPath(file string) (string, string) {
 	}
 	// 4. Normalize and final safety re-check after Clean.
 	//    filepath.Clean removes redundant separators and resolves single dots.
-	clean := filepath.Clean(file)
+	//    Clean works on the OS separator, so on Windows it would rewrite the
+	//    caller's "/" into "\". Skill paths are part of the API contract
+	//    (frontend tree keys, archive entries) and are always POSIX-style, so
+	//    clean on the slash form and keep the separator stable across
+	//    platforms. filepath.Join below still resolves them against the root.
+	clean := path.Clean(file)
 	if clean == "." || filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
 		return "", "invalid path"
 	}

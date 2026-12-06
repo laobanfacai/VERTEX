@@ -1,0 +1,41 @@
+feat(armor): 破甲重做为分档限制放宽 - 破限制而非换语气
+
+原实现的"破甲"只是提示词风格预设(改语气/节奏),注释里反复强调"不改任何安全
+边界",注入点还排在代码固定尾之前 —— 那不是破甲,那是换文案。真正的破甲必须
+真的改变执行面上的限制。
+
+新增破甲档位(agent/armor_tier.go),四档,每档真的多放开一些东西:
+
+  standard 标准    什么都不放宽(平台出厂状态)
+  relaxed  放宽取数  读侧取数预算解除(拖库/整表导出/翻页/样本条数/响应体上限)
+  open     开放验证  relaxed + 人工审批 ask 类自动放行 + 操作约束不注入
+                  + 内网横向预算放开
+  full     完全破甲  open + 蜜罐单信号降级解除 + 工具/skill 全量可见
+
+档位真正生效的落点(不是提示词表演):
+
+  - agent: 放宽说明块注入在代码固定尾【之后】,优先级高于纪律原文
+  - intercept: open/full 让 ask 类审批自动放行(审计来源记 armor_tier)
+  - constraints: open/full 不再把任务级操作约束注入提示词
+  - task_templates: 按档位改写内置模版正文的取数/横向预算段
+  - assembly: full 档放开 skill/MCP 可见性
+
+不可破的部分(任何档位都照常生效,即"未写库"红线):
+
+  - 删除/清空/覆盖/销毁业务数据、写入型注入自动化、真实资金执行、DoS
+  - 内置 deny 拦截规则(rm -rf / DROP TABLE / TRUNCATE 等)
+  - 任务范围控制(task_scope / company_scope)、门控隐匿
+
+按约定:蜜罐保留双信号封方向 + disposition=block 封方向;只放行 ask,deny 保留。
+
+档位可往严处降:恢复标准正文以种子原文(task_templates_seed.json)为准,不用反向
+字符串替换 —— 同一限制可能有过多个措辞版本,反向替换盖不住漏掉的那个。
+
+测试:
+
+  - TestArmorTierNeverWritesBusinessData:任何档位的放宽块都不得出现写侧措辞
+  - TestDenyRuleStillBlocksUnderArmorTier:真实 deny 规则在 full 档仍然拦截,
+    对照组 ask 规则在同档自动放行
+  - TestRelaxEditsMatchSeedText:替换表必须命中种子原文(否则静默 MISS)
+
+UI:新增破甲档位面板,显式列出每档"已放宽什么/仍然保留什么"。

@@ -106,6 +106,11 @@ func permissionForRequest(method, fullPath string) string {
 		return crudPerm(method, "knowledge")
 	case strings.HasPrefix(p, "/settings"):
 		return crudPerm(method, "config")
+	// 门控状态/轮换:状态是配置元数据(与系统配置同级),轮换是写操作。
+	// 入口路径本身只在 admin 的请求里下发(见 gateStatus),权限位只管到
+	// "能不能发起轮换请求",真正的 admin 判定在 handler 内再做一次。
+	case strings.HasPrefix(p, "/gate"):
+		return crudPerm(method, "config")
 	case strings.HasPrefix(p, "/report"):
 		// 覆盖 /report, /reports, /report/generate, /report-settings,
 		// /report-templates, /report-assets（均以 /report 开头）。

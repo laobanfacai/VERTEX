@@ -77,6 +77,30 @@ func TestConfigStores(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Exec(`DELETE FROM llm_profiles WHERE id=$1`, pid)
+	// SetActiveProfile demotes whatever was active before, and the cleanup
+	// below deletes the new active profile — so the previous default would be
+	// gone from the shared database for every later test. Remember it and put
+	// it back afterwards.
+	previous, err := d.ActiveProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if previous != nil {
+		// d.Close() (deferred) runs before t.Cleanup callbacks, so the handle is
+		// already closed here — reopen a short-lived one to restore the default.
+		t.Cleanup(func() {
+			dsn, _, err := DSN()
+			if err != nil {
+				return
+			}
+			conn, err := Open(dsn)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_ = conn.SetActiveProfile(previous.ID)
+		})
+	}
 	if err := d.SetActiveProfile(pid); err != nil {
 		t.Fatal(err)
 	}

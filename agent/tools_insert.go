@@ -738,6 +738,9 @@ func (t *ToolSet) AllDomainTools() []actool.CoreTool {
 	seen := map[string]bool{}
 	var out []actool.CoreTool
 	all := append(append(t.MainAgentTools(), t.PlannerTools()...), t.WorkerTools()...)
+	// 知识整理工具：只有「知识整理」agent 会绑它们（tools 表按 agent 过滤），
+	// 但必须进 registry —— 自定义 agent 的工具集来自 domainReg 注入。
+	all = append(all, t.curatorTools()...)
 	for _, tool := range all {
 		if !seen[tool.Name()] {
 			seen[tool.Name()] = true

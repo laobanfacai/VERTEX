@@ -76,6 +76,7 @@ import type {
   Personnel,
   KnowledgeDoc,
   KnowledgeHit,
+  KnowledgeFilter,
   KnowledgeConfig,
   KnowledgeLog,
   VulnIntelStatus,
@@ -167,8 +168,14 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   AttackGraphResult,
+  ArmorPresetPayload,
+  ArmorTierPayload,
+  CustomArmorPreset,
   C2Client,
   C2Task,
+  StageEntry,
+  StageStats,
+  GateStatus,
   CodeSource,
   ProxySub,
   ProxyNode,
@@ -736,6 +743,50 @@ export const api = {
   c2SendTask: (clientId: string, command: string, args: string[] = [], timeoutSec = 0) =>
     post<C2Task>("/c2/tasks", { client_id: clientId, command, args, timeout_sec: timeoutSec }),
   c2RemoveClient: (id: string) => del<{ removed: string }>(`/c2/clients/${encodeURIComponent(id)}`),
+  // ---- 受管暂存（stage）----
+  stageEntries: (taskId = "") =>
+    get<{ entries: StageEntry[] }>(
+      `/stage${taskId ? `?task_id=${encodeURIComponent(taskId)}` : ""}`,
+    ).then((r) => arr(r.entries)),
+  stageStats: () => get<StageStats>("/stage/stats"),
+  stageDelete: (token: string) => del<{ deleted: string }>(`/stage/${encodeURIComponent(token)}`),
+  stageCreate: (input: {
+    path?: string;
+    name?: string;
+    content_base64?: string;
+    ttl_minutes?: number;
+    one_shot?: boolean;
+    task_id?: string;
+  }) => post<StageEntry>("/stage", input),
+  // ---- 伪装门控(gate)----
+  // 状态里没有口令字段;入口路径只有 admin 拿得到。
+  gateStatus: () => get<GateStatus>("/gate/status"),
+  gateRotate: () => post<{ ok: boolean; path: string; notice: string }>("/gate/rotate"),
+  // ---- 破甲预设（方法论风格切换；不改变审批/拦截/范围边界）----
+  armorPresets: () => get<ArmorPresetPayload>("/armor/presets"),
+  selectArmorPreset: (id: string) => post<{ active: string }>("/armor/presets/active", { id }),
+  createArmorPreset: (input: {
+    name: string;
+    summary?: string;
+    description?: string;
+    tags?: string[];
+    prompt?: Record<string, string>;
+  }) => post<CustomArmorPreset>("/armor/presets", input),
+  updateArmorPreset: (
+    id: string,
+    input: {
+      name?: string;
+      summary?: string;
+      description?: string;
+      tags?: string[];
+      prompt?: Record<string, string>;
+    },
+  ) => patch<CustomArmorPreset>(`/armor/presets/${encodeURIComponent(id)}`, input),
+  deleteArmorPreset: (id: string) =>
+    del<{ deleted: string; active: string }>(`/armor/presets/${encodeURIComponent(id)}`),
+  // ---- 破甲档位（破限制：取数预算 / 人工审批 / 操作约束 / 内网横向 / 蜜罐降级）----
+  armorTiers: () => get<ArmorTierPayload>("/armor/tiers"),
+  selectArmorTier: (id: string) => post<ArmorTierPayload>("/armor/tiers/active", { id }),
   taskFileRead: (id: string, path: string) =>
     get<WorkspaceFile>(`/tasks/${id}/files/read?path=${encodeURIComponent(path)}`),
   taskFilePreview: async (id: string, path: string) => {
@@ -1448,6 +1499,8 @@ export const api = {
   knowledgeCategories: (task = 0) => get<string[]>(`/knowledge/categories?task=${task}`).then(arr),
   knowledgeSearch: (query: string, taskId = 0, topK = 5) =>
     post<{ mode: string; hits: KnowledgeHit[] }>("/knowledge/search", { query, task_id: taskId, top_k: topK }),
+  knowledgeSearchFiltered: (filter: KnowledgeFilter, taskId = 0) =>
+    post<{ mode: string; hits: KnowledgeHit[] }>("/knowledge/search", { ...filter, task_id: taskId }),
   knowledgeLogs: () => get<KnowledgeLog[]>("/knowledge/logs").then(arr),
   knowledgeConfig: () => get<KnowledgeConfig>("/knowledge/config"),
   vulnIntelStatus: () => get<VulnIntelStatus>("/vulnintel/status"),
@@ -2115,6 +2168,28 @@ export const api = {
   deleteSession: (id: string) => del<{ ok: boolean }>(`/sessions/${encodeURIComponent(id)}`),
   tunnels: (taskId?: string) => get<{ items: TunnelInfo[] }>(`/tunnels${taskQuery(taskId)}`).then((r) => arr(r?.items)),
   teardownTunnel: (id: string) => post<{ ok: boolean }>(`/tunnels/${encodeURIComponent(id)}/teardown`),
+  // 建隧道:与 agent 的 tunnel_deploy 工具同一后端实现(同样的适配器选型、
+  // RoE 范围校验与失败回滚)。
+  createTunnel: (input: {
+    session_id: number;
+    kind: "socks" | "portfwd";
+    target?: string;
+    adapter?: "auto" | "chisel" | "suo5";
+    task_id?: number;
+  }) =>
+    post<{
+      tunnel_id: number;
+      kind: string;
+      adapter: string;
+      state: string;
+      socks_addr?: string;
+      socks_url?: string;
+      forward_addr?: string;
+      forward_to?: string;
+      payload_url?: string;
+      roe_warning?: string;
+      note?: string;
+    }>("/tunnels", input),
   // 凭据台账：VERTEX 用内网资产(RFC1918)口径的脱敏凭据(secret 不下发)，
   // 按企业而非任务过滤；映射成作战页 Credential 形状，任务过滤在此口径下为空操作。
   credentials: (_taskId?: string): Promise<Credential[]> =>

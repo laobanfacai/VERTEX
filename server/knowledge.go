@@ -65,11 +65,20 @@ func (s *Server) getKnowledge(w http.ResponseWriter, r *http.Request) {
 }
 
 type knowledgeDocBody struct {
-	Scope    string `json:"scope"`
-	TaskID   int64  `json:"task_id"`
-	Category string `json:"category"`
-	Title    string `json:"title"`
-	Content  string `json:"content"`
+	Scope     string `json:"scope"`
+	TaskID    int64  `json:"task_id"`
+	Category  string `json:"category"`
+	Title     string `json:"title"`
+	Content   string `json:"content"`
+	Polarity  string `json:"polarity"`
+	Verified  bool   `json:"verified"`
+	CVE       string `json:"cve"`
+	SourceURL string `json:"source_url"`
+	Component string `json:"component"`
+	Language  string `json:"language"`
+	Tags      string `json:"tags"`
+	Action    string `json:"action"`
+	Asset     string `json:"asset"`
 }
 
 // POST /api/knowledge
@@ -83,7 +92,11 @@ func (s *Server) createKnowledge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "标题不能为空")
 		return
 	}
-	doc := &db.KnowledgeDoc{Scope: b.Scope, Category: b.Category, Title: b.Title, Content: b.Content, Source: "manual"}
+	doc := &db.KnowledgeDoc{
+		Scope: b.Scope, Category: b.Category, Title: b.Title, Content: b.Content, Source: "manual",
+		Polarity: b.Polarity, Verified: b.Verified, CVE: b.CVE, SourceURL: b.SourceURL,
+		Component: b.Component, Language: b.Language, Tags: b.Tags, Action: b.Action, Asset: b.Asset,
+	}
 	if b.Scope == "task" && b.TaskID > 0 {
 		doc.TaskID = &b.TaskID
 	}
@@ -105,7 +118,10 @@ func (s *Server) updateKnowledge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "请求格式错误")
 		return
 	}
-	if err := s.m.pg.UpdateKnowledgeDoc(id, b.Category, b.Title, b.Content); err != nil {
+	if err := s.m.pg.UpdateKnowledgeDocMeta(id, &db.KnowledgeDoc{
+		Category: b.Category, Title: b.Title, Content: b.Content,
+		Component: b.Component, Language: b.Language, Tags: b.Tags, Action: b.Action, Asset: b.Asset,
+	}); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -195,18 +211,37 @@ func (s *Server) knowledgeCategories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, cats)
 }
 
-// POST /api/knowledge/search {query, task_id, top_k} — preview retrieval from the UI.
+// POST /api/knowledge/search {query, task_id, top_k, ...filters} — preview retrieval
+// from the UI. The filter fields mirror db.KnowledgeFilter (categories/polarity/
+// verified/source/tags/component/cve/language/action/asset).
 func (s *Server) searchKnowledge(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		Query  string `json:"query"`
-		TaskID int64  `json:"task_id"`
-		TopK   int    `json:"top_k"`
+		Query      string   `json:"query"`
+		TaskID     int64    `json:"task_id"`
+		TopK       int      `json:"top_k"`
+		Categories []string `json:"categories"`
+		Polarity   []string `json:"polarity"`
+		Verified   *bool    `json:"verified"`
+		Source     []string `json:"source"`
+		Tags       []string `json:"tags"`
+		Component  string   `json:"component"`
+		CVE        string   `json:"cve"`
+		Language   string   `json:"language"`
+		Action     string   `json:"action"`
+		Asset      string   `json:"asset"`
 	}
 	if err := decode(r, &b); err != nil {
 		writeErr(w, 400, "请求格式错误")
 		return
 	}
-	hits, mode, err := s.kb().SearchAndLog(s.ctx, b.Query, b.TaskID, b.TopK, "手动检索")
+	f := db.KnowledgeFilter{
+		Query: b.Query, TopK: b.TopK,
+		Categories: b.Categories, Polarity: b.Polarity, Verified: b.Verified,
+		Source: b.Source, Tags: b.Tags,
+		Component: b.Component, CVE: b.CVE, Language: b.Language,
+		Action: b.Action, Asset: b.Asset,
+	}
+	hits, mode, err := s.kb().SearchAndLogFiltered(s.ctx, b.Query, b.TaskID, f, "手动检索")
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

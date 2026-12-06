@@ -27,6 +27,11 @@ type KnowledgeDoc struct {
 	LastUsed  *time.Time `json:"last_used_at,omitempty"`
 	CVE       string     `json:"cve,omitempty"`
 	SourceURL string     `json:"source_url,omitempty"`
+	Component string     `json:"component,omitempty"` // 组件/产品名（nginx/log4j…）
+	Language  string     `json:"language,omitempty"`  // 目标语言/技术栈
+	Tags      string     `json:"tags,omitempty"`      // 逗号分隔标签
+	Action    string     `json:"action,omitempty"`    // 关联行动/项目名
+	Asset     string     `json:"asset,omitempty"`     // 关联资产目标
 	FileName  string     `json:"file_name,omitempty"`
 	Bytes     int64      `json:"bytes"`
 	Indexed   bool       `json:"indexed"`
@@ -47,14 +52,106 @@ type KnowledgeConfig struct {
 
 // KnowledgeHit is one retrieved chunk (or doc, in keyword mode).
 type KnowledgeHit struct {
-	DocID    int64   `json:"doc_id"`
-	Title    string  `json:"title"`
-	Category string  `json:"category"`
-	Scope    string  `json:"scope"`
-	Polarity string  `json:"polarity"` // positive(弹药) | negative(踩坑)
-	Verified bool    `json:"verified"`
-	Content  string  `json:"content"` // the matching chunk (or doc excerpt)
-	Score    float64 `json:"score"`   // cosine similarity (semantic) or lexical rank
+	DocID     int64   `json:"doc_id"`
+	Title     string  `json:"title"`
+	Category  string  `json:"category"`
+	Scope     string  `json:"scope"`
+	Polarity  string  `json:"polarity"` // positive(弹药) | negative(踩坑)
+	Verified  bool    `json:"verified"`
+	Component string  `json:"component,omitempty"`
+	Language  string  `json:"language,omitempty"`
+	CVE       string  `json:"cve,omitempty"`
+	Tags      string  `json:"tags,omitempty"`
+	Action    string  `json:"action,omitempty"`
+	Asset     string  `json:"asset,omitempty"`
+	Content   string  `json:"content"` // the matching chunk (or doc excerpt)
+	Score     float64 `json:"score"`   // cosine similarity (semantic) or lexical rank
+}
+
+// KnowledgeFilter narrows a knowledge search along the dimensions the corpus
+// actually carries. Every field is optional: the zero value means "no filter
+// on this dimension", so callers can build one incrementally.
+//
+// It mirrors the option set of the reference corpus (Laowei's SearchOptions):
+// categories/type/verified/tags/component/CVE/action/asset/language/source/
+// polarity plus the result cap. Dimensions the local corpus does not carry
+// (language, action, asset) are stored as empty strings and simply match
+// nothing when a caller filters on them — that is why a filtered search may
+// legitimately return nothing rather than silently ignoring the filter.
+type KnowledgeFilter struct {
+	// Query is the free-text term. Empty means "match all documents" (a
+	// pure browse over the filter dimensions).
+	Query string
+	// Categories restricts to these categories (OR within the list).
+	Categories []string
+	// Polarity restricts to "positive" (弹药) and/or "negative" (踩坑).
+	// Empty means both.
+	Polarity []string
+	// Verified: nil = don't care; true = only verified; false = only unverified.
+	Verified *bool
+	// Source restricts to a source kind (manual/upload/migrated/agent/finding).
+	Source []string
+	// Tags matches documents carrying ANY of these tags.
+	Tags []string
+	// Component matches the component/product name (exact, case-insensitive).
+	Component string
+	// CVE matches the CVE id (exact, case-insensitive).
+	CVE string
+	// Language matches the target language/stack (exact, case-insensitive).
+	Language string
+	// Action matches the related action/project name (exact, case-insensitive).
+	Action string
+	// Asset matches the related asset target (exact, case-insensitive).
+	Asset string
+	// TopK caps the number of hits. <=0 means the caller's default.
+	TopK int
+}
+
+// Normalized returns a copy with trimmed, de-duplicated list fields so the SQL
+// builder sees stable input (and so "a", "a" doesn't produce two placeholders).
+func (f KnowledgeFilter) Normalized() KnowledgeFilter {
+	out := f
+	out.Query = strings.TrimSpace(f.Query)
+	out.Component = strings.TrimSpace(f.Component)
+	out.CVE = strings.TrimSpace(f.CVE)
+	out.Language = strings.TrimSpace(f.Language)
+	out.Action = strings.TrimSpace(f.Action)
+	out.Asset = strings.TrimSpace(f.Asset)
+	out.Categories = dedupNonEmpty(f.Categories)
+	out.Polarity = dedupNonEmpty(f.Polarity)
+	out.Source = dedupNonEmpty(f.Source)
+	out.Tags = dedupNonEmpty(f.Tags)
+	return out
+}
+
+func dedupNonEmpty(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// HasDimension reports whether the filter carries any narrowing dimension
+// besides the free-text query — i.e. whether a browse with an empty query
+// could return anything meaningful.
+func (f KnowledgeFilter) HasDimension() bool {
+	n := f.Normalized()
+	return len(n.Categories) > 0 || len(n.Polarity) > 0 || n.Verified != nil ||
+		len(n.Source) > 0 || len(n.Tags) > 0 || n.Component != "" || n.CVE != "" ||
+		n.Language != "" || n.Action != "" || n.Asset != ""
 }
 
 // KnowledgeChunkInsert is one chunk + its embedding to persist.
@@ -150,11 +247,34 @@ func (d *DB) AddKnowledgeDoc(doc *KnowledgeDoc) (int64, error) {
 		polarity = "positive"
 	}
 	var id int64
-	err := d.QueryRow(`INSERT INTO knowledge_docs (scope, task_id, category, title, content, source, file_name, bytes, polarity, verified, cve, source_url)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+	err := d.QueryRow(`INSERT INTO knowledge_docs (scope, task_id, category, title, content, source, file_name, bytes, polarity, verified, cve, source_url, component, language, tags, action, asset)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
 		scope, tid, strings.TrimSpace(doc.Category), strings.TrimSpace(doc.Title), doc.Content, source, doc.FileName, bytes,
-		polarity, doc.Verified, strings.TrimSpace(doc.CVE), strings.TrimSpace(doc.SourceURL)).Scan(&id)
+		polarity, doc.Verified, strings.TrimSpace(doc.CVE), strings.TrimSpace(doc.SourceURL),
+		strings.TrimSpace(doc.Component), strings.TrimSpace(doc.Language), normalizeTags(doc.Tags),
+		strings.TrimSpace(doc.Action), strings.TrimSpace(doc.Asset)).Scan(&id)
 	return id, err
+}
+
+// normalizeTags trims a comma-separated tag list, drops empties and duplicates
+// while preserving the original order. The stored form is what the tag filter
+// anchors on ("...,"||tag||",..."), so it must stay comma-separated.
+func normalizeTags(in string) string {
+	if strings.TrimSpace(in) == "" {
+		return ""
+	}
+	parts := strings.Split(in, ",")
+	out := make([]string, 0, len(parts))
+	seen := map[string]bool{}
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return strings.Join(out, ",")
 }
 
 // BumpKnowledgeHits increments hit_count and stamps last_used_at for the docs that
@@ -182,13 +302,56 @@ func (d *DB) UpdateKnowledgeDoc(id int64, category, title, content string) error
 	return err
 }
 
+// UpdateKnowledgeDocMeta updates a doc's searchable dimensions (category /
+// title / content plus the component/language/tags/action/asset axes). The
+// content change invalidates the vector index, so indexed is reset — the same
+// contract as UpdateKnowledgeDoc.
+func (d *DB) UpdateKnowledgeDocMeta(id int64, doc *KnowledgeDoc) error {
+	if doc == nil {
+		return fmt.Errorf("nil knowledge doc")
+	}
+	_, err := d.Exec(`UPDATE knowledge_docs SET
+		category=$2, title=$3, content=$4, bytes=$5,
+		component=$6, language=$7, tags=$8, action=$9, asset=$10,
+		indexed=false, updated_at=now() WHERE id=$1`,
+		id, strings.TrimSpace(doc.Category), strings.TrimSpace(doc.Title), doc.Content, int64(len(doc.Content)),
+		strings.TrimSpace(doc.Component), strings.TrimSpace(doc.Language), normalizeTags(doc.Tags),
+		strings.TrimSpace(doc.Action), strings.TrimSpace(doc.Asset))
+	return err
+}
+
+// UpdateKnowledgeDocCurator applies a full curator edit: content + the
+// classification axes (category / polarity / verified / cve / component /
+// language / tags / action / asset). Polarity is normalised to
+// positive|negative; the content change invalidates the vector index, so
+// indexed is reset (same contract as the other update paths).
+func (d *DB) UpdateKnowledgeDocCurator(id int64, doc *KnowledgeDoc) error {
+	if doc == nil {
+		return fmt.Errorf("nil knowledge doc")
+	}
+	polarity := strings.TrimSpace(doc.Polarity)
+	if polarity != "negative" {
+		polarity = "positive"
+	}
+	_, err := d.Exec(`UPDATE knowledge_docs SET
+		category=$2, title=$3, content=$4, bytes=$5,
+		polarity=$6, verified=$7, cve=$8, source_url=$9,
+		component=$10, language=$11, tags=$12, action=$13, asset=$14,
+		indexed=false, updated_at=now() WHERE id=$1`,
+		id, strings.TrimSpace(doc.Category), strings.TrimSpace(doc.Title), doc.Content, int64(len(doc.Content)),
+		polarity, doc.Verified, strings.TrimSpace(doc.CVE), strings.TrimSpace(doc.SourceURL),
+		strings.TrimSpace(doc.Component), strings.TrimSpace(doc.Language), normalizeTags(doc.Tags),
+		strings.TrimSpace(doc.Action), strings.TrimSpace(doc.Asset))
+	return err
+}
+
 func (d *DB) GetKnowledgeDoc(id int64) (*KnowledgeDoc, error) {
 	var doc KnowledgeDoc
 	var tid sql.NullInt64
 	var lastUsed sql.NullTime
-	err := d.QueryRow(`SELECT id, scope, task_id, category, title, content, source, polarity, verified, hit_count, last_used_at, cve, source_url, file_name, bytes, indexed, created_at, updated_at
+	err := d.QueryRow(`SELECT id, scope, task_id, category, title, content, source, polarity, verified, hit_count, last_used_at, cve, source_url, component, language, tags, action, asset, file_name, bytes, indexed, created_at, updated_at
 		FROM knowledge_docs WHERE id=$1`, id).
-		Scan(&doc.ID, &doc.Scope, &tid, &doc.Category, &doc.Title, &doc.Content, &doc.Source, &doc.Polarity, &doc.Verified, &doc.HitCount, &lastUsed, &doc.CVE, &doc.SourceURL, &doc.FileName, &doc.Bytes, &doc.Indexed, &doc.CreatedAt, &doc.UpdatedAt)
+		Scan(&doc.ID, &doc.Scope, &tid, &doc.Category, &doc.Title, &doc.Content, &doc.Source, &doc.Polarity, &doc.Verified, &doc.HitCount, &lastUsed, &doc.CVE, &doc.SourceURL, &doc.Component, &doc.Language, &doc.Tags, &doc.Action, &doc.Asset, &doc.FileName, &doc.Bytes, &doc.Indexed, &doc.CreatedAt, &doc.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -210,6 +373,19 @@ func (d *DB) GetKnowledgeDoc(id int64) (*KnowledgeDoc, error) {
 // scope="task"+taskID → that task only; taskID>0 with empty scope → global + that
 // task (what an agent sees); otherwise all. Content is omitted (use GetKnowledgeDoc).
 func (d *DB) ListKnowledgeDocs(scope string, taskID int64) ([]*KnowledgeDoc, error) {
+	return d.listKnowledgeDocs(scope, taskID, "", 0)
+}
+
+// ListKnowledgeDocsFiltered returns docs matching the filter dimensions
+// (categories / polarity / verified / source / tags / component / CVE /
+// language / action / asset), scoped like ListKnowledgeDocs. limit<=0 means
+// no limit. Content is omitted (use GetKnowledgeDoc).
+func (d *DB) ListKnowledgeDocsFiltered(taskID int64, f KnowledgeFilter) ([]*KnowledgeDoc, error) {
+	return d.listKnowledgeDocs("", taskID, f.Normalized().Query, f.TopK)
+}
+
+// listKnowledgeDocs is the shared body of the two list entry points.
+func (d *DB) listKnowledgeDocs(scope string, taskID int64, q string, limit int) ([]*KnowledgeDoc, error) {
 	var where string
 	var args []any
 	switch {
@@ -222,9 +398,28 @@ func (d *DB) ListKnowledgeDocs(scope string, taskID int64) ([]*KnowledgeDoc, err
 		where = "WHERE scope='global' OR (scope='task' AND task_id=$1)"
 		args = append(args, taskID)
 	}
-	q := `SELECT id, scope, task_id, category, title, source, polarity, verified, hit_count, last_used_at, cve, source_url, file_name, bytes, indexed, created_at, updated_at
+	if f := (KnowledgeFilter{Query: q}); f.HasDimension() {
+		f = f.Normalized()
+		conds := knowledgeDimensionConds(f, "", func(v any) string {
+			args = append(args, v)
+			ph := "$" + strconv.Itoa(len(args))
+			return ph
+		})
+		if len(conds) > 0 {
+			clause := strings.Join(conds, " AND ")
+			if where == "" {
+				where = "WHERE " + clause
+			} else {
+				where += " AND " + clause
+			}
+		}
+	}
+	sqlQ := `SELECT id, scope, task_id, category, title, source, polarity, verified, hit_count, last_used_at, cve, source_url, component, language, tags, action, asset, file_name, bytes, indexed, created_at, updated_at
 		FROM knowledge_docs ` + where + ` ORDER BY scope, category, created_at DESC`
-	rows, err := d.Query(q, args...)
+	if limit > 0 {
+		sqlQ += ` LIMIT ` + strconv.Itoa(limit)
+	}
+	rows, err := d.Query(sqlQ, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +429,7 @@ func (d *DB) ListKnowledgeDocs(scope string, taskID int64) ([]*KnowledgeDoc, err
 		var doc KnowledgeDoc
 		var tid sql.NullInt64
 		var lastUsed sql.NullTime
-		if err := rows.Scan(&doc.ID, &doc.Scope, &tid, &doc.Category, &doc.Title, &doc.Source, &doc.Polarity, &doc.Verified, &doc.HitCount, &lastUsed, &doc.CVE, &doc.SourceURL, &doc.FileName, &doc.Bytes, &doc.Indexed, &doc.CreatedAt, &doc.UpdatedAt); err != nil {
+		if err := rows.Scan(&doc.ID, &doc.Scope, &tid, &doc.Category, &doc.Title, &doc.Source, &doc.Polarity, &doc.Verified, &doc.HitCount, &lastUsed, &doc.CVE, &doc.SourceURL, &doc.Component, &doc.Language, &doc.Tags, &doc.Action, &doc.Asset, &doc.FileName, &doc.Bytes, &doc.Indexed, &doc.CreatedAt, &doc.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if tid.Valid {
@@ -356,22 +551,20 @@ func (d *DB) ClearKnowledgeChunks() error {
 
 // SearchKnowledgeVector runs cosine similarity over chunks embedded with the given
 // model (rows from other models/dims are skipped — the model-swap safety valve),
-// scoped to global + the given task. Returns hits sorted by similarity desc.
-func (d *DB) SearchKnowledgeVector(queryVec []float32, model string, taskID int64, topK int) ([]KnowledgeHit, error) {
+// scoped to global + the given task and narrowed by the filter dimensions.
+// Returns hits sorted by similarity desc.
+func (d *DB) SearchKnowledgeVector(queryVec []float32, model string, taskID int64, f KnowledgeFilter) ([]KnowledgeHit, error) {
+	f = f.Normalized()
+	topK := f.TopK
 	if topK <= 0 {
 		topK = 5
 	}
-	scopeClause := "(dc.scope='global'"
-	args := []any{vecLiteral(queryVec), model}
-	if taskID > 0 {
-		scopeClause += " OR (dc.scope='task' AND dc.task_id=$3)"
-		args = append(args, taskID)
-	}
-	scopeClause += ")"
-	q := `SELECT dc.id, dc.title, dc.category, dc.scope, dc.polarity, dc.verified, kc.content,
+	where, args := knowledgeWhere(f, taskID, "dc")
+	args = append([]any{vecLiteral(queryVec), model}, args...)
+	q := `SELECT dc.id, dc.title, dc.category, dc.scope, dc.polarity, dc.verified, dc.component, dc.language, dc.cve, dc.tags, dc.action, dc.asset, kc.content,
 		1 - (kc.embedding <=> $1::vector) AS score
 		FROM knowledge_chunks kc JOIN knowledge_docs dc ON dc.id = kc.doc_id
-		WHERE kc.embed_model = $2 AND ` + scopeClause + `
+		WHERE kc.embed_model = $2 AND ` + where + `
 		ORDER BY kc.embedding <=> $1::vector
 		LIMIT ` + strconv.Itoa(topK)
 	rows, err := d.Query(q, args...)
@@ -383,23 +576,29 @@ func (d *DB) SearchKnowledgeVector(queryVec []float32, model string, taskID int6
 }
 
 // SearchKnowledgeKeyword is the no-embedder fallback: ILIKE over title/content/
-// category, scoped to global + the given task. Returns doc excerpts.
-func (d *DB) SearchKnowledgeKeyword(query string, taskID int64, topK int) ([]KnowledgeHit, error) {
+// category, scoped to global + the given task and narrowed by the filter
+// dimensions. Returns doc excerpts.
+func (d *DB) SearchKnowledgeKeyword(query string, taskID int64, f KnowledgeFilter) ([]KnowledgeHit, error) {
+	f = f.Normalized()
+	if f.Query == "" {
+		f.Query = query
+		f = f.Normalized()
+	}
+	topK := f.TopK
 	if topK <= 0 {
 		topK = 5
 	}
-	like := "%" + strings.TrimSpace(query) + "%"
-	scopeClause := "(scope='global'"
-	args := []any{like}
-	if taskID > 0 {
-		scopeClause += " OR (scope='task' AND task_id=$2)"
-		args = append(args, taskID)
+	where, args := knowledgeWhere(f, taskID, "")
+	// The lexical scorer needs the search term; when browsing by filter only
+	// (empty query) every row scores the same, so fall back to recency.
+	scoreExpr := "0.5"
+	if f.Query != "" {
+		scoreExpr = `(CASE WHEN title ILIKE $1 THEN 1.0 WHEN category ILIKE $1 THEN 0.8 ELSE 0.5 END)`
 	}
-	scopeClause += ")"
-	q := `SELECT id, title, category, scope, polarity, verified, LEFT(content, 1200) AS content,
-		(CASE WHEN title ILIKE $1 THEN 1.0 WHEN category ILIKE $1 THEN 0.8 ELSE 0.5 END) AS score
+	q := `SELECT id, title, category, scope, polarity, verified, component, language, cve, tags, action, asset, LEFT(content, 1200) AS content,
+		` + scoreExpr + ` AS score
 		FROM knowledge_docs
-		WHERE (title ILIKE $1 OR content ILIKE $1 OR category ILIKE $1) AND ` + scopeClause + `
+		WHERE ` + where + `
 		ORDER BY score DESC, updated_at DESC
 		LIMIT ` + strconv.Itoa(topK)
 	rows, err := d.Query(q, args...)
@@ -410,11 +609,128 @@ func (d *DB) SearchKnowledgeKeyword(query string, taskID int64, topK int) ([]Kno
 	return scanKnowledgeHits(rows)
 }
 
+// knowledgeWhere builds the shared WHERE clause for both search paths.
+// prefix is the table alias to qualify column names ("dc." for the vector
+// path, "" for the flat keyword path).
+//
+// Placeholder numbering is positional and must line up with the caller's
+// argument slice:
+//   - vector path: the caller has already bound $1 (vector) and $2 (model),
+//     so this builder starts at $3. It does NOT add a free-text condition —
+//     the vector similarity already is the text match, and an extra ILIKE
+//     would only throw away semantically-close rows.
+//   - keyword path: the caller has already bound $1 (the LIKE term), so this
+//     builder starts at $2.
+func knowledgeWhere(f KnowledgeFilter, taskID int64, prefix string) (string, []any) {
+	col := func(name string) string { return prefix + name }
+	var conds []string
+	var args []any
+	// Placeholder numbering must line up with the caller's argument slice:
+	//   - vector path ("dc"): the caller bound $1 (vector) + $2 (model) → start at $3.
+	//   - keyword path (""): $1 is the LIKE term, but only when a query exists.
+	//     With an empty query (filter-only browse) there is no $1 → start at $1.
+	next := 1
+	switch {
+	case prefix == "dc":
+		next = 3
+	case f.Query != "":
+		next = 2
+	}
+	bind := func(v any) string {
+		args = append(args, v)
+		ph := "$" + strconv.Itoa(next)
+		next++
+		return ph
+	}
+
+	// free text — keyword path only (the vector path matched on the embedding)
+	if prefix == "" && f.Query != "" {
+		conds = append(conds, "(title ILIKE $1 OR content ILIKE $1 OR category ILIKE $1)")
+	}
+	// scope: global + this task
+	scopeClause := "(" + col("scope") + "='global'"
+	if taskID > 0 {
+		scopeClause += " OR (" + col("scope") + "='task' AND " + col("task_id") + "=" + bind(taskID) + ")"
+	}
+	scopeClause += ")"
+	conds = append(conds, scopeClause)
+	conds = append(conds, knowledgeDimensionConds(f, prefix, bind)...)
+	return strings.Join(conds, " AND "), args
+}
+
+// knowledgeDimensionConds builds the filter-dimension conditions (categories /
+// polarity / verified / source / tags / component / CVE / language / action /
+// asset) and the scope condition, using the caller's placeholder binder.
+//
+// It is split out of knowledgeWhere so the list/browse path can reuse the
+// same dimension semantics with its own placeholder numbering.
+func knowledgeDimensionConds(f KnowledgeFilter, prefix string, bind func(any) string) []string {
+	col := func(name string) string { return prefix + name }
+	var conds []string
+	// categories (OR within the list)
+	if len(f.Categories) > 0 {
+		phs := make([]string, 0, len(f.Categories))
+		for _, c := range f.Categories {
+			phs = append(phs, col("category")+"="+bind(c))
+		}
+		conds = append(conds, "("+strings.Join(phs, " OR ")+")")
+	}
+	// polarity (OR within the list)
+	if len(f.Polarity) > 0 {
+		phs := make([]string, 0, len(f.Polarity))
+		for _, p := range f.Polarity {
+			phs = append(phs, col("polarity")+"="+bind(p))
+		}
+		conds = append(conds, "("+strings.Join(phs, " OR ")+")")
+	}
+	// verified
+	if f.Verified != nil {
+		conds = append(conds, col("verified")+"="+bind(*f.Verified))
+	}
+	// source (OR within the list)
+	if len(f.Source) > 0 {
+		phs := make([]string, 0, len(f.Source))
+		for _, s := range f.Source {
+			phs = append(phs, col("source")+"="+bind(s))
+		}
+		conds = append(conds, "("+strings.Join(phs, " OR ")+")")
+	}
+	// tags: match ANY of the listed tags. Tags are stored comma-separated, so
+	// the check is a substring match against the whole list, anchored on the
+	// separators so "sql" does not match "mysql".
+	if len(f.Tags) > 0 {
+		phs := make([]string, 0, len(f.Tags))
+		for _, t := range f.Tags {
+			t = strings.ReplaceAll(strings.TrimSpace(t), ",", " ")
+			phs = append(phs, "POSITION(','||"+bind(t)+"||',' IN ','||"+col("tags")+"||',') > 0")
+		}
+		conds = append(conds, "("+strings.Join(phs, " OR ")+")")
+	}
+	// exact-ish text dimensions (case-insensitive)
+	if f.Component != "" {
+		conds = append(conds, col("component")+" ILIKE "+bind(f.Component))
+	}
+	if f.CVE != "" {
+		conds = append(conds, col("cve")+" ILIKE "+bind(f.CVE))
+	}
+	if f.Language != "" {
+		conds = append(conds, col("language")+" ILIKE "+bind(f.Language))
+	}
+	if f.Action != "" {
+		conds = append(conds, col("action")+" ILIKE "+bind(f.Action))
+	}
+	if f.Asset != "" {
+		conds = append(conds, col("asset")+" ILIKE "+bind(f.Asset))
+	}
+	return conds
+}
+
 func scanKnowledgeHits(rows *sql.Rows) ([]KnowledgeHit, error) {
 	out := []KnowledgeHit{}
 	for rows.Next() {
 		var h KnowledgeHit
-		if err := rows.Scan(&h.DocID, &h.Title, &h.Category, &h.Scope, &h.Polarity, &h.Verified, &h.Content, &h.Score); err != nil {
+		if err := rows.Scan(&h.DocID, &h.Title, &h.Category, &h.Scope, &h.Polarity, &h.Verified,
+			&h.Component, &h.Language, &h.CVE, &h.Tags, &h.Action, &h.Asset, &h.Content, &h.Score); err != nil {
 			return nil, err
 		}
 		out = append(out, h)
