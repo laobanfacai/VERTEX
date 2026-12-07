@@ -23,6 +23,7 @@ sudo apt update && sudo apt install -y git curl build-essential python3 postgres
 # 4) 构建并运行（见 §6）
 python3 start.py          # 交互式一键；或按 §6 手动 / §7 交叉编译部署
 # 5) 军火库外部工具（start.py 不装）：见 §8，penelope 见 §8.1
+# 6) 上线为可用节点的三件套 MCP/Skills/LLM（§1–§8 只是空壳，这三件必做）：见 §9
 ```
 
 必备依赖：**Go 1.26.3**、**Node.js ≥20 + npm**、**PostgreSQL ≥16（推荐 18）+ pgvector**、**Python 3.8+**
@@ -267,17 +268,70 @@ python3 $DATADIR/tools/penelope.py --help | grep -q -- --mcp && echo "MCP ready"
 
 ---
 
-## 9. 代理栈（可选）
+## 9. 上线为「可用节点」三件套（MCP / Skills / LLM）— 必做
+
+> §1–§8 装完只能让 `/api/health` 返 `ok` 和 Web UI 出得来，**但那只是个空壳**：没有下面三件，
+> agent 无法探索、无法调工具、任务跑不起来。**全新部署一台可用节点，这三件必做**（一次踩过的坑：
+> 新机只做到 §8 就以为完工，实际 bin 空、无 nuclei-templates/mcp-runtime、skills 未落地、LLM 没配，
+> 任务全部空转）。
+
+### 9.1 MCP 服务 / Agent 运行时
+
+内置 MCP 画像（Nuclei / Subfinder / WebPath / OOB / Webshell）由 `mcp/install-mcp.sh` 安装并注册到
+Postgres——**MCP 注册行存在库里，全新空库不会自带，必须跑装脚本**（详见 [`mcp/README.md`](mcp/README.md)）：
+
+```bash
+sudo -i; cd $BASEDIR
+read -rsp 'WSARTEX PostgreSQL DSN: ' WSARTEX_PG_DSN; echo; export WSARTEX_PG_DSN
+bash ./mcp/install-mcp.sh --run-user wsartex --oob-public-url 'http://YOUR_PUBLIC_HOST:18889'
+unset WSARTEX_PG_DSN
+systemctl restart wsartex        # 重启后启动期 MCP discovery 刷新工具缓存并逐个做 tools/list 健康检查
+```
+
+- 装脚本会装 Nuclei/Subfinder 二进制 + **nuclei 模板库**、注册 4 个 MCP 端点、建 `wsartex-oob-marker.service`，
+  并把可见性授予 `auto`/`pentest`/`worker` 三类 agent。放行入站 TCP/18889(HTTP marker) 与 TCP/18890(TCP marker)。
+- **browser MCP**（`npx @playwright/mcp --headless`）另需运行时依赖，全新机常缺：
+  - **Node ≥ v22**（§3 的 v20 能构建前端，但 `@playwright/mcp` 要 v22+；实测 v18 直接不行）。
+  - `npm i -g @playwright/mcp`，再 `npx playwright install chromium` 下浏览器。
+  - **chromium 系统库**：新机常缺 `libatk-1.0.so.0` 等，跑 `npx playwright install-deps chromium`（apt 装齐），
+    否则 `chromium.launch` 报 `error loading shared libraries`。
+  - 以**服务用户**（如 `wsartex`）验证一次 `chromium.launch` 能起，缓存落在该用户 `~/.cache/ms-playwright`。
+- ScopeSentry 为 http 传输、默认 `enabled=false`：**需要上游给 URL+token 才开**，否则保持关闭（不影响其余 MCP）。
+- 验收：System → MCP 页每个 enabled server 显示最近一次连接检查成功、工具数 > 0；journal 无 MCP 连接报错。
+
+### 9.2 Skills（技能库落地）
+
+探索/报告依赖 skills。仓库自带 [`skills/`](skills/)（SRC-HUNTER、api-recon、playwright-cli、report-generation 等），
+部署时确认它落到运行时目录：`$BASEDIR/skills`（可用 `WSARTEX_SKILL_DIR` 覆盖，见 §5）。交叉编译只产二进制、
+**不含 skills 树**，所以远端部署时要把 `skills/` 一并同步过去（`rsync -a $REPO/skills/ root@HOST:$BASEDIR/skills/`），
+属主设为服务用户。SRC-HUNTER Skill 靠 MCP 精确名 `Nuclei`/`Subfinder`/`WebPath`/`OOB` 解锁，故须先完成 §9.1。
+
+### 9.3 LLM 配置
+
+LLM 不是**安装期**依赖，但**是上线前必配项**——不配 agent 无法探索。三种方式任一：
+
+- `config.json` 填 `llm`（provider/model/base_url/key）；或
+- 环境变量 `WSARTEX_LLM_PROVIDER` / `WSARTEX_LLM_MODEL` / `WSARTEX_LLM_BASE_URL`（+ key，按 provider）；或
+- 启动后在 Web UI System → 模型设置里配并实测连通。
+
+key 只落服务端，勿暴露浏览器。网关地址给错/被禁会返回 `disabled`/`mistyped`，上线前务必实发一条验证连通。
+
+---
+
+## 10. 代理栈（可选）
 
 生产另可跑独立代理栈（mihomo 已内嵌进 wsartex；额外的 3X-UI / 多出口 VLESS-Reality / Clash 订阅为可选）。
 不属 WSARTEX 启动必需，细节见仓库内运维记录，不在本 runbook 范围。
 
 ---
 
-## 10. 验收清单
+## 11. 验收清单
 
-- [ ] `go version` = 1.26.3；`node -v` ≥ 20；`psql` 可连 `wsartex` 库且 `vector` 扩展在。
+- [ ] `go version` = 1.26.3；`node -v` ≥ 20（browser MCP 需 ≥ v22）；`psql` 可连 `wsartex` 库且 `vector` 扩展在。
 - [ ] 后端 `./cmd/wsartex` + `-tags embedui` 构建出 ELF，`version=vertex-<sha>`，前端已嵌。
 - [ ] `/api/health` 版本正确；`/function/intranet/`、`/function/tasks/` = 200；authed API = 401。
 - [ ] `$BASEDIR/packaging/tools-manifest.json` 就位；启动日志 `[tools] 清单自检` 中 penelope 为「sha256 一致」。
 - [ ] penelope 冒烟通过（headless 常驻 + MCP + 反弹会话）。
+- [ ] **(§9.1)** `mcp/install-mcp.sh` 已跑；System → MCP 各 enabled server 连接检查成功、工具数 > 0；browser MCP 可 `chromium.launch`。
+- [ ] **(§9.2)** `$BASEDIR/skills` 已落地且属主为服务用户；SRC-HUNTER 能解锁对应 MCP。
+- [ ] **(§9.3)** LLM 已配并实测连通（非 `disabled`/`mistyped`）；agent 能发起探索。
