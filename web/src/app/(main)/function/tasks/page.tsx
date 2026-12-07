@@ -21,7 +21,9 @@ import {
   ArrowDownIcon,
   ArrowUpDownIcon,
   ArrowUpIcon,
+  BugIcon,
   ChevronRightIcon,
+  ChevronsUpIcon,
   EyeIcon,
   FolderInputIcon,
   GripVerticalIcon,
@@ -44,6 +46,7 @@ import {
   Trash2Icon,
   Undo2Icon,
   XIcon,
+  ZapIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -261,9 +264,17 @@ function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
   return null;
 }
 
-type TaskSortField = "id" | "created" | "duration" | "status";
+type TaskSortField = "id" | "created" | "duration" | "status" | "findings";
 
-const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
+const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status", "findings"];
+
+// taskFindingCount sums a task's registered findings across all severities. Used
+// both for the "findings" sort column and the "仅看有漏洞" filter.
+function taskFindingCount(task: Task): number {
+  const f = task.findings;
+  if (!f) return 0;
+  return (f.critical ?? 0) + (f.high ?? 0) + (f.medium ?? 0) + (f.low ?? 0);
+}
 const TASK_SORT_PREFERENCE_KEY = "wsartex_task_list_sort";
 const TASK_FILTER_PREFERENCE_KEY = "wsartex_task_list_filters";
 const TASK_VIEW_PREFERENCE_KEY = "wsartex_task_list_view";
@@ -304,6 +315,9 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
     case "status":
       compared = (TASK_STATUS_RANK.get(left.status) ?? 0) - (TASK_STATUS_RANK.get(right.status) ?? 0);
       break;
+    case "findings":
+      compared = taskFindingCount(left) - taskFindingCount(right);
+      break;
     default:
       compared = compareTaskIDs(left.id, right.id);
   }
@@ -319,6 +333,8 @@ export default function TasksPage() {
   const [query, setQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<TaskStatus | "all">("all");
   const [categoryFilter, setCategoryFilter] = React.useState("all");
+  // 仅看已经跑出漏洞(findings 总数>0)的任务。持久化到 localStorage(与状态/分类同一条)。
+  const [findingsOnly, setFindingsOnly] = React.useState(false);
   const [filtersHydrated, setFiltersHydrated] = React.useState(false);
   const [sortPreference, setSortPreference] = useStoredSortPreference(
     TASK_SORT_PREFERENCE_KEY,
@@ -370,7 +386,7 @@ export default function TasksPage() {
     const raw = getLocalStorageValue(TASK_FILTER_PREFERENCE_KEY);
     if (raw) {
       try {
-        const parsed = JSON.parse(raw) as { status?: unknown; category?: unknown };
+        const parsed = JSON.parse(raw) as { status?: unknown; category?: unknown; findingsOnly?: unknown };
         if (parsed.status === "all" || STATUS_OPTIONS.some((option) => option.value === parsed.status)) {
           setStatusFilter(parsed.status as TaskStatus | "all");
         }
@@ -379,6 +395,9 @@ export default function TasksPage() {
           (parsed.category === "all" || parsed.category === UNCATEGORIZED_VALUE || /^\d+$/.test(parsed.category))
         ) {
           setCategoryFilter(parsed.category);
+        }
+        if (typeof parsed.findingsOnly === "boolean") {
+          setFindingsOnly(parsed.findingsOnly);
         }
       } catch {
         // Ignore malformed or legacy preferences and retain the defaults.
@@ -391,14 +410,15 @@ export default function TasksPage() {
     if (!filtersHydrated) return;
     setLocalStorageValue(
       TASK_FILTER_PREFERENCE_KEY,
-      JSON.stringify({ status: statusFilter, category: categoryFilter }),
+      JSON.stringify({ status: statusFilter, category: categoryFilter, findingsOnly }),
     );
-  }, [categoryFilter, filtersHydrated, statusFilter]);
+  }, [categoryFilter, filtersHydrated, statusFilter, findingsOnly]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return tasks.filter((t) => {
       if (statusFilter !== "all" && t.status !== statusFilter) return false;
+      if (findingsOnly && taskFindingCount(t) <= 0) return false;
       if (categoryFilter === UNCATEGORIZED_VALUE && t.category_id != null) return false;
       if (
         categoryFilter !== "all" &&
@@ -415,7 +435,7 @@ export default function TasksPage() {
         t.id.toLowerCase().includes(q)
       );
     });
-  }, [tasks, query, statusFilter, categoryFilter]);
+  }, [tasks, query, statusFilter, categoryFilter, findingsOnly]);
 
   const sortNowSec = sortField === "duration" ? nowSec : 0;
   const ordered = React.useMemo(() => {
@@ -436,7 +456,7 @@ export default function TasksPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: both filters intentionally reset pagination.
   React.useEffect(() => {
     setPage(1);
-  }, [query, statusFilter, categoryFilter, sortField, sortDirection]);
+  }, [query, statusFilter, categoryFilter, findingsOnly, sortField, sortDirection]);
 
   const paginated = React.useMemo(
     () => ordered.slice((page - 1) * pageSize, page * pageSize),
@@ -599,6 +619,41 @@ export default function TasksPage() {
         toast.error(`${action === "pause" ? "暂停" : "继续"}失败：${(e as Error).message}`);
       } finally {
         // 无论成败都刷新:失败多半是状态已变化,重新拉取才能让按钮回到正确形态。
+        lastRef.current = "";
+        load();
+      }
+    },
+    [load],
+  );
+
+  // prioritizeTask 置顶插队:把排队中的任务排到 FIFO 队首,下一个空出的并发槽优先跑它。
+  // 仍受并发上限约束,不会越过上限强启——那是 forceStartTask。
+  const prioritizeTask = React.useCallback(
+    async (task: Task) => {
+      try {
+        await api.prioritizeTask(task.id);
+        toast.success(`任务 #${task.id} 已插到队首，下一个空槽优先运行`);
+      } catch (e) {
+        toast.error(`插队失败：${(e as Error).message}`);
+      } finally {
+        lastRef.current = "";
+        load();
+      }
+    },
+    [load],
+  );
+
+  // forceStartTask 忽略并发强启:越过并发上限立即运行。有压垮主机风险,需二次确认。
+  const forceStartTask = React.useCallback(
+    async (task: Task) => {
+      try {
+        const result = await api.forceStartTask(task.id);
+        toast.success(
+          result.queued ? `任务 #${task.id} 暂无可用模型，已入队等待` : `任务 #${task.id} 已忽略并发上限、立即运行`,
+        );
+      } catch (e) {
+        toast.error(`强制启动失败：${(e as Error).message}`);
+      } finally {
         lastRef.current = "";
         load();
       }
@@ -888,6 +943,8 @@ export default function TasksPage() {
         nowSec={task.status === "running" ? nowSec : 0}
         onDelete={deleteTask}
         onControl={controlTask}
+        onPrioritize={prioritizeTask}
+        onForceStart={forceStartTask}
         onWake={wakeTask}
         onRename={renameTask}
         onTogglePinned={toggleTaskPinned}
@@ -902,6 +959,8 @@ export default function TasksPage() {
       nowSec,
       deleteTask,
       controlTask,
+      prioritizeTask,
+      forceStartTask,
       wakeTask,
       renameTask,
       toggleTaskPinned,
@@ -988,6 +1047,21 @@ export default function TasksPage() {
                   </SelectGroup>
                 </SelectContent>
               </Select>
+              <button
+                type="button"
+                onClick={() => setFindingsOnly((v) => !v)}
+                aria-pressed={findingsOnly}
+                title="只显示已经跑出漏洞的任务(漏洞数 > 0)"
+                className={cn(
+                  "flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
+                  findingsOnly
+                    ? "border-destructive/60 bg-destructive/10 text-destructive"
+                    : "border-border/60 text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <BugIcon className="size-3.5" />
+                仅看有漏洞
+              </button>
               <span className="text-muted-foreground text-xs tabular-nums">
                 {filtered.length}/{tasks.length} 条
               </span>
@@ -1145,9 +1219,20 @@ export default function TasksPage() {
                       onSort={sortTasksBy}
                     />
                     <TableHead className="text-center">目标进度</TableHead>
-                    <TableHead className="text-center" title="严重 / 高 / 中 / 低">
-                      漏洞 <span className="text-muted-foreground font-normal">严/高/中/低</span>
-                    </TableHead>
+                    <SortableTaskHead
+                      field="findings"
+                      sortName="漏洞数"
+                      label={
+                        <span title="严重 / 高 / 中 / 低">
+                          漏洞 <span className="text-muted-foreground font-normal">严/高/中/低</span>
+                        </span>
+                      }
+                      activeField={sortField}
+                      direction={sortDirection}
+                      align="center"
+                      className="text-center"
+                      onSort={sortTasksBy}
+                    />
                     <TableHead className="hidden text-center xl:table-cell">运行中 Worker</TableHead>
                     <SortableTaskHead
                       field="created"
@@ -1181,6 +1266,8 @@ export default function TasksPage() {
                       nowSec={task.status === "running" ? nowSec : 0}
                       onDelete={deleteTask}
                       onControl={controlTask}
+                      onPrioritize={prioritizeTask}
+                      onForceStart={forceStartTask}
                       onWake={wakeTask}
                       onRename={renameTask}
                       onTogglePinned={toggleTaskPinned}
@@ -1225,6 +1312,7 @@ function taskSortIcon(active: boolean, direction: SortDirection) {
 function SortableTaskHead({
   field,
   label,
+  sortName,
   activeField,
   direction,
   align = "left",
@@ -1232,19 +1320,22 @@ function SortableTaskHead({
   onSort,
 }: {
   field: TaskSortField;
-  label: string;
+  label: React.ReactNode;
+  // sortName is the plain-text name used in the aria label when `label` is JSX.
+  sortName?: string;
   activeField: TaskSortField;
   direction: SortDirection;
-  align?: "left" | "right";
+  align?: "left" | "center" | "right";
   className?: string;
   onSort: (field: TaskSortField) => void;
 }) {
   const active = activeField === field;
+  const name = sortName ?? (typeof label === "string" ? label : "");
   let ariaSort: React.AriaAttributes["aria-sort"] = "none";
   if (active) ariaSort = direction === "asc" ? "ascending" : "descending";
 
-  let actionLabel = `按${label}倒序排序`;
-  if (active) actionLabel = `${label}当前${direction === "asc" ? "正序" : "倒序"}，点击切换排序方向`;
+  let actionLabel = `按${name}倒序排序`;
+  if (active) actionLabel = `${name}当前${direction === "asc" ? "正序" : "倒序"}，点击切换排序方向`;
 
   return (
     <TableHead className={className} aria-sort={ariaSort}>
@@ -1253,6 +1344,7 @@ function SortableTaskHead({
         className={cn(
           "group/sort inline-flex h-full w-full items-center gap-1 outline-none focus-visible:underline",
           align === "right" && "justify-end",
+          align === "center" && "justify-center",
         )}
         aria-label={actionLabel}
         onClick={() => onSort(field)}
@@ -1359,6 +1451,8 @@ const TaskRow = React.memo(function TaskRow({
   nowSec,
   onDelete,
   onControl,
+  onPrioritize,
+  onForceStart,
   onWake,
   onRename,
   onTogglePinned,
@@ -1372,6 +1466,8 @@ const TaskRow = React.memo(function TaskRow({
   nowSec: number;
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
   onControl: (id: string, action: "pause" | "resume") => Promise<void>;
+  onPrioritize: (task: Task) => Promise<void>;
+  onForceStart: (task: Task) => Promise<void>;
   onWake: (task: Task) => Promise<void>;
   onRename: (task: Task, name: string) => Promise<void>;
   onTogglePinned: (task: Task) => Promise<void>;
@@ -1520,6 +1616,8 @@ const TaskRow = React.memo(function TaskRow({
             </Link>
           </Button>
           <TaskControlButton task={task} onControl={onControl} />
+          <TaskPrioritizeAction task={task} onPrioritize={onPrioritize} />
+          <TaskForceStartAction task={task} onForceStart={onForceStart} />
           <TaskWakeAction task={task} onWake={onWake} />
           <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
           <TaskArchiveAction task={task} onArchive={onArchive} />
@@ -1694,6 +1792,100 @@ function TaskControlButton({
     >
       {taskControlIcon(pending, action)}
     </Button>
+  );
+}
+
+// TaskPrioritizeAction 行内「置顶插队」:仅对排队中的任务可用,把它排到 FIFO 队首,
+// 下一个空出的并发槽优先跑它。不越过并发上限(那是强制启动)。
+function TaskPrioritizeAction({
+  task,
+  onPrioritize,
+}: {
+  task: Task;
+  onPrioritize: (task: Task) => Promise<void>;
+}) {
+  const [pending, setPending] = React.useState(false);
+  const enabled = task.queued === true;
+  return (
+    <Button
+      size="icon"
+      variant="ghost"
+      aria-label="置顶插队"
+      title={enabled ? "插到队首：下一个空出的并发槽优先运行（仍受并发上限）" : "仅排队中的任务可以插队"}
+      disabled={!enabled || pending}
+      onClick={async () => {
+        if (!enabled) return;
+        setPending(true);
+        try {
+          await onPrioritize(task);
+        } finally {
+          setPending(false);
+        }
+      }}
+    >
+      {pending ? <Loader2Icon className="animate-spin" /> : <ChevronsUpIcon />}
+    </Button>
+  );
+}
+
+// TaskForceStartAction 行内「忽略并发强启」:越过并发上限立即运行,对排队中或已暂停的
+// 任务可用。有压垮主机的风险(2026-11-03 曾因此宕机),所以加二次确认弹窗。
+function TaskForceStartAction({
+  task,
+  onForceStart,
+}: {
+  task: Task;
+  onForceStart: (task: Task) => Promise<void>;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [pending, setPending] = React.useState(false);
+  const terminal = TERMINAL_TASK_STATUSES.has(task.status);
+  // 只有被并发/暂停挡住的任务才需要强启:排队中或已暂停。运行中/终态无意义。
+  const enabled = !terminal && (task.queued === true || task.status === "paused");
+  const handle = async () => {
+    setPending(true);
+    try {
+      await onForceStart(task);
+      setOpen(false);
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
+      <AlertDialogTrigger asChild>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="忽略并发强制启动"
+          title={enabled ? "忽略并发上限，立即运行" : "仅排队中或已暂停的任务可强制启动"}
+          disabled={!enabled}
+        >
+          <ZapIcon className={enabled ? "text-amber-500" : undefined} />
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>忽略并发上限，强制启动任务 #{task.id}？</AlertDialogTitle>
+          <AlertDialogDescription className="break-words">
+            该任务将<strong>越过并发上限立即运行</strong>，正在运行的任务数会超过设定值。并发过高可能拖垮主机资源，请确认当前负载可以承受后再继续。
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={pending}
+            onClick={(event) => {
+              event.preventDefault();
+              void handle();
+            }}
+          >
+            {pending && <Spinner data-icon="inline-start" />}
+            {pending ? "启动中" : "强制启动"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

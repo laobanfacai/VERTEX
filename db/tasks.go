@@ -566,6 +566,22 @@ WHERE id=$1`, id, clearMode)
 	return err
 }
 
+// PrioritizeQueued moves an already-queued task to the FRONT of the admission
+// FIFO by stamping its queued_at just before the current earliest queued row, so
+// reconcileConcurrency promotes it next (still respecting the concurrency cap).
+// It only touches a row that is genuinely queued; returns the new queued_at.
+func (d *DB) PrioritizeQueued(id int64) (time.Time, error) {
+	var queuedAt time.Time
+	err := d.QueryRow(`UPDATE tasks
+SET queued_at = COALESCE(
+        (SELECT min(queued_at) FROM tasks WHERE queued AND deleted_at IS NULL),
+        now()
+    ) - interval '1 microsecond'
+WHERE id=$1 AND queued AND deleted_at IS NULL
+RETURNING queued_at`, id).Scan(&queuedAt)
+	return queuedAt, err
+}
+
 // SetQueued is the compatibility helper used by older callers and tests. New
 // scheduling code should use Enqueue/Dequeue so FIFO metadata is explicit.
 func (d *DB) SetQueued(id int64, queued bool) error {

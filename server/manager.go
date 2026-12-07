@@ -1384,6 +1384,33 @@ func (m *Manager) EnqueueTask(id, mode string) error {
 	return nil
 }
 
+// PrioritizeQueuedTask moves an already-queued task to the front of the admission
+// FIFO (earliest queued_at) and syncs the in-memory handle. The caller must hold
+// the scheduler lock (concMu) and should trigger reconcileConcurrency afterwards.
+func (m *Manager) PrioritizeQueuedTask(id string) error {
+	m.taskStateMu.Lock()
+	defer m.taskStateMu.Unlock()
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return err
+	}
+	queuedAt, err := m.pg.PrioritizeQueued(n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("task %s is not queued", id)
+	}
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	if t := m.tasks[id]; t != nil {
+		t.updateLifecycle(func(state *taskLifecycleState) {
+			state.QueuedAt = queuedAt.UnixNano()
+		})
+	}
+	m.mu.Unlock()
+	return nil
+}
+
 // DequeueTask removes the concurrency hold. clearMode=false is used when a user
 // pauses a queued task so a later resume still knows whether bootstrap is needed.
 func (m *Manager) DequeueTask(id string, clearMode bool) error {

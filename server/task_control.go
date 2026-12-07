@@ -142,10 +142,57 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 		}
 		out.Queued = queued
 		out.Status = map[bool]string{true: "queued", false: "running"}[queued]
+	case "prioritize":
+		// 置顶插队: move a queued task to the front of the FIFO. Still respects the
+		// concurrency cap — it just runs next when a slot frees.
+		s.concMu.Lock()
+		current, exists := s.m.Task(t.ID)
+		if !exists || current != t || s.engine.IsDeleting(t.ID) {
+			s.concMu.Unlock()
+			return out, fmt.Errorf("任务正在删除，无法控制")
+		}
+		if !s.engine.beginTaskOperation(t.ID) {
+			s.concMu.Unlock()
+			return out, fmt.Errorf("任务正在删除，无法控制")
+		}
+		lifecycle := t.lifecycleSnapshot()
+		if isTerminalStatus(lifecycle.Status) {
+			s.engine.decInflight(t.ID)
+			s.concMu.Unlock()
+			return out, fmt.Errorf("终态任务不能置顶插队")
+		}
+		if !lifecycle.Queued {
+			s.engine.decInflight(t.ID)
+			s.concMu.Unlock()
+			return out, fmt.Errorf("只有排队中的任务可以置顶插队")
+		}
+		if err := s.m.PrioritizeQueuedTask(t.ID); err != nil {
+			s.engine.decInflight(t.ID)
+			s.concMu.Unlock()
+			return out, err
+		}
+		s.engine.decInflight(t.ID)
+		s.concMu.Unlock()
+		out.Queued, out.Status = true, "queued"
+		go s.reconcileConcurrency()
+	case "force_start":
+		// 忽略并发强启: start now, over the concurrency cap. Works on a queued or
+		// paused task (the states that hold a task back); a running task is a no-op.
+		queued, err := s.admitTaskForce(t)
+		if err != nil {
+			return out, err
+		}
+		out.Queued = queued
+		out.Status = map[bool]string{true: "queued", false: "running"}[queued]
 	default:
-		return out, fmt.Errorf("action must be pause|resume")
+		return out, fmt.Errorf("action must be pause|resume|prioritize|force_start")
 	}
-	log.Printf("[task] #%s %s", t.ID, map[string]string{"pause": "已暂停", "resume": "已继续"}[action])
+	log.Printf("[task] #%s %s", t.ID, map[string]string{
+		"pause":       "已暂停",
+		"resume":      "已继续",
+		"prioritize":  "已置顶插队",
+		"force_start": "已忽略并发强制启动",
+	}[action])
 	return out, nil
 }
 
@@ -241,6 +288,33 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 		return out, fmt.Errorf("action must be pause|resume|cancel")
 	}
 	return out, nil
+}
+
+// singleTaskControl handles a per-task control action (prioritize / force_start)
+// issued from the task row. It resolves the task, applies the action, and returns
+// the resulting lifecycle snapshot.
+func (s *Server) singleTaskControl(w http.ResponseWriter, r *http.Request, action string) {
+	t, ok := s.m.Task(r.PathValue("id"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "task not found")
+		return
+	}
+	result, err := s.applyTaskControl(t, action)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// prioritizeTask — 置顶插队: run this queued task next (respects the concurrency cap).
+func (s *Server) prioritizeTask(w http.ResponseWriter, r *http.Request) {
+	s.singleTaskControl(w, r, "prioritize")
+}
+
+// forceStartTask — 忽略并发强启: start this task now, over the concurrency cap.
+func (s *Server) forceStartTask(w http.ResponseWriter, r *http.Request) {
+	s.singleTaskControl(w, r, "force_start")
 }
 
 func (s *Server) controlTasksBatch(w http.ResponseWriter, r *http.Request) {

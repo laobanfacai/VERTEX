@@ -478,6 +478,12 @@ export const api = {
     post<{ id: string; paused: boolean; queued: boolean; status: string }>(`/tasks/${id}/control`, { action }),
   controlTasksBatch: (taskIds: string[], action: "pause" | "resume") =>
     post<{ items: BatchControlItem[] }>("/tasks/control/batch", { task_ids: taskIds, action }),
+  // 置顶插队：把排队中的任务排到队首，下一个空出的并发槽就跑它（仍受并发上限约束）。
+  prioritizeTask: (id: string) =>
+    post<{ id: string; paused: boolean; queued: boolean; status: string }>(`/tasks/${id}/prioritize`, {}),
+  // 忽略并发强启：越过并发上限立即运行该任务（有压垮主机的风险，谨慎使用）。
+  forceStartTask: (id: string) =>
+    post<{ id: string; paused: boolean; queued: boolean; status: string }>(`/tasks/${id}/force-start`, {}),
   taskArchives: (input?: { page?: number; size?: number; q?: string; state?: string }) => {
     const query = new URLSearchParams();
     query.set("page", String(input?.page ?? 1));

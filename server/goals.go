@@ -101,17 +101,24 @@ func (s *Server) runningTaskCount(excludeID string) int {
 // work. It atomically either starts the task or appends it to the persistent FIFO
 // queue. mode is bootstrap for a freshly-created task and resume otherwise.
 func (s *Server) admitTask(t *Task, mode string) (queued bool, err error) {
-	return s.admitTaskWhen(t, mode, false)
+	return s.admitTaskWhen(t, mode, false, false)
 }
 
 // admitPausedTask is the task-control resume path. The paused precondition is
 // checked under the same scheduler lock as admission so a concurrent pause,
 // dequeue or FIFO promotion cannot leave database and Engine state divergent.
 func (s *Server) admitPausedTask(t *Task) (queued bool, err error) {
-	return s.admitTaskWhen(t, "resume", true)
+	return s.admitTaskWhen(t, "resume", true, false)
 }
 
-func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued bool, err error) {
+// admitTaskForce starts a task immediately, bypassing the concurrency cap and the
+// FIFO backlog (it still cannot run with no runnable LLM). It is the "忽略并发强启"
+// control: use sparingly, it can over-admit beyond the configured limit.
+func (s *Server) admitTaskForce(t *Task) (queued bool, err error) {
+	return s.admitTaskWhen(t, "resume", false, true)
+}
+
+func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused, force bool) (queued bool, err error) {
 	if t == nil {
 		return false, fmt.Errorf("task not found")
 	}
@@ -176,6 +183,12 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 	readyBacklog := enabled && s.hasReadyQueuedTask(t.ID)
 	atCapacity := enabled && s.runningTaskCount(t.ID) >= limit
 	shouldQueue := enabled && (!ready || readyBacklog || atCapacity)
+	// Force admission (忽略并发强启) overrides the capacity and backlog gates and
+	// starts the task now; it still parks when no runnable LLM exists, since there
+	// is nothing to run against.
+	if force {
+		shouldQueue = enabled && !ready
+	}
 
 	// Install the execution barrier before reviving a terminal/paused task. Without
 	// this ordering, its already-running worker loops can claim the newly-opened
