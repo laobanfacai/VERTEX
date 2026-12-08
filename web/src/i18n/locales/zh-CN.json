@@ -82,6 +82,7 @@
     "scopeTaskBadge": "任务",
     "indexedNo": "未索引",
     "empty": "知识库暂无文档",
+    "perPage": "页",
     "editDoc": "编辑文档",
     "docCategory": "分类",
     "docCategoryPlaceholder": "如 SQL注入 / 授权文件",

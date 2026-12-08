@@ -82,6 +82,7 @@
     "scopeTaskBadge": "Task",
     "indexedNo": "Not indexed",
     "empty": "No documents yet",
+    "perPage": "page",
     "editDoc": "Edit document",
     "docCategory": "Category",
     "docCategoryPlaceholder": "e.g. SQL Injection / Authorization",

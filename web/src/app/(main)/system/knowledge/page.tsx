@@ -4,6 +4,8 @@ import * as React from "react";
 
 import {
   BrainIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   DatabaseIcon,
   FileUpIcon,
   Loader2Icon,
@@ -47,12 +49,18 @@ function fmtSize(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
+const PAGE_SIZES = [25, 50, 100];
+
 export default function KnowledgePage() {
   const { t } = useTranslation();
   const [docs, setDocs] = React.useState<KnowledgeDoc[]>([]);
   const [cfg, setCfg] = React.useState<KnowledgeConfig | null>(null);
   const [scope, setScope] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+
+  // 文档表分页（客户端）：一次性渲染全部条目会让 DOM 过大、页面卡顿，这里只渲染当前页。
+  const [page, setPage] = React.useState(0);
+  const [pageSize, setPageSize] = React.useState(50);
 
   // search preview
   const [query, setQuery] = React.useState("");
@@ -121,6 +129,18 @@ export default function KnowledgePage() {
 
   React.useEffect(() => { loadDocs(); }, [loadDocs]);
   React.useEffect(() => { loadCfg(); }, [loadCfg]);
+
+  // 切换范围筛选或每页条数时回到第一页，避免停在越界的空页。
+  React.useEffect(() => { setPage(0); }, [scope, pageSize]);
+
+  // 当前页切片。docs 变短（删除后）时把 page 收敛回有效范围。
+  const totalDocs = docs.length;
+  const totalPages = Math.max(1, Math.ceil(totalDocs / pageSize));
+  const safePage = Math.min(page, totalPages - 1);
+  React.useEffect(() => { if (page !== safePage) setPage(safePage); }, [page, safePage]);
+  const pagedDocs = docs.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const rangeStart = totalDocs === 0 ? 0 : safePage * pageSize + 1;
+  const rangeEnd = Math.min(totalDocs, (safePage + 1) * pageSize);
 
   function doSearch() {
     if (!query.trim() && !hasFilter()) return;
@@ -471,7 +491,7 @@ export default function KnowledgePage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {docs.map((d) => (
+              {pagedDocs.map((d) => (
                 <TableRow key={d.id}>
                   <TableCell className="max-w-xs truncate font-medium">{d.title}</TableCell>
                   <TableCell className="text-muted-foreground">{d.category || "—"}</TableCell>
@@ -517,6 +537,39 @@ export default function KnowledgePage() {
               )}
             </TableBody>
           </Table>
+          {/* 分页条：条目较多时只翻页渲染，页面不再卡。 */}
+          {totalDocs > 0 && (
+            <div className="flex items-center justify-end gap-2 border-t px-6 py-3 text-xs text-muted-foreground">
+              <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
+                <SelectTrigger className="h-8 w-28"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {PAGE_SIZES.map((n) => (
+                    <SelectItem key={n} value={String(n)}>{n} / {t("knowledge.perPage")}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <span className="tabular-nums">{rangeStart}–{rangeEnd} / {totalDocs}</span>
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-8"
+                disabled={safePage <= 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+              >
+                <ChevronLeftIcon />
+              </Button>
+              <span className="tabular-nums">{safePage + 1} / {totalPages}</span>
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-8"
+                disabled={safePage + 1 >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              >
+                <ChevronRightIcon />
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 

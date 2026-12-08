@@ -82,6 +82,7 @@
     "scopeTaskBadge": "任務",
     "indexedNo": "未索引",
     "empty": "知識庫暫無文件",
+    "perPage": "頁",
     "editDoc": "編輯文件",
     "docCategory": "分類",
     "docCategoryPlaceholder": "如 SQL注入 / 授權檔案",
