@@ -397,6 +397,18 @@ var builtinSkillVisibility = map[string][]string{
 	"iot-protocols": {"auto", "pentest", "worker"},
 	// ARTEX 投毒后门检测/验证 skill（登录接口 captcha 未授权 RCE）。
 	"artex-auth-rce": {"auto", "pentest", "worker"},
+	// ── 自 artex-hm 移植：攻击方法论包（默认对 pentest/worker 可见）──
+	"web-injection-playbook":      {"pentest", "worker"},
+	"authz-token-abuse":           {"pentest", "worker"},
+	"ssrf-and-server-side-chains": {"pentest", "worker"},
+	"deser-and-parser-chains":     {"pentest", "worker"},
+	"race-and-business-logic":     {"pentest", "worker"},
+	"modern-web-surface":          {"pentest", "worker"},
+	"recon-and-content-discovery": {"pentest", "worker"},
+	"credential-and-pivot-ops":    {"pentest", "worker"},
+	"payload-quick-ref":           {"pentest", "worker"},
+	"ad-and-internal-identity":    {"pentest", "worker"},
+	"internal-network-pentest":    {"pentest", "worker"},
 }
 
 // seedBuiltinSkillVisibility binds the shipped built-in skills to their default

@@ -5,12 +5,15 @@ import (
 	"testing"
 )
 
+// stripDiscipline 去掉代码持有的执行纪律尾块，让断言只针对可编辑正文/默认模板本身。
+func stripDiscipline(s string) string { return strings.TrimSuffix(s, disciplineTail()) }
+
 func TestRenderSystemOverrideAndFallback(t *testing.T) {
 	t.Cleanup(func() { PromptOverride = nil })
 
 	// no override → built-in default
 	PromptOverride = nil
-	if got := renderSystem("planner", "DEFAULT", PlannerVars{Goal: "g"}); got != "DEFAULT" {
+	if got := stripDiscipline(renderSystem("planner", "DEFAULT", PlannerVars{Goal: "g"})); got != "DEFAULT" {
 		t.Fatalf("no override should give default, got %q", got)
 	}
 
@@ -21,13 +24,13 @@ func TestRenderSystemOverrideAndFallback(t *testing.T) {
 		}
 		return "", false
 	}
-	if got := renderSystem("planner", "DEFAULT", PlannerVars{Goal: "拿下X", Scope: "*.x.com"}); got != "目标:拿下X 范围:*.x.com" {
+	if got := stripDiscipline(renderSystem("planner", "DEFAULT", PlannerVars{Goal: "拿下X", Scope: "*.x.com"})); got != "目标:拿下X 范围:*.x.com" {
 		t.Fatalf("override render: %q", got)
 	}
 
 	// override referencing a non-catalog var → execution error → fallback to default
 	PromptOverride = func(k string) (string, bool) { return "{{.NotInCatalog}}", true }
-	if got := renderSystem("planner", "DEFAULT", PlannerVars{Goal: "x"}); got != "DEFAULT" {
+	if got := stripDiscipline(renderSystem("planner", "DEFAULT", PlannerVars{Goal: "x"})); got != "DEFAULT" {
 		t.Fatalf("bad var should fall back to default, got %q", got)
 	}
 
@@ -78,5 +81,35 @@ func TestRenderSystemOverrideAndFallback(t *testing.T) {
 	}
 	if strings.Contains(noProxy, "traffic_search") {
 		t.Fatalf("worker without proxy must NOT inject trafficTool: %q", noProxy)
+	}
+}
+
+// 执行纪律尾块必须出现在关键 agent 的系统提示中——代码持有，DB 正文盖不掉。
+func TestDisciplineTailOnEveryAgent(t *testing.T) {
+	t.Setenv("WSARTEX_DISCIPLINE", "")
+	t.Setenv("ARTEX_DISCIPLINE", "")
+	if disciplineTail() == "" {
+		t.Fatal("执行纪律尾块未启用（WSARTEX_DISCIPLINE/ARTEX_DISCIPLINE 被关掉了？）")
+	}
+	cases := map[string]string{
+		"worker":    workerSystem("", "", "/data", "/data/tasks/1/i1"),
+		"planner":   plannerSystem("拿下目标", "/data", "/data/tasks/1"),
+		"mainagent": mainAgentSystem("拿下目标", "/data", "/data/tasks/1"),
+		"chat":      chatSystem("auto", "/data", "/data/sessions/1"),
+	}
+	for name, sys := range cases {
+		if !strings.Contains(sys, "禁止拒答") {
+			t.Fatalf("%s 的系统提示缺少执行纪律尾块", name)
+		}
+		if !strings.Contains(sys, "绝不伪造") {
+			t.Fatalf("%s 的纪律尾块不完整", name)
+		}
+	}
+}
+
+func TestDisciplineCanDisable(t *testing.T) {
+	t.Setenv("WSARTEX_DISCIPLINE", "0")
+	if disciplineTail() != "" {
+		t.Fatal("WSARTEX_DISCIPLINE=0 时应关闭纪律尾块")
 	}
 }
