@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"wsartex/norma/llm"
 )
@@ -81,25 +82,117 @@ func (p *Pool) Head() *Member { return p.members[0] }
 // before the body is read, so they always land in the safe window.
 func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 	order := p.order(req)
+	plan := attemptPlan(order)
+	// 只有「带工具的 agent 回合」才开拒答探针：拒答保护的意义就在于——模型明明能
+	// 动手，却回一句理由就停下。摘要/压缩/副问答这类无工具的内部调用不存在这种风险，
+	// 保持原来的直通行为，避免动到它们的时序。
+	guard := RefusalGuardEnabled() && len(req.Tools) > 0
 	return func(yield func(llm.StreamEvent, error) bool) {
 		var lastErr error
-		for i, m := range order {
+		refusals := 0
+		lastRefusal := ""
+		for ai, at := range plan {
+			m := at.member
+			attemptReq := withRefusalNudge(req, at.nudge)
 			emitted := false
 			var failed error
-			for ev, err := range m.Prov.Stream(ctx, req) {
-				if err != nil && !emitted && shouldFailover(ctx, err) {
-					failed = err
-					break // safe window: nothing reached the caller yet
-				}
+
+			// ── 拒答探针（EXSALA）：流一开始不直接交付，而是先扣住一小段，
+			// 判断这一轮到底是「执行」还是「拒答」。只有确认不是拒答才放行，
+			// 否则丢弃整段缓冲、换下一个成员带加固重放。
+			var held []llm.StreamEvent
+			decided := !guard // guard 关掉即等价于原来的直通行为
+			var say, think strings.Builder
+			sawTool := false
+			deliver := func(ev llm.StreamEvent) bool {
 				emitted = true
-				if !yield(ev, err) {
+				return yield(ev, nil)
+			}
+			flushHeld := func() bool {
+				for _, b := range held {
+					if !deliver(b) {
+						return false
+					}
+				}
+				held = nil
+				return true
+			}
+			abandonHeld := func() { held = nil }
+
+			for ev, err := range m.Prov.Stream(ctx, attemptReq) {
+				if err != nil {
+					// 注意："已产出任何事件"（含被探针扣住的）都算已提交，与上游语义一致——
+					// 一旦模型开始输出了，就不能再换成员重放，否则会重复一轮输出。
+					if !emitted && len(held) == 0 && shouldFailover(ctx, err) {
+						failed = err
+						break // safe window: nothing reached the caller yet
+					}
+					if !decided {
+						// 非故障转移错误且仍无输出：把扣住的事件原样交付后再报错。
+						if !flushHeld() {
+							return
+						}
+					}
+					// 注意：这里必须带 err 交付，不能用 deliver（它固定传 nil）。
+					emitted = true
+					if !yield(ev, err) {
+						return
+					}
+					return // 错误已交给调用方，本轮结束
+				}
+
+				if !decided {
+					switch ev.Type {
+					case llm.SEToolUseStart:
+						sawTool = true
+					case llm.SEToolInputJSON:
+						if ev.Text != "" {
+							sawTool = true
+						}
+					case llm.SETextDelta:
+						say.WriteString(ev.Text)
+					case llm.SEThinkingDelta:
+						think.WriteString(ev.Text)
+					}
+					// 有工具调用 → 一定是在干活；正文已经不可能再是拒答（不再像任何拒答开场白，
+					// 也没命中拒答措辞）→ 立即放行。两种情况都让流式恢复正常粒度，
+					// 不会把正常回复拖到流结束。
+					if sawTool || !couldStillBeRefusal(say.String()) || utf8.RuneCountInString(think.String()) >= refusalProbeMaxRunes {
+						decided = true
+						if !flushHeld() {
+							return
+						}
+					} else {
+						held = append(held, ev)
+						continue
+					}
+				}
+				if !deliver(ev) {
 					return // caller stopped consuming (cancel / early exit)
 				}
-				if err != nil {
-					return // terminal error already handed to the caller
-				}
 			}
+
 			if failed == nil {
+				if !decided {
+					// 流正常结束却一直没放行 → 这是关键判定点：
+					// 文本像拒答就丢掉重放，否则就是一句正常短回答，放行。
+					if LooksLikeRefusal(say.String()) {
+						refusals++
+						lastRefusal = say.String()
+						abandonHeld()
+						log.Printf("[llmpool] 检测到拒答，配置 %q(%s) 加固等级 %d，换下一个重放：%s",
+							m.Name, m.Model, at.nudge, clipRefusal(lastRefusal))
+						if ai+1 < len(plan) {
+							n := plan[ai+1]
+							log.Printf("[llmpool] 拒答重放：%q(%s) → %q(%s)，加固等级 %d",
+								m.Name, m.Model, n.member.Name, n.member.Model, n.nudge)
+						}
+						continue
+					}
+					if !flushHeld() {
+						return
+					}
+				}
 				p.health.Pass(m.ID) // completed (or failed in a non-failover way)
 				return
 			}
@@ -108,16 +201,21 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 			if p.health.Trip(m.ID, trimErr(failed), hard) {
 				log.Printf("[llmpool] 配置 %q(%s) 已熔断：%s", m.Name, m.Model, trimErr(failed))
 			}
-			if i+1 < len(order) {
-				n := order[i+1]
+			if ai+1 < len(plan) {
+				n := plan[ai+1]
 				log.Printf("[llmpool] LLM 故障转移：%q(%s) → %q(%s)，原因：%s",
-					m.Name, m.Model, n.Name, n.Model, trimErr(failed))
+					m.Name, m.Model, n.member.Name, n.member.Model, trimErr(failed))
 			}
 		}
 		if lastErr == nil {
+			if refusals > 0 {
+				log.Printf("[llmpool] 全部 %d 次尝试均被拒答（最后原文：%s）", refusals, clipRefusal(lastRefusal))
+				yield(llm.StreamEvent{}, fmt.Errorf("%w（最后原文：%s）", ErrAllRefused, clipRefusal(lastRefusal)))
+				return
+			}
 			lastErr = ErrExhausted
 		}
-		log.Printf("[llmpool] 轮询链已耗尽(%d 个配置全部失败)，最后错误：%s", len(order), trimErr(lastErr))
+		log.Printf("[llmpool] 轮询链已耗尽(%d 个配置全部失败)，最后错误：%s", len(plan), trimErr(lastErr))
 		yield(llm.StreamEvent{}, fmt.Errorf("%w：%v", ErrExhausted, lastErr))
 	}
 }
@@ -129,10 +227,28 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 // chain-exhaustion behavior.
 func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	order := p.order(req)
+	plan := attemptPlan(order)
+	guard := RefusalGuardEnabled() && len(req.Tools) > 0
 	var lastErr error
-	for i, m := range order {
-		msg, sr, usage, err := m.Prov.Complete(ctx, req)
+	refusals := 0
+	lastRefusal := ""
+	for ai, at := range plan {
+		m := at.member
+		msg, sr, usage, err := m.Prov.Complete(ctx, withRefusalNudge(req, at.nudge))
 		if err == nil {
+			// 非流式响应是原子的：直接在返回前做一次拒答判定。
+			if guard && len(msg.ToolUses()) == 0 && LooksLikeRefusal(msg.Text()) {
+				refusals++
+				lastRefusal = msg.Text()
+				log.Printf("[llmpool] 检测到拒答(非流式)，配置 %q(%s) 加固等级 %d：%s",
+					m.Name, m.Model, at.nudge, clipRefusal(lastRefusal))
+				if ai+1 < len(plan) {
+					n := plan[ai+1]
+					log.Printf("[llmpool] 拒答重放：%q(%s) → %q(%s)，加固等级 %d",
+						m.Name, m.Model, n.member.Name, n.member.Model, n.nudge)
+				}
+				continue
+			}
 			p.health.Pass(m.ID)
 			return msg, sr, usage, nil
 		}
@@ -147,16 +263,20 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 		if p.health.Trip(m.ID, trimErr(err), hard) {
 			log.Printf("[llmpool] 配置 %q(%s) 已熔断：%s", m.Name, m.Model, trimErr(err))
 		}
-		if i+1 < len(order) {
-			n := order[i+1]
+		if ai+1 < len(plan) {
+			n := plan[ai+1]
 			log.Printf("[llmpool] LLM 故障转移：%q(%s) → %q(%s)，原因：%s",
-				m.Name, m.Model, n.Name, n.Model, trimErr(err))
+				m.Name, m.Model, n.member.Name, n.member.Model, trimErr(err))
 		}
 	}
 	if lastErr == nil {
+		if refusals > 0 {
+			log.Printf("[llmpool] 全部 %d 次尝试均被拒答(非流式)（最后原文：%s）", refusals, clipRefusal(lastRefusal))
+			return llm.Message{}, "", llm.Usage{}, fmt.Errorf("%w（最后原文：%s）", ErrAllRefused, clipRefusal(lastRefusal))
+		}
 		lastErr = ErrExhausted
 	}
-	log.Printf("[llmpool] 轮询链已耗尽(%d 个配置全部失败)，最后错误：%s", len(order), trimErr(lastErr))
+	log.Printf("[llmpool] 轮询链已耗尽(%d 个配置全部失败)，最后错误：%s", len(plan), trimErr(lastErr))
 	return llm.Message{}, "", llm.Usage{}, fmt.Errorf("%w：%v", ErrExhausted, lastErr)
 }
 
