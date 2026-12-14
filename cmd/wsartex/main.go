@@ -113,7 +113,6 @@ func run() int {
 		log.Printf("[gate] 门控初始化失败(按关闭处理): %v", err)
 	}
 	srv.SetGate(gate)
-	srv.SetStageBaseURL(*addr) // 受管暂存 URL 的对外基址(stage_share 返回绝对 URL 用)
 	resetRequested := make(chan struct{}, 1)
 	srv.ConfigureFactoryReset(func() (string, error) {
 		id, err := startResetReplacement(*dataDir, config.BaseDir(), *addr, *proxy)

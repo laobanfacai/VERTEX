@@ -488,9 +488,6 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			log.Printf("[proxy] 全局代理 %q 无效，已忽略: %v", m.globalProxy, err)
 		}
 	}
-	// WebShell builds its payloads outside the Manager lock; give it the same
-	// egress value so a session's "actual exit" label matches reality.
-	setWebshellPlatformEgress(m.globalProxy)
 	// 订阅代理池：构造内置 mihomo 核（进程此刻不启动）。若上次开启过代理池，异步拉起核并
 	// 把全局出口指向其本地入口；拉起失败不阻塞启动，仅记日志。
 	m.proxyCore = proxycore.New(dir)
@@ -860,7 +857,6 @@ func (m *Manager) SetGlobalProxy(raw string) error {
 	}
 	// Keep the browser MCP's egress in sync with the new global proxy too.
 	m.syncBrowserMCPProxy()
-	setWebshellPlatformEgress(raw)
 	return nil
 }
 

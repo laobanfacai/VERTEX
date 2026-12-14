@@ -968,6 +968,14 @@ INSERT INTO mcp_servers (name, transport, url, env, enabled)
 VALUES ('ScopeSentry', 'http', NULL, '{"X-API-Key":""}', false)
 ON CONFLICT (name) DO NOTHING;
 
+-- 外部 WebShell / 立足点操作 MCP 占位：phpmanager-remote。内置 WebShell/会话/隧道/反弹/C2/
+-- stage/listener 子系统已删除，落足点能力改由该 http MCP 托管（见 skills/phpmanager-remote-mcp）。
+-- 认证头 Authorization 留空、enabled=false；部署时由运维从保险库填入 Bearer 后再 enabled=true，
+-- token 绝不写进仓库。仅在缺失时插入，不覆盖用户已配置/已启用的行。
+INSERT INTO mcp_servers (name, transport, url, env, enabled)
+VALUES ('phpmanager-remote', 'http', 'http://78.157.214.70:18080/mcp', '{"Authorization":""}', false)
+ON CONFLICT (name) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS mcp_tools_cache (
     id            BIGSERIAL PRIMARY KEY,
     server_id     BIGINT NOT NULL REFERENCES mcp_servers(id) ON DELETE CASCADE,

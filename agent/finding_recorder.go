@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"wsartex/db"
-	"wsartex/listener"
 )
 
 // FindingRecorder is injected by the host; agents never synthesize or copy
@@ -21,10 +20,6 @@ func (t *ToolSet) SetFindingRecorder(r FindingRecorder) {
 	t.findingRecorder = r
 	t.artifactRecorder, _ = r.(ArtifactRecorder)
 }
-func (t *ToolSet) SetListenerManager(m *listener.Manager)    { t.listenerManager = m }
 func (w *Worker) SetFindingRecorder(r FindingRecorder)       { w.findingRecorder = r }
 func (p *Planner) SetFindingRecorder(r FindingRecorder)      { p.findingRecorder = r }
 func (m *MainAgent) SetFindingRecorder(r FindingRecorder)    { m.findingRecorder = r }
-func (w *Worker) SetListenerManager(m *listener.Manager)     { w.listenerManager = m }
-func (p *Planner) SetListenerManager(m *listener.Manager)    { p.listenerManager = m }
-func (m *MainAgent) SetListenerManager(lm *listener.Manager) { m.listenerManager = lm }

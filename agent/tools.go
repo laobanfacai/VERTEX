@@ -12,7 +12,6 @@ import (
 	"wsartex/agent/chainskel"
 	"wsartex/db"
 	"wsartex/knowledge"
-	"wsartex/listener"
 	acperm "wsartex/norma/permission"
 	actool "wsartex/norma/tool"
 )
@@ -58,7 +57,6 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 type ToolSet struct {
 	findingRecorder  FindingRecorder
 	artifactRecorder ArtifactRecorder
-	listenerManager  *listener.Manager
 	as               *db.AssetStore   // asset store (optional; nil = asset tools not available)
 	cs               *db.CompanyStore // company store (optional)
 	ts               *db.ExplorationStore

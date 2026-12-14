@@ -20,21 +20,16 @@ import (
 	"time"
 
 	"wsartex/agent"
-	"wsartex/c2"
 	"wsartex/db"
 	"wsartex/intercept"
 	"wsartex/knowledge"
-	"wsartex/listener"
 	"wsartex/llmpool"
 	"wsartex/llmrec"
 	"wsartex/norma/llm"
 	actool "wsartex/norma/tool"
 	"wsartex/norma/transcript"
 	"wsartex/report"
-	"wsartex/session"
-	"wsartex/stage"
 	"wsartex/traffic"
-	"wsartex/tunnel"
 )
 
 // BuildVersion is the backend application version, injected from cmd/wsartex at
@@ -48,7 +43,6 @@ type Server struct {
 	factoryReset factoryResetControl
 	m            *Manager
 	engine       *Engine
-	listeners    *listener.Manager
 	ctx          context.Context
 	metricsMu    sync.Mutex
 	lastCPUAt    time.Time
@@ -60,12 +54,6 @@ type Server struct {
 
 	gate *Gate // 反测绘伪装门控(gate.go);nil = 关闭(直通)
 
-	sessStore *db.SessionStore  // 立足点会话落库层(AES-GCM);nil = DB 未就绪
-	sessReg   *session.Registry // 进程内会话注册表;nil = 未初始化
-	stage     *stage.Manager    // 受管暂存下载面(F13);nil = 禁用
-	tunnels   *tunnel.Manager   // 多层代理隧道子系统;nil = 禁用
-	reverse   *PenelopeHandler  // 受管反弹 shell handler(penelope);nil = DB 未就绪/未配置
-	c2mgr     *c2.Manager       // C2 子系统(监听+植入回传+指令队列);nil = 禁用
 
 	reportMu   sync.Mutex
 	oob        *oobStore
@@ -183,14 +171,13 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	if err != nil {
 		log.Fatalf("[auth] JWT key: %v", err)
 	}
-	s := &Server{m: m, engine: NewEngine(m), listeners: listener.NewManager(), ctx: ctx, skillDir: skillDir, dataDir: dataDir, jwtKey: key, chatBusy: map[string]bool{},
+	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, dataDir: dataDir, jwtKey: key, chatBusy: map[string]bool{},
 		chatCancel: map[string]context.CancelCauseFunc{}, triggerQ: map[string][]triggeredRun{},
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
 		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1),
-		reportJobs: map[string]*reportJob{}, enrichJobs: map[int64]*enrichJob{}, oob: newOOBStore(),
-		c2mgr: c2.New()}
+		reportJobs: map[string]*reportJob{}, enrichJobs: map[int64]*enrichJob{}, oob: newOOBStore()}
 	if m != nil && m.pg != nil {
 		agent.SetKnowledgeService(knowledge.NewService(m.pg))
 		legacyHash, _, err := m.pg.GetSetting(authPassKey)
@@ -201,12 +188,6 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		}
 	}
 	s.initSideQuestions()
-	s.initStage(dataDir) // 受管文件投递暂存(F13);失败降级为关闭,不影响启动
-	s.initSessions()     // 立足点会话:建注册表+落库层,从 DB 恢复存活会话,异步探活陈旧会话
-	go func() {
-		<-ctx.Done()
-		s.listeners.CloseAll()
-	}()
 	// 熔断阈值/冷却是失败路径上的热参数，启动时把全局重试策略推给 Registry 一次；
 	// 之后每次保存策略再推一次（saveLLMRetryPolicy）。
 	s.applyRetryPolicy()
@@ -283,23 +264,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			return a.TaskTimeoutWrapupMaxTurns, true
 		}
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools) // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
-		// prove_goal 校验 shell 目标时，除了活动记录，还要认「会话库里落在本任务资产上的马」。
-		agent.ShellSessionLanded = s.landedShellForExploration
-		// 任务级关闭了「落地校验闸」时，prove_goal 不再强制要求真落马登记。
-		agent.ShellProofGateDisabled = func(explorationID int64) bool {
-			return db.GateDisabled(s.m.pg.DisabledGatesForExploration(explorationID), db.GateShellProof)
-		}
 		domainReg := buildDomainReg(m.Assets())
 		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
 		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
 		s.seedOrchestrationTools() // P2 跨任务编排工具 seed 进 tools 表(可按 agent 绑定)
-		s.seedStageShareTool()     // 受管文件投递工具 seed 进 tools 表(默认绑 worker)
-		s.seedSessionTools()       // 立足点会话工具 seed 进 tools 表(默认绑 worker)
-		s.initTunnels(dataDir)     // 多层代理隧道:Manager + 孤儿标 error + 健康巡检
-		s.seedTunnelTools()        // 隧道工具 seed 进 tools 表(默认绑 worker)
-		s.seedC2Tools()            // C2 工具 seed 进 tools 表(默认绑 worker)
-		s.initReverse(dataDir)     // 受管反弹 handler:penelope 受管进程 + 上期 reverse 会话诚实标 dead
-		s.seedReverseTools()       // reverse_listen 工具 seed 进 tools 表(默认绑 worker)
 		s.migrateLegacyAssetAuth() // 存量 assets.auth 一次性迁移为 discovered 凭据关系(幂等)
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
@@ -314,9 +282,6 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// 漏洞 IM 推送投递引擎。与 Scheduler 并列但独立：推送的实时性要求(3s)
 		// 与触发器的业务节奏不同，且两者失败互不牵连——推送卡住不该影响 agent 触发。
 		go newNotifier(s).Run(s.ctx)
-		// C2 心跳巡检:把长时间没心跳的被控端标 stale/dead(stale 仍可投递指令,
-		// dead 不再投递——被控端可能已下线)。每分钟一次。
-		go s.c2HeartbeatSweeper(s.ctx)
 		// Probe every enabled MCP and refresh tool cache asynchronously; startup
 		// does not wait on potentially slow stdio/remote servers.
 		go s.discoverEnabledMCPsOnStartup()
@@ -752,15 +717,6 @@ func (s *Server) Handler() http.Handler {
 	// 就有响应；命令执行/上传/下载的载荷协议见 webshell.go。
 	// 访问控制走 RBAC（webshell:read / webshell:write），每次 exec/upload/download/
 	// 登记/删除都落一条 webshell 审计（见 webshell.go 的 webshellAudit）。
-	mux.HandleFunc("GET /api/webshell/sessions", s.webshellListSessions)
-	mux.HandleFunc("POST /api/webshell/sessions", s.webshellSaveSession)
-	mux.HandleFunc("POST /api/webshell/sessions/bulk", s.webshellBulkUpdateSessions)
-	mux.HandleFunc("DELETE /api/webshell/sessions/{name}", s.webshellDeleteSession)
-	mux.HandleFunc("POST /api/webshell/exec", s.webshellExec)
-	mux.HandleFunc("POST /api/webshell/upload", s.webshellUpload)
-	mux.HandleFunc("GET /api/webshell/download", s.webshellDownload)
-	mux.HandleFunc("GET /api/webshell/payloads", s.webshellListPayloads)
-	mux.HandleFunc("GET /api/webshell/payloads/{type}/{file}", s.webshellGetPayload)
 
 	mux.HandleFunc("GET /api/rbac/me", s.rbacMe)
 	mux.HandleFunc("GET /api/rbac/audit", s.rbacAudit)
@@ -800,10 +756,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/delete-estimate", s.taskDeleteEstimate)
 	mux.HandleFunc("GET /api/tasks/{id}/pending-scope", s.pendingScopeList)     // 待授权网段列表
 	mux.HandleFunc("POST /api/pending-scope/{id}/decide", s.pendingScopeDecide) // 审批(approve 扩 scope / dismiss)
-	mux.HandleFunc("POST /api/stage", s.stageCreate)
-	mux.HandleFunc("GET /api/stage", s.stageList)
-	mux.HandleFunc("DELETE /api/stage/{token}", s.stageDelete)
-	mux.HandleFunc("GET /api/stage/stats", s.stageStats)
 	mux.HandleFunc("GET /api/tasks/{id}/files", s.taskFilesList)
 	mux.HandleFunc("GET /api/tasks/{id}/files/all", s.taskFilesAll)
 	mux.HandleFunc("GET /api/tasks/{id}/files/read", s.taskFilesServe)
@@ -884,7 +836,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/fork", s.taskFork)                  // #10
 	mux.HandleFunc("GET /api/tasks/{id}/orchestration", s.taskOrchestration) // #11
 	mux.HandleFunc("POST /api/tasks/{id}/orchestrate", s.taskOrchestrate)    // #11 编排派生
-	mux.HandleFunc("POST /api/webshell/copilot", s.webshellCopilot)          // #8
 	mux.HandleFunc("GET /api/browser-agent/status", s.browserAgentStatus)    // #14
 	mux.HandleFunc("POST /api/oob/register", s.oobRegister)                  // #6
 	mux.HandleFunc("GET /api/oob/tokens", s.oobList)                         // #6
@@ -901,21 +852,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/intent-assets", s.taskIntentAssets)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.listTaskArtifacts)
 	mux.HandleFunc("POST /api/tasks/{id}/artifacts/auto-bind", s.autoBindTaskArtifacts)
-	mux.HandleFunc("GET /api/listeners", s.listenerList)
-	mux.HandleFunc("POST /api/listeners", s.listenerStart)
-	mux.HandleFunc("GET /api/listeners/{name}", s.listenerSessions)
-	mux.HandleFunc("POST /api/listeners/{name}/stop", s.listenerStop)
 
 	// C2 子系统。平台管理面走 /api/c2/*(JWT + admin);被控端回连面走 /c2/*,
 	// 靠 client_id + key 校验,不走 JWT(被控端不是平台用户)。
-	mux.HandleFunc("GET /api/c2/clients", s.c2Clients)
-	mux.HandleFunc("GET /api/c2/tasks", s.c2Tasks)
-	mux.HandleFunc("POST /api/c2/tasks", s.c2Enqueue)
-	mux.HandleFunc("DELETE /api/c2/clients/{id}", s.c2RemoveClient)
-	mux.HandleFunc("POST /c2/register", s.c2Register)
-	mux.HandleFunc("POST /c2/poll", s.c2Poll)
-	mux.HandleFunc("POST /c2/result", s.c2Result)
-	mux.HandleFunc("POST /c2/heartbeat", s.c2Heartbeat)
 
 	mux.HandleFunc("GET /api/artifacts/{id}/download", s.downloadTaskArtifact)
 	mux.HandleFunc("GET /api/artifacts/{id}/preview", s.previewTaskArtifact)
@@ -1011,22 +950,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exploration/nodes", s.explorationNodes)
 	mux.HandleFunc("GET /api/exploration/activity", s.activity)
 	mux.HandleFunc("GET /api/exploration/activity/history", s.activityHistory)
-	mux.HandleFunc("GET /api/exploration/main-sessions", s.mainSessions)
 	// 内网作战页人工操作 API(JWT 后;与 agent host 工具隔离,审计走 [intranet] 日志)。
-	mux.HandleFunc("GET /api/sessions", s.intranetListSessions)
-	mux.HandleFunc("GET /api/sessions/{id}", s.intranetGetSession)
-	mux.HandleFunc("POST /api/sessions/{id}/exec", s.intranetExec)
-	mux.HandleFunc("POST /api/sessions/{id}/probe", s.intranetProbeSession)
-	mux.HandleFunc("POST /api/sessions/{id}/list", s.intranetListDir)
-	mux.HandleFunc("POST /api/sessions/{id}/read", s.intranetReadFile)
-	mux.HandleFunc("POST /api/sessions/{id}/write", s.intranetWriteFile)
-	mux.HandleFunc("DELETE /api/sessions/{id}", s.intranetDeleteSession)
-	mux.HandleFunc("POST /api/sessions/{id}/handoff", s.sessionHandoff) // 外网→内网任务移交
-	mux.HandleFunc("GET /api/tunnels", s.intranetListTunnels)
-	mux.HandleFunc("POST /api/tunnels", s.intranetCreateTunnel)
-	mux.HandleFunc("POST /api/tunnels/{id}/teardown", s.intranetTeardownTunnel)
-	mux.HandleFunc("GET /api/intranet/topology", s.intranetTopology)
-	mux.HandleFunc("POST /api/exploration/main-session/new", s.newMainSession)
 	mux.HandleFunc("GET /api/exploration/activity/stream", s.streamActivity)
 	mux.HandleFunc("GET /api/exploration/activity/{seq}", s.activityDetail)
 	mux.HandleFunc("GET /api/exploration/tokens", s.tokenStats)
@@ -1283,14 +1207,6 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	// /c2/ 是 C2 被控端回连面:植入体既不是平台用户也没有 JWT/门控 cookie,
-	// 安全靠 client_id + 32 字节随机 key 的常量时间校验(c2.Manager.Authenticate),
-	// 由各 handler 自己把关。必须在这里单独转发到 mux——否则 /c2/* 会落到下面
-	// 的 webui 兜底,被当成前端路由返回 SPA HTML,被控端拿到 HTML 而不是 JSON。
-	// 走 api 而不是裸 mux,是为了保留 requireAuth 里的 factory-reset 守卫和 CORS。
-	root.Handle("/c2/", api)
-	// /s/ 受管暂存下载面:目标机器用 curl/wget 拉取,无 JWT/门控 cookie;安全靠随机
-	// token 路径 + 一致性 404 + 限速(stage.Manager.Download);gate 对 /s/ 前缀放行。
-	root.HandleFunc("GET /s/{token}/{name}", s.stageDownload)
 	root.Handle("/", s.webuiHandler())
 	return s.gate.wrap(root)
 }

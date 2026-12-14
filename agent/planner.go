@@ -10,7 +10,6 @@ import (
 	"wsartex/agent/chainskel"
 	"wsartex/db"
 	"wsartex/intercept"
-	"wsartex/listener"
 	"wsartex/norma/agentcore"
 	"wsartex/norma/llm"
 	"wsartex/norma/permission"
@@ -24,7 +23,6 @@ import (
 // into the frontier. It is the sole intent generator.
 type Planner struct {
 	findingRecorder   FindingRecorder
-	listenerManager   *listener.Manager
 	prov              llm.Provider
 	model             string
 	tx                *transcript.Store                      // raw LLM conversation persistence (nil = off)
@@ -386,7 +384,6 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	p.compactor.OnPlannerRound(ctx, ts)
 	tsx := NewToolSet(ts, "planner")
 	tsx.SetFindingRecorder(p.findingRecorder)
-	tsx.SetListenerManager(p.listenerManager)
 	if as != nil {
 		tsx.SetAssetStore(as, as.Companies())
 	}
