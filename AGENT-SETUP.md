@@ -335,3 +335,17 @@ key 只落服务端，勿暴露浏览器。网关地址给错/被禁会返回 `d
 - [ ] **(§9.1)** `mcp/install-mcp.sh` 已跑；System → MCP 各 enabled server 连接检查成功、工具数 > 0；browser MCP 可 `chromium.launch`。
 - [ ] **(§9.2)** `$BASEDIR/skills` 已落地且属主为服务用户；SRC-HUNTER 能解锁对应 MCP。
 - [ ] **(§9.3)** LLM 已配并实测连通（非 `disabled`/`mistyped`）；agent 能发起探索。
+
+---
+
+## 12. 性能与运维基线（必读 → [OPS-PERFORMANCE.md](OPS-PERFORMANCE.md)）
+
+“变慢 / 打开慢 / 优化”类工作，先读 **[OPS-PERFORMANCE.md](OPS-PERFORMANCE.md)**，按其中规范处理，不要凭感觉加机器/加内存。要点：
+
+- **前端是内嵌的**：改 UI 必须重建二进制（`-tags embedui`，见 §6/§7），`deploy_ui.py` 走“备份→上传→替换→重启→健康检查→失败回滚”。
+- **PostgreSQL 调优基线**（本库 wsartex 专用，可独立重启）：`shared_buffers`≈内存 25%、`effective_cache_size`≈60~70%、`work_mem` 适中、`jit=off`。`shared_buffers` 改动需重启；`ALTER SYSTEM` 勿放进单个 `-c`。
+- **慢查询**：先 `EXPLAIN (ANALYZE, BUFFERS)` 定位，再决定索引类型（时间范围/低选择性用 **BRIN**，等值用 B-tree，线上 `CREATE INDEX CONCURRENTLY`）。聚合行数大的，用**应用层缓存**或**汇总表**，索引解决不了。
+- **热点只读聚合接口**：加短 TTL 进程内缓存（范例 `server/commands.go` 的 `pgUsageStats`）。
+- **Redis**：单机单进程**暂不启用**（进程内缓存更优）；仅当横向扩展为多副本时再接，接入骨架见文档 §5。
+- **nginx**：`/_next/static` 已设 1 年 `immutable`，HTML 保持 `no-cache`（发版即时生效）。
+- 回滚点与变更台账见文档 §7/§8。

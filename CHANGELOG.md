@@ -9,6 +9,15 @@
 WSARTEX 是一套**本地运行**的 LLM 多 agent 自主渗透测试系统：Go 单体后端（内嵌 Next.js 前端）+ PostgreSQL。
 建议先在本地隔离靶场中学习与验证，实际使用须依法取得必要授权，详见[详细说明中的「许可与免责声明」](README.detailed.md#许可与免责声明)。
 
+### 性能与运维（2026-12-15）
+
+- **打开慢排查与优化基线落地**，新增权威文档 [OPS-PERFORMANCE.md](OPS-PERFORMANCE.md)（README / README.detailed / AGENT-SETUP 均已引用）。
+- **nginx**：`/_next/static` 哈希资源改为 `Cache-Control: public, max-age=31536000, immutable`（HTML 仍 `no-cache`，发版即时生效），解锁 Cloudflare 边缘缓存。
+- **PostgreSQL 调优基线**：`shared_buffers` 128MB→8GB、`effective_cache_size` 20GB、`work_mem` 48MB、`random_page_cost` 1.1、`jit=off` 等（库为 wsartex 专用）。
+- **索引**：`llm_usage(ts)` 新增 BRIN 索引 + 刷新统计。
+- **应用层缓存**：`pgUsageStats`（`GET /api/tokens/usage`）加 60s 进程内 TTL 缓存——该接口被全局顶栏每页、每 30s 轮询，原先对整条 `llm_usage` 账本全表聚合两次。带 `X-Cache: hit/miss`。
+- **Redis**：评估结论为单机单进程下不启用（进程内缓存更优），代码保持缓存接口化，横向扩展时按文档 §5 接入。
+
 ### 新增子系统
 
 本轮新增六个可独立使用、互不耦合的子系统，以及对「破甲」的语义重做。

@@ -20,7 +20,7 @@
   <a href="README.detailed.md#安装"><img src="https://img.shields.io/badge/Deploy-Self--hosted-3578db?style=flat-square" alt="Deploy: Self-hosted" /></a>
 </p>
 
-[快速开始](#快速开始) · [详细文档](README.detailed.md) · [Agent 安装 runbook](AGENT-SETUP.md) · [问题反馈](https://github.com/willsurpass/WSARTEX/issues) · [网站](https://willsurpass.com)
+[快速开始](#快速开始) · [详细文档](README.detailed.md) · [Agent 安装 runbook](AGENT-SETUP.md) · [性能与运维基线](OPS-PERFORMANCE.md) · [问题反馈](https://github.com/willsurpass/WSARTEX/issues) · [网站](https://willsurpass.com)
 
 </div>
 

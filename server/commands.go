@@ -1,9 +1,12 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"wsartex/db"
 )
@@ -94,10 +97,29 @@ func (s *Server) pgTokenByModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"models": models})
 }
 
+// usageStatsCache memoizes the dashboard token aggregates. The underlying
+// llm_usage ledger is append-only (~2.3M rows, full-scan aggregation ~0.9s),
+// and the global header polls /api/tokens/usage every 30s from every open tab,
+// so an uncached handler ran the heavy scan continuously. A short in-process
+// TTL cache per `days` bucket collapses that to one scan per window. Numbers
+// that lag by up to usageStatsTTL are fine for a spend chart.
+type usageStatsEntry struct {
+	at   time.Time
+	body []byte
+}
+
+var (
+	usageStatsMu    sync.Mutex
+	usageStatsCache = map[int]usageStatsEntry{}
+)
+
+const usageStatsTTL = 60 * time.Second
+
 // pgUsageStats returns global llm_usage aggregates for the dashboard's "new" token
 // view: per-profile totals (all-time) + per-(profile, day) buckets for the daily
 // chart. Sourced from the always-on metering ledger, so it is accurate across
-// per-agent bindings, pool rotation, and interrupted runs.
+// per-agent bindings, pool rotation, and interrupted runs. Served from a short
+// TTL cache so the 30s header poll does not re-scan the whole ledger each time.
 func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {
@@ -105,6 +127,18 @@ func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	days := atoiDefault(r.URL.Query().Get("days"), 365)
+
+	usageStatsMu.Lock()
+	if e, ok := usageStatsCache[days]; ok && time.Since(e.at) < usageStatsTTL {
+		body := e.body
+		usageStatsMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Cache", "hit")
+		_, _ = w.Write(body)
+		return
+	}
+	usageStatsMu.Unlock()
+
 	byProfile, err := pg.UsageByProfile()
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -115,7 +149,18 @@ func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"by_profile": byProfile, "daily": daily})
+	body, err := json.Marshal(map[string]any{"by_profile": byProfile, "daily": daily})
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	usageStatsMu.Lock()
+	usageStatsCache[days] = usageStatsEntry{at: time.Now(), body: body}
+	usageStatsMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Cache", "miss")
+	_, _ = w.Write(body)
 }
 
 // pgLLMTasks returns distinct recorded tasks with counts, for the page's task
