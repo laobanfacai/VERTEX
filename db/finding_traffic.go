@@ -423,7 +423,13 @@ func findingFingerprint(in RecordFindingInput) string {
 	}
 	identity := ""
 	if root := normalizeFindingKey(in.RootCauseKey); root != "" {
+		// Dedup by root cause, but keep distinct exploitable endpoints under the
+		// same root as separate findings (looser dedup, nearer per-endpoint
+		// granularity) rather than collapsing them all into one row.
 		identity = "root|" + root
+		if endpoint := normalizeFindingEndpoint(in.Endpoint); endpoint != "" {
+			identity += "|endpoint|" + endpoint + "|" + method + "|" + parameter
+		}
 	} else if location := findingLocation(in); strings.HasPrefix(location, "CVE-") {
 		identity = "cve|" + location
 	} else if endpoint := normalizeFindingEndpoint(in.Endpoint); endpoint != "" {
@@ -600,12 +606,83 @@ func mergeFindingAssets(existing string, additional []int64) string {
 	return string(b)
 }
 
+// severityRank orders finding severities; unknown/empty ranks as 0.
+func severityRank(s string) int {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "critical":
+		return 4
+	case "high":
+		return 3
+	case "medium":
+		return 2
+	case "low":
+		return 1
+	}
+	return 0
+}
+
 func higherFindingSeverity(current, incoming string) string {
-	rank := map[string]int{"critical": 4, "high": 3, "medium": 2, "low": 1}
-	if rank[incoming] > rank[current] {
+	if severityRank(incoming) > severityRank(current) {
 		return incoming
 	}
 	return current
+}
+
+// highImpactClassMarkers are normalized (lowercase, separators stripped)
+// substrings of a vuln class that denote a confirmed server-side compromise.
+// Matched against the class field only (a controlled taxonomy), never the
+// free-text name, to avoid false positives from substrings like "rce" in
+// "source" or "resource".
+var highImpactClassMarkers = []string{
+	"commandinjection", "oscommand", "remotecodeexecution", "codeexecution",
+	"deserialization", "sqlinjection", "authenticationbypass", "authnbypass",
+	"authorizationbypass", "accounttakeover", "privilegeescalation",
+	"serversidetemplateinjection", "templateinjection", "xxe",
+	"arbitraryfilewrite", "arbitraryfileupload", "unrestrictedfileupload",
+	"webshell", "ssrftointernal",
+	// common Chinese taxonomy terms
+	"命令注入", "远程代码执行", "代码执行", "反序列化", "sql注入",
+	"认证绕过", "身份认证绕过", "授权绕过", "越权", "权限提升",
+	"模板注入", "任意文件写", "任意文件上传", "文件上传漏洞", "身份绕过",
+}
+
+// normalizeSeverityClass lowercases a vuln class and strips separators so class
+// labels like "SQL Injection" / "sql-injection" / "SQL 注入" normalize alike.
+func normalizeSeverityClass(class string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(class) {
+		switch r {
+		case ' ', '-', '_', '/', '.', ':', '（', '）', '(', ')':
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// severityFloor is the ingest-side backstop for the severity rubric shipped in
+// the skills. The report_finding severity is the model's own argument and tends
+// to under-call verified server-side compromise (a confirmed RCE / auth-bypass
+// / data-exfil reported as "medium"). When the class is unambiguously
+// high-impact AND the model already graded the finding at least "medium" (so it
+// is a real finding, not a speculative "maybe"), we raise a floor of "high". We
+// never touch low or unknown grades — VERTEX's conservatism on weak signals is
+// kept — and we never auto-assign "critical", which stays the model's judgment.
+func severityFloor(in RecordFindingInput) string {
+	r := severityRank(in.Severity)
+	if r < 2 || r >= 3 { // leave low/unknown alone; high/critical already clear
+		return in.Severity
+	}
+	class := normalizeSeverityClass(in.VulnClass)
+	if class == "" {
+		return in.Severity
+	}
+	for _, kw := range highImpactClassMarkers {
+		if strings.Contains(class, kw) {
+			return "high"
+		}
+	}
+	return in.Severity
 }
 
 func appendFindingUpdateTx(tx *sql.Tx, findingID int64, kind string, in RecordFindingInput, summary, evidence string, prepared []PreparedTrafficEvidence) error {
@@ -711,6 +788,11 @@ func RecordFindingTx(ctx context.Context, tx *sql.Tx, in RecordFindingInput, pre
 			return nil, errors.New("intent_id 必须是本任务的意图（关联任务意图只读）")
 		}
 	}
+	// Enforce the severity rubric server-side: raise a floor for confirmed
+	// high-impact classes the model under-graded. Applied before dedup/merge so
+	// the canonical insert and any later merge both see the corrected severity.
+	in.Severity = severityFloor(in)
+
 	// Exact same-task dedup is performed under the transaction lock. Evidence,
 	// traffic references, asset anchors and the intent edge all join the canonical
 	// record atomically; resolved/closed findings remain eligible for a fresh row.
