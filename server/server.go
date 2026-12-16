@@ -935,6 +935,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exploration/findings/{id}", s.getFinding)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/lineage", s.findingLineage)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/advice", s.findingAdvice)
+	mux.HandleFunc("GET /api/exploration/main-sessions", s.mainSessions)
+	mux.HandleFunc("POST /api/exploration/main-session/new", s.newMainSession)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/poc", s.findingPoC)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/fp-suggestion", s.findingFPSuggestion)
 	mux.HandleFunc("GET /api/findings/fp-signatures", s.findingFPSignatures)
