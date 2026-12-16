@@ -574,7 +574,7 @@ function TaskDetailInner() {
               <ArrowLeftIcon />
             </Link>
           </Button>
-          <h1 className="min-w-[8rem] flex-1 truncate whitespace-nowrap text-sm font-semibold" title={task.name || task.description}>
+          <h1 className="min-w-[8rem] flex-1 truncate whitespace-nowrap text-sm font-semibold" style={{ whiteSpace: "nowrap" }} title={task.name || task.description}>
             {task.name || task.description}
           </h1>
           <div className="ml-auto flex items-center gap-1.5">
@@ -616,7 +616,7 @@ function TaskDetailInner() {
           </Button>
           </div>
         </div>
-        <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
+        <p className="truncate text-xs text-muted-foreground" style={{ whiteSpace: "nowrap" }}>{task.goal}</p>
         {/* Tabs */}
         <div className="no-scrollbar min-w-0 overflow-x-auto">
           <TabsList variant="default" className="min-w-max">
