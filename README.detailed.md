@@ -25,7 +25,7 @@ AI 自主渗透测试系统（Go 后端 + Next.js 前端）
 | 数据与部署 | 双 SQLite 图、开发脚本或手动构建；前端需单独构建后嵌入 | PostgreSQL 双图；`start.py` 自动准备依赖、构建前端并启动，另支持 Docker Compose；发布可用 `-tags embedui` 编译为内嵌前端的单二进制 |
 | 探索协作 | Planner 派发意图、Worker 执行、Main Agent 人工引导 | 保留原链路，加入跨 work 执行过程检索、共享 todolist、更多可编辑 Agent/工具配置以及暂停、纠偏、补充目标等控制 |
 | 资产数据 | 任务范围内由 Agent 发现并写入图 | 增加 ScopeSentry 导入、FOFA 与 IP.THC 手动同步，以及任务创建后的被动自动资产发现；新资产会联动漏洞情报 |
-| 工具链 | 以本地命令、HTTP 工具为主，MCP 作为扩展接口 | 增加 MCP 安装器、工具发现与 Agent 授权；提供 Nuclei、Subfinder、WebPath、OOB 标记、Webshell 会话等 MCP 集成。可用工具受安装状态、连通性、Agent 授权和任务范围共同限制 |
+| 工具链 | 以本地命令、HTTP 工具为主，MCP 作为扩展接口 | 增加 MCP 安装器、工具发现与 Agent 授权；提供 Nuclei、Subfinder、WebPath、OOB 标记等内置 MCP，落脚点/Webshell 改为外部 MCP（`phpmanager-remote`）接入。可用工具受安装状态、连通性、Agent 授权和任务范围共同限制 |
 | 漏洞情报 | Agent 可基于探索结果验证 | 增加 NVD、CISA KEV 同步、组件匹配和受限只读自动校验；匹配/版本命中仍只是线索，不直接生成漏洞发现。代码含 GHSA 数据解析/版本区间支持，但当前完整同步流程未调用 GHSA 同步 |
 | 结果交付 | Markdown 报告与任务证据 | 增加 DOCX/Markdown ZIP、可编辑报告模板、截图附件、报告历史、可选叙述风格、结构化漏洞分析与人工复测记录 |
 | 平台管理 | 单管理员与基础配置 | 增加多用户角色/权限、审计、三种界面语言、知识库、系统工具/MCP/Skills 管理及任务工作区 |
@@ -140,9 +140,17 @@ OOB 安装后还需由部署者按需开放/转发 TCP 18889（HTTP 标记）和
 - **账号权限**：在「系统 → 用户与权限」创建用户、分配角色及数据范围；只读角色用于查看，审计页用于核对登录与权限变更。按最小权限配置，MCP/Agent 工具授权也应逐项检查。
 - **语言**：顶栏切换简体中文、繁体中文或 English；报告语言在生成流程中独立选择，不随界面语言强制变化。
 
-### 10. Webshell 会话功能
+### 10. 落脚点/Webshell 能力（已外置为外部 MCP）
 
-Webshell 页用于登记和管理操作员已经建立、且属于当前授权范围的会话信息；MCP Webshell Server 读取同一份会话清单。新安装不附带 payload 库；如需使用，操作员需按本地规则维护自己的 payload 文件。Agent 只能使用已登记、任务授权范围内的会话，危险的远端删除操作要求明确的人为批准标记，且 Agent 不得自行批准。此功能不等于自动植入 Webshell，也不会在目标上无授权部署文件。
+> **变更（webshell 移除大改，已并入 main 并部署两台生产）**：内置 webshell / session / tunnel / c2 /
+> listener / reverse 子系统**已整体删除**，不再在本程序内建立或执行会话。落脚点类操作统一改为路由到
+> **用户自管的外部 webshell MCP**（`phpmanager-remote`，覆盖 php/asp/aspx/cfm）。
+
+接入方式 = 一行 `db.mcp_servers`（transport `http`、url、`env` 映射为 HTTP 头含 `Authorization`），
+schema 里以 `enabled=false` 占位种子存在，配套路由 Skill `skills/phpmanager-remote-mcp/SKILL.md`；
+部署时需确认该行存在并按需 `enabled=true`、Bearer 配好（见 §「远程 MCP」与 AGENT-SETUP §9.2）。
+**保留**只读的 `/api/credentials/intranet` 凭据台账（喂资产页，不执行）。Agent 仍只能在任务授权范围内调用，
+危险远端操作要求明确人为批准，Agent 不得自行批准；此能力不等于自动植入 webshell，也不会无授权部署文件。
 
 ### 11. 审批与范围守卫
 

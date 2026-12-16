@@ -29,6 +29,15 @@ python3 start.py          # 交互式一键；或按 §6 手动 / §7 交叉编�
 必备依赖：**Go 1.26.3**、**Node.js ≥20 + npm**、**PostgreSQL ≥16（推荐 18）+ pgvector**、**Python 3.8+**
 （报告/部分工具用，生产机实测 3.14 可用）。LLM 不是安装期依赖，可在 UI 或 `config.json` 里配。
 
+> ### ⚠ 铁律:二进制热替换 ≠ 全量部署
+> 换 `wsartex` 二进制(前端是内嵌的,所以 UI 改动也只换二进制)**只搞定了代码与前端**。下面三样
+> **不随二进制走、必须单独落盘/入库**,漏一样生产就是"空壳或半残",且 `/api/health` 照样 `ok` 不会报错:
+> 1. **Skills** → `$BASEDIR/skills`(§9.2,最常漏;实测生产曾只有 9/21 个)
+> 2. **MCP 注册行 + nuclei 模板 + browser 运行时** → 跑 `mcp/install-mcp.sh`、`playwright install`(§9.1)
+> 3. **LLM 配置**(§9.3)、**外部工具 + `packaging/tools-manifest.json`**(§8)
+>
+> 每次全新部署**或**更新后,照 §11 验收清单逐条打勾;尤其跑一遍 §9.2 的 skills 数量对比。
+
 ---
 
 ## 1. 操作系统与基础包
@@ -299,12 +308,48 @@ systemctl restart wsartex        # 重启后启动期 MCP discovery 刷新工具
 - ScopeSentry 为 http 传输、默认 `enabled=false`：**需要上游给 URL+token 才开**，否则保持关闭（不影响其余 MCP）。
 - 验收：System → MCP 页每个 enabled server 显示最近一次连接检查成功、工具数 > 0；journal 无 MCP 连接报错。
 
-### 9.2 Skills（技能库落地）
+### 9.2 Skills（技能库落地）— ⚠ 最容易漏、漏了生产就"没有 SKILL"
 
-探索/报告依赖 skills。仓库自带 [`skills/`](skills/)（SRC-HUNTER、api-recon、playwright-cli、report-generation 等），
-部署时确认它落到运行时目录：`$BASEDIR/skills`（可用 `WSARTEX_SKILL_DIR` 覆盖，见 §5）。交叉编译只产二进制、
-**不含 skills 树**，所以远端部署时要把 `skills/` 一并同步过去（`rsync -a $REPO/skills/ root@HOST:$BASEDIR/skills/`），
-属主设为服务用户。SRC-HUNTER Skill 靠 MCP 精确名 `Nuclei`/`Subfinder`/`WebPath`/`OOB` 解锁，故须先完成 §9.1。
+> **血的教训（2026-12-16 实测）**：生产机 skills 目录会悄悄和仓库 **drift**，而程序不会报错——
+> `/api/health` 照样 `ok`、UI 照常出得来、任务也能建，只是 agent 探索时**无技能可用 / 技能不全**，
+> 发现数和质量断崖。实测当时 `38.49.219.201` 只有 **9/21** 个 skill，`64.235.39.49` 有 **20/21**（缺
+> `phpmanager-remote-mcp`）。**把"仓库 skills 全量落到运行时目录"当成每次部署/更新的必查项。**
+
+**为什么会漏**:
+- 交叉编译（§7）**只产二进制、不含 skills 树**;前端是内嵌的,skills **不是**。
+- 前端热修的二进制热替换（`deploy_ui.py` / `deploy_detaillight.py` / §7 的 `scp wsartex.new`）
+  **只换可执行文件,完全不碰 `$BASEDIR/skills`**。所以"二进制换上去了"≠"skills 到位了"。
+- `start.py` 更新（§6.1）保留旧 `./skills`,**不会把仓库新增的 skill 补进去**(见 §「手动更新」说明"升级只换程序、`./skills` 保留")——新增/改名的 skill 必须手动同步。
+
+**运行时目录**:`$BASEDIR/skills`(可用 `WSARTEX_SKILL_DIR` 覆盖,见 §5),属主=服务用户(`wsartex`)。
+
+**同步命令(仓库 → 生产,每次部署后都跑一遍)**:
+```bash
+# $REPO/skills/ 为权威来源(git 跟踪)。--delete 让生产与仓库完全一致(会删掉生产上仓库没有的)。
+# 首次拿不准时先不加 --delete,确认 diff 后再加。
+rsync -a --delete $REPO/skills/ root@HOST:$BASEDIR/skills/
+ssh root@HOST 'chown -R wsartex:wsartex '"$BASEDIR"'/skills'
+systemctl restart wsartex   # skillDir 在启动时加载;同步后必须重启才生效
+```
+
+**校验(生产 skill 数 == 仓库 skill 数,且逐个对得上)**:
+```bash
+# 仓库期望集(当前 21 个):
+#   ad-and-internal-identity api-recon artex-auth-rce authz-token-abuse credential-and-pivot-ops
+#   deser-and-parser-chains internal-network-pentest iot-protocols modern-web-surface mqtt-iov
+#   payload-quick-ref phpmanager-remote-mcp playwright-cli race-and-business-logic
+#   recon-and-content-discovery report-generation satcom-recon scopesentry src-hunter-mcp
+#   ssrf-and-server-side-chains web-injection-playbook
+EXPECT=$(ls $REPO/skills | sort)
+ACTUAL=$(ssh root@HOST 'ls '"$BASEDIR"'/skills' | sort)
+diff <(echo "$EXPECT") <(echo "$ACTUAL") && echo "SKILLS OK" || echo "SKILLS DRIFT ↑(左=仓库缺/右=生产缺)"
+# 每个 skill 目录至少要有 SKILL.md:
+ssh root@HOST 'for d in '"$BASEDIR"'/skills/*/; do test -f "$d/SKILL.md" || echo "缺 SKILL.md: $d"; done'
+```
+
+- `src-hunter-mcp` Skill 靠 MCP 精确名 `Nuclei`/`Subfinder`/`WebPath`/`OOB` 解锁,故须先完成 §9.1。
+- `phpmanager-remote-mcp` 路由到外部 webshell MCP(见 §「外部 MCP」),需配套 `mcp_servers` 里 `phpmanager-remote` 行存在并 enabled。
+- 同理 **`$BASEDIR/packaging/tools-manifest.json`**(§8)在部分生产机上也缺失(如 64),导致工具钉版自检静默跳过;要让自检生效需把 `packaging/` 一并同步过去。
 
 ### 9.3 LLM 配置
 
@@ -333,7 +378,7 @@ key 只落服务端，勿暴露浏览器。网关地址给错/被禁会返回 `d
 - [ ] `$BASEDIR/packaging/tools-manifest.json` 就位；启动日志 `[tools] 清单自检` 中 penelope 为「sha256 一致」。
 - [ ] penelope 冒烟通过（headless 常驻 + MCP + 反弹会话）。
 - [ ] **(§9.1)** `mcp/install-mcp.sh` 已跑；System → MCP 各 enabled server 连接检查成功、工具数 > 0；browser MCP 可 `chromium.launch`。
-- [ ] **(§9.2)** `$BASEDIR/skills` 已落地且属主为服务用户；SRC-HUNTER 能解锁对应 MCP。
+- [ ] **(§9.2)** `$BASEDIR/skills` 已落地且属主为服务用户；**生产 skill 目录数 == 仓库数(当前 21)**，`diff` 无差异；每个目录含 `SKILL.md`；src-hunter 能解锁对应 MCP。(热替换二进制后**必查**,它不碰 skills。)
 - [ ] **(§9.3)** LLM 已配并实测连通（非 `disabled`/`mistyped`）；agent 能发起探索。
 
 ---

@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 前端主题与导航修复（2026-12-16）
+
+- **任务详情页改为浅色新主题**：详情页此前是全幅（full-bleed）布局，`MainContent` 在全幅分支直接返回
+  子节点、**不套 `.vx-main` 外层**，导致浅色纸面皮肤 `html.od-shell:has(.vx-main):not(.dark)` 永不命中，
+  详情页一直停在 od-shell 石墨深色（列表/仪表盘因有 `.vx-main` 是浅色）。修复：给详情页根 `<Tabs>` 补 `vx-main`。
+- **左侧菜单高亮错位修复**：静态导出 `trailingSlash` 使 `usePathname()` 返回 `/chat/`，而导航项 url 是 `/chat`，
+  `path === item.url` 永不相等，当前页从不高亮。修复：在 `nav-main.tsx` 统一去尾斜杠归一化后再比较。
+- 两项均为**前端改动 → 必须重建内嵌二进制**（`-tags embedui`）后部署；发版后用户需硬刷新（Ctrl/Cmd+Shift+R）。
+
+> ⚠ **部署一致性提醒**：前端是内嵌的,二进制热替换**只换代码/前端,不碰 `$BASEDIR/skills`、MCP 注册、
+> nuclei 模板、tools-manifest**。生产 skills 目录会和仓库 drift(实测曾 9/21),而程序不报错。每次部署/更新
+> **务必按 [AGENT-SETUP.md §9.2 / §11](AGENT-SETUP.md) 核对 skills 数量与 MCP/LLM 落实**。
+
 ### 项目定位
 
 WSARTEX 是一套**本地运行**的 LLM 多 agent 自主渗透测试系统：Go 单体后端（内嵌 Next.js 前端）+ PostgreSQL。
