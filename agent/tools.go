@@ -2378,6 +2378,8 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	return append([]actool.CoreTool{
 		t.httpRequest(),
 		t.sessionLogin(),
+		// authz_matrix：用两个身份对同一只读端点成对对照，驱动 BOLA/BFLA 越权判定。
+		t.authzMatrix(),
 		t.saveScript(), t.runScript(),
 		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
 		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),

@@ -671,6 +671,8 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		t.jsAuditTool(),
 		t.saveEvidence(), t.listArtifacts(),
 		t.sessionLogin(),
+		// authz_matrix：用两个身份对同一只读端点成对对照，驱动 BOLA/BFLA 越权判定。
+		t.authzMatrix(),
 		t.saveScript(), t.runScript(), t.pocScaffold(),
 		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
 		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),
@@ -705,6 +707,8 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		t.jsAuditTool(),
 		t.saveEvidence(), t.listArtifacts(),
 		t.sessionLogin(),
+		// authz_matrix：用两个身份对同一只读端点成对对照，驱动 BOLA/BFLA 越权判定。
+		t.authzMatrix(),
 		t.saveScript(), t.runScript(), t.pocScaffold(),
 		t.jobStart(), t.jobStatus(), t.jobOutput(), t.jobStop(),
 		t.searchVulns(), t.getVuln(), t.getPoCs(), t.searchRecentCritical(),
