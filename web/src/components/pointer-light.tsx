@@ -26,6 +26,7 @@ export function PointerLight() {
     };
 
     const onMove = (event: PointerEvent) => {
+      if (document.documentElement.dataset.vxMotion === "reduced") return;
       last = event;
       if (!frame) frame = requestAnimationFrame(paint);
     };

@@ -183,11 +183,16 @@ export function NavMain({ items }: NavMainProps) {
   const rawPath = usePathname();
   // 路由段含中文，pathname 可能是百分号编码，解码后再与导航 url 比较，保证高亮命中。
   const path = (() => {
+    let decoded = rawPath;
     try {
-      return decodeURIComponent(rawPath);
+      decoded = decodeURIComponent(rawPath);
     } catch {
-      return rawPath;
+      decoded = rawPath;
     }
+    // 静态导出开启了 trailingSlash，usePathname 会带尾斜杠（/chat/），
+    // 而导航 url 不带（/chat），导致 `path === item.url` 永远不命中、当前页从不高亮。
+    // 统一去掉尾斜杠后再比较。
+    return decoded.replace(/\/+$/, "") || "/";
   })();
 
   // 已读集合：首屏用空集（与 SSR 一致，避免 hydration 抖动），挂载后再读 localStorage。

@@ -4,8 +4,7 @@ import Link from "next/link";
 
 import { useShallow } from "zustand/react/shallow";
 
-import { VertexBrand } from "@/components/vertex-mark";
-import { APP_CONFIG } from "@/config/app-config";
+import { MenuLight } from "@/components/menu-light";
 import {
   Sidebar,
   SidebarContent,
@@ -15,6 +14,8 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { VertexBrand } from "@/components/vertex-mark";
+import { APP_CONFIG } from "@/config/app-config";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -48,7 +49,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className="vx-menu">
+        <MenuLight />
         <NavMain items={sidebarItems} />
         {/* <NavDocuments items={data.documents} /> */}
         {/* <NavSecondary items={data.navSecondary} className="mt-auto" /> */}

@@ -1,0 +1,501 @@
+/* Appearance settings are scoped to the application. The cover keeps its own palette. */
+html.od-shell:has(.vx-main) {
+  --vx-reading: 1;
+  --vx-space: 1;
+
+  &[data-vx-scale="95"] {
+    --vx-reading: 0.95;
+  }
+  &[data-vx-scale="110"] {
+    --vx-reading: 1.1;
+  }
+  &[data-vx-scale="120"] {
+    --vx-reading: 1.2;
+  }
+  &[data-vx-density="compact"] {
+    --vx-space: 0.76;
+  }
+  &[data-vx-density="relaxed"] {
+    --vx-space: 1.24;
+  }
+
+  & .vx-main {
+    --vx-text-2xs: calc(0.6875rem * var(--vx-reading));
+    --vx-text-xs: calc(0.75rem * var(--vx-reading));
+    --vx-text-sm: calc(0.8125rem * var(--vx-reading));
+    --vx-text-base: calc(0.875rem * var(--vx-reading));
+    --vx-text-md: calc(1rem * var(--vx-reading));
+    --text-xs: var(--vx-text-xs);
+    --text-sm: var(--vx-text-base);
+    --text-base: var(--vx-text-md);
+    font-size: var(--vx-text-base);
+    line-height: 1.55;
+  }
+
+  & .vx-main :is(h1.text-xl, h1.text-2xl, .vx-page-head h1) {
+    font-size: clamp(1.55rem, 1.02rem + 1vw, 2.1rem);
+    line-height: 1.3;
+  }
+
+  & .vx-main [data-slot="card"][data-size="default"] {
+    --card-spacing: calc(clamp(1rem, 1.45vw, 1.5rem) * var(--vx-space));
+  }
+
+  & .vx-dash {
+    --dash-gap: calc(clamp(16px, 1.35vw, 24px) * var(--vx-space));
+    gap: var(--dash-gap);
+  }
+
+  & [data-sidebar="menu-button"] {
+    transition:
+      background-color 180ms,
+      color 180ms,
+      box-shadow 180ms;
+  }
+  & [data-slot="table-cell"] {
+    font-variant-numeric: tabular-nums;
+  }
+  &:is([data-vx-density="compact"], [data-vx-density="relaxed"]) {
+    & .vx-main [data-slot="table-cell"] {
+      padding-block: calc(12px * var(--vx-space));
+    }
+    & .vx-panel__head {
+      padding-block: calc(18px * var(--vx-space)) calc(12px * var(--vx-space));
+    }
+    & .vx-panel__foot {
+      padding-block: calc(14px * var(--vx-space));
+    }
+    & .vx-readout {
+      padding-block: calc(clamp(16px, 1.9vw, 32px) * var(--vx-space));
+    }
+    & .vx-instrument__foot {
+      padding-block: calc(13px * var(--vx-space));
+    }
+    & .vx-scope {
+      width: min(100%, calc(370px * var(--vx-space)));
+    }
+    & .wsa-sidebar:not([data-collapsible="icon"]) [data-sidebar="content"] [data-sidebar="menu-button"] {
+      height: clamp(32px, calc(36px * var(--vx-space)), 44px);
+    }
+  }
+
+  & .vx-topbar__tools {
+    gap: clamp(0px, calc(1vw - 4.2px), 3px);
+    & [data-slot="button"] {
+      position: relative;
+    }
+    & [data-slot="button"][aria-expanded="true"] {
+      color: var(--vx-signal);
+      background: var(--vx-signal-wash);
+    }
+  }
+
+  &[data-content-layout="centered"] .vx-main {
+    max-width: 1240px;
+    margin-inline: auto;
+    width: 100%;
+  }
+
+  & [data-collapsible="icon"] [data-sidebar="menu"] {
+    align-items: center;
+  }
+  & [data-collapsible="icon"] [data-sidebar="menu-item"] {
+    width: fit-content;
+  }
+
+  & :is([data-slot="table-container"], [data-slot="card"]) {
+    scrollbar-gutter: auto;
+    scrollbar-color: var(--vx-graphite-5) transparent;
+  }
+
+  & [data-slot="table-head"] {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.035em;
+  }
+
+  & .vx-main [data-slot="tabs-list"][data-variant="default"] {
+    min-height: 36px;
+    padding: 4px;
+    gap: 3px;
+  }
+
+  & [data-slot="tabs-trigger"] {
+    transition:
+      background-color 0.18s,
+      box-shadow 0.18s,
+      color 0.18s;
+  }
+
+  & .vx-topbar .vx-header-stats {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* clip contains wide content without turning the inset into a second
+     scrolling element. Sticky headers follow the document scrollport. */
+  & [data-slot="sidebar-inset"]:has(> .vx-topbar) {
+    overflow-x: clip;
+  }
+
+  & .vx-page-position {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    cursor: pointer;
+    color: var(--vx-signal);
+    transition: background-color 0.16s;
+    & svg {
+      grid-area: 1 / 1;
+    }
+    & svg:last-child {
+      color: var(--vx-bone);
+    }
+    &:hover {
+      background: var(--vx-signal-wash);
+    }
+  }
+  @media (max-width: 370px) {
+    & .vx-page-position {
+      display: none;
+    }
+  }
+}
+
+/* Light surfaces use their own text and status contrast. Keep the branding,
+   illustration and chart frames dark across both brightness modes. */
+html.od-shell:has(.vx-main):not(.dark) {
+  color-scheme: light;
+  --vx-graphite-0: #f5f5f1;
+  --vx-graphite-1: #f0f1ed;
+  --vx-graphite-2: #fdfefb;
+  --vx-graphite-3: #e8eae5;
+  --vx-graphite-4: #daddd7;
+  --vx-graphite-5: #969f98;
+  --vx-bone: #151918;
+  --vx-bone-2: #303834;
+  --vx-steel: #4d5853;
+  --vx-steel-2: #5e6962;
+  --vx-signal: #496314;
+  --vx-signal-2: #3d5610;
+  --vx-signal-ink: #fff;
+  --vx-signal-wash: #e8f2d0;
+  --vx-line: rgb(18 28 22 / 12%);
+  --vx-line-2: rgb(18 28 22 / 20%);
+  --vx-line-3: rgb(18 28 22 / 37%);
+  --vx-alert: #8c4a05;
+  --vx-sev-critical: #bd243d;
+  --vx-sev-high: #bf4920;
+  --vx-sev-medium: #916510;
+  --vx-sev-low: #13638c;
+  --vx-sev-info: #526363;
+  --vx-p-info-400: #155e88;
+  --vx-p-sig-400: #415c0c;
+  --vx-p-alert-400: #845300;
+  --vx-p-high-400: #a53e1b;
+  --vx-p-lav-400: #59459a;
+  & .dark\:text-blue-400 {
+    color: var(--vx-sev-low);
+  }
+  --vx-glass: var(--vx-graphite-2);
+  --vx-glass-strong: var(--vx-graphite-2);
+  --vx-glass-edge: var(--vx-line);
+  --vx-shadow-float: 0 12px 42px -16px rgb(21 29 23 / 24%), 0 0 0 1px var(--vx-line);
+  --background: var(--vx-graphite-1);
+  --foreground: var(--vx-bone);
+  --card: var(--vx-graphite-2);
+  --card-foreground: var(--vx-bone);
+  --popover: var(--vx-graphite-2);
+  --popover-foreground: var(--vx-bone);
+  --muted: var(--vx-graphite-3);
+  --muted-foreground: var(--vx-steel);
+  --secondary: var(--vx-graphite-3);
+  --secondary-foreground: var(--vx-bone);
+  --accent: var(--vx-graphite-3);
+  --accent-foreground: var(--vx-bone);
+  --border: var(--vx-line);
+  --input: var(--vx-line-2);
+  --ring: var(--vx-signal);
+  --destructive: var(--vx-sev-critical);
+
+  &[data-vx-skin="live"] {
+    --vx-graphite-1: #e5e9ed;
+    --vx-graphite-2: #fff;
+    --vx-signal: #165c92;
+    --vx-signal-wash: #dfedfa;
+  }
+  &[data-vx-skin="calm"] {
+    --vx-graphite-1: #e7eeea;
+    --vx-graphite-2: #fafdfa;
+    --vx-signal: #156443;
+    --vx-signal-wash: #daeee5;
+  }
+
+  & body {
+    background: var(--background);
+    color: var(--foreground);
+  }
+
+  & .vx-topbar {
+    background: var(--card);
+    border-bottom: 1px solid var(--vx-line);
+    box-shadow: none;
+  }
+  & .vx-topbar .vx-search {
+    background: var(--vx-graphite-0);
+    border-color: var(--vx-line-2);
+    color: var(--vx-steel);
+  }
+  & .vx-topbar .vx-search:hover {
+    background: var(--vx-graphite-3) !important;
+  }
+  & :is(.vx-panel, [data-slot="card"], .vx-instrument) {
+    background: var(--card);
+    border-color: var(--vx-line);
+    box-shadow: 0 2px 6px rgb(30 38 35 / 3%);
+  }
+  & :is(.vx-panel, [data-slot="card"])::after {
+    content: none;
+  }
+  & .vx-instrument__readouts {
+    background: var(--card);
+  }
+  & .vx-instrument__foot,
+  & .vx-panel__foot {
+    background: color-mix(in srgb, var(--card) 62%, var(--vx-graphite-1));
+  }
+  & a.vx-readout:is(:hover, :focus-visible) {
+    background: var(--vx-graphite-0);
+  }
+  & :is(.vx-meter__track, .vx-progress__track, .vx-total__track, .vx-bar__track) {
+    background: var(--vx-line);
+  }
+  & [data-slot="table-header"] {
+    background: var(--vx-graphite-3);
+  }
+  & [data-slot="table-body"] [data-slot="table-row"]:is(:hover, :focus-within) {
+    --row-surface: var(--vx-graphite-0);
+  }
+  & [data-slot="table-body"] [data-slot="table-row"][data-state="selected"] {
+    --row-surface: var(--vx-signal-wash);
+  }
+  & [data-slot="button"][data-variant="ghost"]:hover:not(:disabled) {
+    background: var(--vx-graphite-3);
+  }
+  & [data-slot="button"][data-variant="destructive"] {
+    color: var(--vx-sev-critical);
+  }
+  & [data-slot="button"][data-variant="default"]:not(:disabled) {
+    background: var(--vx-signal);
+    color: var(--vx-signal-ink);
+  }
+  & [data-slot="button"][data-variant="default"]:not(:disabled):hover {
+    background: color-mix(in srgb, var(--vx-signal) 90%, black);
+  }
+  &
+    :is(
+      [data-slot="dialog-content"],
+      [data-slot="alert-dialog-content"],
+      [data-slot="popover-content"],
+      [data-slot="select-content"],
+      [data-slot="dropdown-menu-content"]
+    ) {
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--vx-shadow-float);
+  }
+  & :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="input-group"]) {
+    background: var(--card);
+    border-color: var(--vx-line-2);
+  }
+  & :is([data-slot="progress"], [data-slot="skeleton"]) {
+    background: var(--vx-graphite-3);
+  }
+}
+
+/* The preset is a separate setting from the material and the brightness. */
+html.od-shell:has(.vx-main)[data-theme-preset]:not([data-theme-preset="default"]) {
+  --vx-signal: var(--primary);
+  --vx-signal-ink: var(--primary-foreground);
+  --vx-signal-wash: color-mix(in srgb, var(--primary) 12%, transparent);
+  --vx-r-sm: var(--radius);
+  --vx-r-md: calc(var(--radius) * 1.25);
+  --vx-r-lg: calc(var(--radius) * 1.65);
+}
+
+html.od-shell:has(.vx-main) :is(.vx-dash__head, .vx-instrument__scope, [data-sidebar="sidebar"]) {
+  color-scheme: dark;
+  --vx-bone: #f5f5ef;
+  --vx-bone-2: #c8cecb;
+  --vx-steel: #adb6b3;
+  --vx-steel-2: #929c98;
+  --vx-line: rgb(235 245 240 / 11%);
+  --vx-line-2: rgb(235 245 240 / 19%);
+  --vx-line-3: rgb(235 245 240 / 32%);
+  --vx-graphite-0: #101314;
+  --vx-graphite-1: #141819;
+  --vx-graphite-2: #191d1f;
+  --vx-graphite-3: #252a2b;
+  --vx-graphite-4: #303535;
+  --vx-graphite-5: #545d5e;
+  --vx-sev-critical: #ff4961;
+  --vx-sev-high: #fd8d58;
+  --vx-sev-medium: #f2c73a;
+  --vx-sev-low: #64b9df;
+  --vx-p-sig-400: #d4f950;
+  --vx-p-sig-500: #d4f950;
+  --vx-signal: #d4f950;
+  --vx-signal-ink: #151c06;
+  --vx-signal-wash: rgb(212 249 80 / 10%);
+  --ring: var(--vx-signal);
+  --sidebar: var(--vx-graphite-0);
+  --sidebar-accent: var(--vx-graphite-3);
+  --sidebar-foreground: var(--vx-bone-2);
+  --sidebar-border: var(--vx-line);
+  --foreground: var(--vx-bone);
+  --muted-foreground: var(--vx-steel);
+  color: var(--vx-bone);
+  background-color: var(--vx-graphite-0);
+}
+html.od-shell:has(.vx-main)[data-vx-skin="calm"] :is(.vx-dash__head, .vx-instrument__scope, [data-sidebar="sidebar"]) {
+  --vx-signal: #64da9b;
+  --vx-signal-ink: #102518;
+  --vx-signal-wash: #163328;
+}
+html.od-shell:has(.vx-main)[data-vx-skin="live"] :is(.vx-dash__head, .vx-instrument__scope, [data-sidebar="sidebar"]) {
+  --vx-signal: #b6f03a;
+}
+
+html.od-shell:has(.vx-main) .vx-dash__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 1.4fr) auto;
+  gap: 10px 20px;
+  overflow: hidden;
+  border-radius: var(--vx-r-lg);
+  padding: 0 clamp(20px, 2vw, 34px);
+  background: linear-gradient(110deg, #101314, #1b2021 47%, #101314);
+  & .vx-dash__title {
+    min-width: 0;
+    padding-block: 24px;
+  }
+  & .vx-dash__title p {
+    font-size: var(--vx-text-sm);
+  }
+  & .vx-dash__title h1 {
+    font-size: clamp(26px, 2.25vw, 38px);
+  }
+}
+
+.vx-header-art {
+  position: relative;
+  min-width: 0;
+  --vx-ribbon-height: clamp(123px, 10vw, 158px);
+  & .vx-material-ribbon {
+    background: transparent;
+    mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent);
+  }
+  & button {
+    position: absolute;
+    bottom: 6px;
+    right: 0;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    color: #d8dcd9;
+    background: #101314bb;
+    border: 1px solid #fff3;
+    cursor: pointer;
+    transition:
+      color 150ms,
+      background-color 150ms;
+  }
+  & button:is(:hover, :focus-visible) {
+    background: #323839;
+    color: #fff;
+  }
+}
+
+@container dashboard (width < 880px) {
+  html.od-shell:has(.vx-main) .vx-dash__head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.94fr);
+    padding: 18px 20px;
+    gap: 12px;
+    & .vx-dash__title {
+      padding: 0;
+    }
+    & .vx-dash__actions {
+      grid-column: 1 / -1;
+      justify-content: space-between;
+    }
+    & .vx-header-art {
+      --vx-ribbon-height: 80px;
+    }
+  }
+}
+@container dashboard (width < 460px) {
+  html.od-shell:has(.vx-main) .vx-dash__head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr);
+    padding: 17px 14px;
+    gap: 14px 6px;
+    & .vx-header-art {
+      --vx-ribbon-height: 74px;
+    }
+    & .vx-header-art button {
+      bottom: -8px;
+      right: -6px;
+      width: 31px;
+      height: 31px;
+    }
+    & .vx-dash__title h1 {
+      font-size: clamp(21px, 6.1cqw, 26px);
+    }
+    & .vx-dash__title p {
+      font-size: var(--vx-text-xs);
+      line-height: 1.45;
+    }
+    & .vx-dash__actions {
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+  }
+}
+
+html.od-shell::view-transition-old(root),
+html.od-shell::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html.od-shell::view-transition-new(root) {
+  z-index: 1;
+}
+html.od-shell .vx-topbar .vx-mode svg {
+  animation: vx-mode-in 0.3s var(--vx-ease-out);
+}
+@keyframes vx-mode-in {
+  from {
+    opacity: 0;
+    transform: rotate(-35deg) scale(0.84);
+  }
+}
+html.od-shell[data-vx-motion="reduced"] {
+  scroll-behavior: auto;
+  & [data-vx-reveal] {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+  & *,
+  & *::before,
+  & *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

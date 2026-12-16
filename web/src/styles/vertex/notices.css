@@ -1,0 +1,231 @@
+html.od-shell .vx-main .vx-notices {
+  & .vx-notices__overview {
+    display: grid;
+    gap: 24px;
+    & p {
+      color: #f4f7ff;
+      max-width: 32em;
+      line-height: 1.85;
+      font-size: var(--vx-text-sm);
+    }
+  }
+  & .vx-notices__master {
+    & > span {
+      color: white;
+    }
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-block: 1px solid #ffffff6b;
+    padding-block: 20px;
+    font-size: 20px;
+    font-weight: 600;
+    & [data-slot="switch"] {
+      transform: scale(1.25);
+      margin-right: 4px;
+      background: #172895;
+      &[data-state="checked"] {
+        background: white;
+      }
+      &[data-state="checked"] [data-slot="switch-thumb"] {
+        background: #2241ee;
+      }
+    }
+  }
+  & .vx-paper {
+    container: notice / inline-size;
+    display: grid;
+    gap: 28px;
+  }
+  & .vx-notices__head {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    & > span {
+      font: 480 clamp(23px, 4cqw, 41px) / 1 var(--st-mono);
+      letter-spacing: -0.08em;
+      color: var(--st-accent);
+    }
+    & h2,
+    & [role="tab"] {
+      font-weight: 670;
+      font-size: clamp(23px, 3.7cqw, 37px);
+      line-height: 1.23;
+      letter-spacing: -0.05em;
+      margin: 0;
+    }
+  }
+  & .vx-notices__figures {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding-block: 20px;
+    border-block: 2px solid var(--st-ink);
+    & [data-slot="card"] {
+      border: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+      gap: 0;
+      padding: 0;
+      min-width: 0;
+      &:not(:first-child) {
+        border-left: 1px solid var(--st-line);
+        padding-left: 2cqw;
+      }
+    }
+    & [data-slot="card-content"] {
+      padding: 0;
+      display: grid;
+      align-content: start;
+      gap: 8px;
+    }
+    & p {
+      color: var(--st-sub);
+      line-height: 1.35;
+    }
+    & p:nth-child(2) {
+      font: 500 clamp(19px, 3.2cqw, 36px) / 1 var(--st-mono);
+      color: var(--st-ink);
+      letter-spacing: -0.06em;
+    }
+    & p:nth-child(2).text-rose-600 {
+      color: #cf3047;
+    }
+  }
+  & .vx-notices__preferences[data-slot="card"] {
+    border: 0;
+    background: none;
+    box-shadow: none;
+    gap: 20px;
+    border-radius: 0;
+    padding: 0 0 30px;
+    border-bottom: 1px solid var(--st-line);
+    & [data-slot="card-header"],
+    & [data-slot="card-content"] {
+      padding: 0;
+    }
+    & [data-slot="card-content"] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      & > div {
+        align-content: start;
+        min-width: 0;
+      }
+      & > div:last-child {
+        grid-column: 1 / -1;
+      }
+      & input {
+        font-size: 14px;
+        height: 44px;
+        box-shadow: none;
+        padding: 8px 0;
+        border-radius: 0;
+        border: none;
+        background: none;
+        border-bottom: 1px solid var(--st-sub);
+        &:focus-visible {
+          outline: 0;
+          border-color: var(--st-accent);
+          box-shadow: 0 1px 0 var(--st-accent);
+        }
+      }
+      & p {
+        line-height: 1.6;
+        color: var(--st-sub);
+      }
+    }
+    & button {
+      border-radius: 3px;
+      height: 42px;
+      padding-inline: 24px;
+    }
+  }
+  & .vx-paper .vx-notices__head [role="tablist"][data-slot="tabs-list"] {
+    padding: 0;
+    gap: 20px;
+    display: flex;
+    background: none;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    height: auto;
+    & button[role="tab"] {
+      color: var(--st-sub);
+      border: none;
+      background: none;
+      border-radius: 0;
+      padding: 0;
+      box-shadow: none;
+      height: auto;
+      opacity: 0.75;
+      cursor: pointer;
+      &[aria-selected="true"] {
+        color: var(--st-ink);
+        opacity: 1;
+      }
+      &:hover {
+        color: var(--st-accent);
+      }
+    }
+  }
+  & .vx-notices__destinations {
+    display: grid;
+    gap: 10px;
+    & > button[type="button"] {
+      flex-direction: row;
+      color: var(--st-accent);
+      padding: 20px;
+      min-height: 85px;
+      cursor: pointer;
+      border: 1px dashed var(--st-accent);
+      background: var(--st-soft);
+      border-radius: 3px;
+      &:hover {
+        background: var(--st-accent);
+        color: var(--st-on-accent);
+      }
+    }
+    & [data-slot="card"] {
+      border-radius: 2px;
+      box-shadow: none;
+      border: 1px solid var(--st-line);
+    }
+  }
+  @container notice (max-width: 550px) {
+    & .vx-notices__figures {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      row-gap: 20px;
+      & [data-slot="card"]:nth-child(4) {
+        border-left: 0;
+        padding-left: 0;
+      }
+    }
+    & .vx-notices__preferences[data-slot="card"] [data-slot="card-content"] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .vx-notices__head {
+      gap: 12px;
+    }
+    & [role="tablist"] {
+      gap: 12px;
+    }
+  }
+  @media (max-width: 900px) {
+    & .vx-notices__overview {
+      gap: 6px;
+    }
+    & .vx-cover .vx-notices__overview > :where(p) {
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    & .vx-notices__master {
+      padding-block: 9px;
+      font-size: 15px;
+      border-bottom: 0;
+    }
+    & .vx-paper {
+      gap: 18px;
+    }
+  }
+}

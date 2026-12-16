@@ -8,8 +8,8 @@ import type { TFunction } from "i18next";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
+import { StudioCover } from "@/components/studio/cover";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -335,237 +335,284 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 md:gap-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t("reports.title")}</h1>
-        <p className="text-muted-foreground text-sm">{t("reports.subtitle")}</p>
-      </div>
+    <div className="vx-publications vx-spread">
+      <StudioCover kind="reports" title={t("reports.title")}>
+        <p className="vx-publications__note">{t("reports.subtitle")}</p>
+        <nav className="vx-publications__contents" aria-label={t("reports.title")}>
+          <a href="#report-settings">
+            <span aria-hidden="true">01</span>
+            <strong>{t("reports.settingsTitle")}</strong>
+          </a>
+          <a href="#report-templates">
+            <span aria-hidden="true">02</span>
+            <strong>{t("reports.templatesTitle")}</strong>
+            <b>{templates.length}</b>
+          </a>
+          <a href="#report-archive">
+            <span aria-hidden="true">03</span>
+            <strong>{t("reports.listTitle")}</strong>
+            <b>{reports.length}</b>
+          </a>
+        </nav>
+      </StudioCover>
 
-      {/* ── report settings ── */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{t("reports.settingsTitle")}</CardTitle>
-          <CardDescription>{t("reports.settingsHint")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-5">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="min-w-0 space-y-1.5">
-              <Label>{t("reports.company")}</Label>
-              <Input
-                value={s.company_name}
-                onChange={(e) => setS({ ...s, company_name: e.target.value })}
-                placeholder={t("reports.companyPlaceholder")}
-              />
+      <div className="vx-paper">
+        {/* ── report settings ── */}
+        <section id="report-settings" aria-labelledby="report-settings-title" tabIndex={-1} className="vx-publications__section">
+          <header className="vx-publications__heading">
+            <span aria-hidden="true">01</span>
+            <div>
+              <h2 id="report-settings-title">{t("reports.settingsTitle")}</h2>
+              <p>{t("reports.settingsHint")}</p>
             </div>
-            <div className="min-w-0 space-y-1.5">
-              <Label>{t("reports.companyEn")}</Label>
-              <Input value={s.company_name_en} onChange={(e) => setS({ ...s, company_name_en: e.target.value })} />
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>报告叙事风格</Label>
-              <Select value={s.narrative_style ?? "conversational"} onValueChange={(v) => setS({ ...s, narrative_style: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="conversational">白话叙事 · 第一视角 · 轻幽默</SelectItem>
-                  <SelectItem value="professional">专业交付 · 客观简洁</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">同时应用于自动报告 Agent：按真实动作、观察、判断依据和结果串起下一步；证据原文不改写，不补造过程。</p>
-            </div>
-            <div className="flex items-center justify-between rounded-md border px-3 py-2">
-              <div className="space-y-1"><Label htmlFor="report-redact-paths">隐藏平台临时路径</Label><p className="text-xs text-muted-foreground">关闭后报告会保留平台工作目录等路径。</p></div>
-              <Switch id="report-redact-paths" checked={s.redact_internal_paths !== false} onCheckedChange={(v) => setS({ ...s, redact_internal_paths: v })} />
-            </div>
-          </div>
-
-          {/* logo */}
-          <div className="min-w-0 space-y-1.5">
-            <Label>{t("reports.logo")}</Label>
-            <div className="flex items-center gap-3">
-              <div className="flex size-16 items-center justify-center overflow-hidden rounded-md border bg-muted/40">
-                {s.logo_path ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={logoUrl(s.logo_path)} alt="logo" className="max-h-full max-w-full object-contain" />
-                ) : (
-                  <ImageIcon className="size-6 text-muted-foreground/50" />
-                )}
+          </header>
+          <div className="vx-publications__settings">
+            <div className="vx-publications__company">
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="report-company">{t("reports.company")}</Label>
+                <Input
+                  id="report-company"
+                  value={s.company_name}
+                  onChange={(e) => setS({ ...s, company_name: e.target.value })}
+                  placeholder={t("reports.companyPlaceholder")}
+                />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <input ref={fileRef} type="file" accept="image/*" hidden onChange={onLogo} />
-                <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
-                  {t("reports.uploadLogo")}
-                </Button>
-                {s.logo_path && (
-                  <button
-                    className="text-muted-foreground hover:text-destructive text-left text-xs"
-                    onClick={() => setS({ ...s, logo_path: "" })}
-                  >
-                    {t("reports.clearLogo")}
-                  </button>
-                )}
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="report-company-en">{t("reports.companyEn")}</Label>
+                <Input
+                  id="report-company-en"
+                  value={s.company_name_en}
+                  onChange={(e) => setS({ ...s, company_name_en: e.target.value })}
+                />
               </div>
             </div>
-          </div>
 
-          {/* personnel */}
-          <div className="space-y-2">
-            <Label>{t("reports.personnel")}</Label>
-            <div className="flex flex-col gap-2">
-              {s.personnel.map((p, i) => (
-                <div key={i} className="flex flex-wrap items-center gap-2">
-                  <Input
-                    value={p.name}
-                    onChange={(e) => setPerson(i, { name: e.target.value })}
-                    placeholder={t("reports.personName")}
-                    className="w-40"
-                  />
-                  <Input
-                    value={p.role}
-                    onChange={(e) => setPerson(i, { role: e.target.value })}
-                    placeholder={t("reports.personRole")}
-                    className="w-44"
-                  />
-                  <Input
-                    value={p.contact}
-                    onChange={(e) => setPerson(i, { contact: e.target.value })}
-                    placeholder={t("reports.personContact")}
-                    className="w-48"
-                  />
-                  <Button size="icon" variant="ghost" onClick={() => removePerson(i)}>
-                    <TrashIcon className="text-muted-foreground" />
-                  </Button>
+            {/* logo */}
+            <div className="vx-publications__logo">
+              <Label htmlFor="report-logo">{t("reports.logo")}</Label>
+              <div>
+                <div className="vx-publications__logo-frame">
+                  {s.logo_path ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logoUrl(s.logo_path)} alt="logo" className="max-h-full max-w-full object-contain" />
+                  ) : (
+                    <ImageIcon className="size-6 text-muted-foreground/50" />
+                  )}
                 </div>
-              ))}
-              <Button size="sm" variant="outline" className="w-fit" onClick={addPerson}>
-                <PlusIcon /> {t("reports.addPerson")}
+                <div className="flex flex-col gap-1.5">
+                  <input ref={fileRef} type="file" accept="image/*" hidden onChange={onLogo} />
+                  <Button id="report-logo" size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
+                    {t("reports.uploadLogo")}
+                  </Button>
+                  {s.logo_path && (
+                    <button
+                      type="button"
+                      className="text-left text-muted-foreground text-xs hover:text-destructive"
+                      onClick={() => setS({ ...s, logo_path: "" })}
+                    >
+                      {t("reports.clearLogo")}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="vx-publications__preferences">
+              <div className="space-y-1.5">
+                <Label htmlFor="report-narrative">报告叙事风格</Label>
+                <Select value={s.narrative_style ?? "conversational"} onValueChange={(v) => setS({ ...s, narrative_style: v })}>
+                  <SelectTrigger id="report-narrative"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="conversational">白话叙事 · 第一视角 · 轻幽默</SelectItem>
+                    <SelectItem value="professional">专业交付 · 客观简洁</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-muted-foreground text-xs">
+                  同时应用于自动报告 Agent：按真实动作、观察、判断依据和结果串起下一步；证据原文不改写，不补造过程。
+                </p>
+              </div>
+              <div className="vx-publications__privacy">
+                <div className="space-y-1">
+                  <Label htmlFor="report-redact-paths">隐藏平台临时路径</Label>
+                  <p className="text-muted-foreground text-xs">关闭后报告会保留平台工作目录等路径。</p>
+                </div>
+                <Switch id="report-redact-paths" checked={s.redact_internal_paths !== false} onCheckedChange={(v) => setS({ ...s, redact_internal_paths: v })} />
+              </div>
+            </div>
+
+            {/* personnel */}
+            <div className="vx-publications__people">
+              <h3>{t("reports.personnel")}</h3>
+              <div className="flex flex-col gap-2">
+                {s.personnel.map((p, i) => (
+                  <div key={i} className="vx-publications__person-row flex flex-wrap items-center gap-2">
+                    <Input
+                      value={p.name}
+                      onChange={(e) => setPerson(i, { name: e.target.value })}
+                      aria-label={t("reports.personName")}
+                      placeholder={t("reports.personName")}
+                      className="w-40"
+                    />
+                    <Input
+                      value={p.role}
+                      onChange={(e) => setPerson(i, { role: e.target.value })}
+                      aria-label={t("reports.personRole")}
+                      placeholder={t("reports.personRole")}
+                      className="w-44"
+                    />
+                    <Input
+                      value={p.contact}
+                      onChange={(e) => setPerson(i, { contact: e.target.value })}
+                      aria-label={t("reports.personContact")}
+                      placeholder={t("reports.personContact")}
+                      className="w-48"
+                    />
+                    <Button size="icon" variant="ghost" aria-label={t("common.delete")} onClick={() => removePerson(i)}>
+                      <TrashIcon className="text-muted-foreground" />
+                    </Button>
+                  </div>
+                ))}
+                <Button size="sm" variant="outline" className="w-fit" onClick={addPerson}>
+                  <PlusIcon /> {t("reports.addPerson")}
+                </Button>
+              </div>
+            </div>
+
+            <div className="vx-publications__save">
+              <Button onClick={save} disabled={saving}>
+                {saving ? t("common.saving") : t("common.save")}
               </Button>
             </div>
           </div>
+        </section>
 
-          <div className="flex items-end gap-3">
-            <Button onClick={save} disabled={saving}>
-              {saving ? t("common.saving") : t("common.save")}
+        {/* ── report templates ── */}
+        <section id="report-templates" aria-labelledby="report-templates-title" tabIndex={-1} className="vx-publications__section">
+          <header className="vx-publications__heading">
+            <span aria-hidden="true">02</span>
+            <div>
+              <h2 id="report-templates-title">{t("reports.templatesTitle")}</h2>
+              <p>{t("reports.templatesHint")}</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={openNewTemplate}>
+              <PlusIcon /> {t("reports.newTemplate")}
             </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* ── report templates ── */}
-      <Card className="py-0">
-        <CardHeader className="flex-row items-center justify-between px-6 pt-6">
-          <div>
-            <CardTitle className="text-base">{t("reports.templatesTitle")}</CardTitle>
-            <CardDescription>{t("reports.templatesHint")}</CardDescription>
-          </div>
-          <Button size="sm" variant="outline" onClick={openNewTemplate}>
-            <PlusIcon /> {t("reports.newTemplate")}
-          </Button>
-        </CardHeader>
-        <CardContent className="px-0 pb-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("reports.templateColName")}</TableHead>
-                <TableHead className="w-48">{t("reports.company")}</TableHead>
-                <TableHead className="w-36">{t("reports.templateColLang")}</TableHead>
-                <TableHead className="w-28" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {templates.map((tpl) => (
-                <TableRow key={tpl.id}>
-                  <TableCell className="font-medium">{tpl.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{tpl.company_name || "—"}</TableCell>
-                  <TableCell className="text-muted-foreground text-xs">{localeName(t, tpl.locale)}</TableCell>
-                  <TableCell className="text-right">
-                    <Button size="icon" variant="ghost" onClick={() => openEditTemplate(tpl)}>
-                      <PencilIcon className="text-muted-foreground size-4" />
-                    </Button>
-                    <Button size="icon" variant="ghost" onClick={() => delTemplate(tpl.id)}>
-                      <TrashIcon className="text-muted-foreground size-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {templates.length === 0 && (
+          </header>
+          <div className="vx-publications__ledger">
+            <Table aria-label={t("reports.templatesTitle")} className="vx-publications__templates">
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground py-8 text-center text-sm">
-                    {t("reports.templatesEmpty")}
-                  </TableCell>
+                  <TableHead>{t("reports.templateColName")}</TableHead>
+                  <TableHead className="w-48">{t("reports.company")}</TableHead>
+                  <TableHead className="w-36">{t("reports.templateColLang")}</TableHead>
+                  <TableHead className="w-28" />
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      {/* ── generated reports ── */}
-      <Card className="py-0">
-        <CardHeader className="flex-row items-center justify-between px-6 pt-6">
-          <div>
-            <CardTitle className="text-base">{t("reports.listTitle")}</CardTitle>
-            <CardDescription>{t("reports.listHint")}</CardDescription>
+              </TableHeader>
+              <TableBody>
+                {templates.map((tpl) => (
+                  <TableRow key={tpl.id}>
+                    <TableCell className="font-medium">
+                      <span className="vx-publications__template-name">
+                        <i aria-hidden="true" />
+                        {tpl.name}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{tpl.company_name || "—"}</TableCell>
+                    <TableCell className="text-muted-foreground text-xs">{localeName(t, tpl.locale)}</TableCell>
+                    <TableCell className="text-right">
+                      <Button size="icon" variant="ghost" onClick={() => openEditTemplate(tpl)}>
+                        <PencilIcon className="size-4 text-muted-foreground" />
+                      </Button>
+                      <Button size="icon" variant="ghost" onClick={() => delTemplate(tpl.id)}>
+                        <TrashIcon className="size-4 text-muted-foreground" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {templates.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={4} className="vx-publications__empty">
+                      <FileTextIcon aria-hidden="true" />
+                      {t("reports.templatesEmpty")}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
           </div>
-          <Button size="sm" onClick={openDialog} disabled={generating}>
-            {generating ? <Loader2Icon className="animate-spin" /> : <PlusIcon />}
-            {generating ? t("reports.generating") : t("reports.newReport")}
-          </Button>
-        </CardHeader>
-        <CardContent className="px-0 pb-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("reports.colTask")}</TableHead>
-                <TableHead>{t("reports.colFile")}</TableHead>
-                <TableHead className="w-40">{t("reports.colCompany")}</TableHead>
-                <TableHead className="w-24">{t("reports.colSize")}</TableHead>
-                <TableHead className="w-40">{t("reports.colTime")}</TableHead>
-                <TableHead className="w-36" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {reports.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="max-w-xs truncate" title={reportTaskLabel(r)}>{reportTaskLabel(r)}</TableCell>
-                  <TableCell className="font-mono text-xs">{r.filename}</TableCell>
-                  <TableCell className="text-muted-foreground">{r.company || "—"}</TableCell>
-                  <TableCell className="tabular-nums text-xs">{fmtSize(r.size)}</TableCell>
-                  <TableCell className="text-muted-foreground text-xs tabular-nums">{fmtTime(r.created_at)}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button size="sm" variant="outline" asChild>
-                        <a href={api.reportRecordDownloadUrl(r.id)}>
-                          <DownloadIcon /> {t("reports.download")}
-                        </a>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-muted-foreground hover:text-destructive"
-                        onClick={() => deleteReport(r)}
-                        title={t("reports.delete")}
-                      >
-                        <TrashIcon />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {reports.length === 0 && (
+        </section>
+
+        {/* ── generated reports ── */}
+        <section id="report-archive" aria-labelledby="report-archive-title" tabIndex={-1} className="vx-publications__section">
+          <header className="vx-publications__heading">
+            <span aria-hidden="true">03</span>
+            <div>
+              <h2 id="report-archive-title">{t("reports.listTitle")}</h2>
+              <p>{t("reports.listHint")}</p>
+            </div>
+            <Button size="sm" onClick={openDialog} disabled={generating}>
+              {generating ? <Loader2Icon className="animate-spin" /> : <PlusIcon />}
+              {generating ? t("reports.generating") : t("reports.newReport")}
+            </Button>
+          </header>
+          <div className="vx-publications__ledger">
+            <Table aria-label={t("reports.listTitle")} className="vx-publications__archive">
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={6} className="text-muted-foreground py-12 text-center text-sm">
-                    <FileTextIcon className="mx-auto mb-2 size-8 opacity-40" />
-                    {t("reports.empty")}
-                  </TableCell>
+                  <TableHead>{t("reports.colTask")}</TableHead>
+                  <TableHead>{t("reports.colFile")}</TableHead>
+                  <TableHead className="w-40">{t("reports.colCompany")}</TableHead>
+                  <TableHead className="w-24">{t("reports.colSize")}</TableHead>
+                  <TableHead className="w-40">{t("reports.colTime")}</TableHead>
+                  <TableHead className="w-36" />
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+              </TableHeader>
+              <TableBody>
+                {reports.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="max-w-xs truncate" title={reportTaskLabel(r)}>{reportTaskLabel(r)}</TableCell>
+                    <TableCell className="font-mono text-xs">
+                      <span className="vx-publications__filename">
+                        <FileTextIcon className="vx-publications__file-icon" aria-hidden="true" size={16} />
+                        {r.filename}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{r.company || "—"}</TableCell>
+                    <TableCell className="text-xs tabular-nums">{fmtSize(r.size)}</TableCell>
+                    <TableCell className="text-muted-foreground text-xs tabular-nums">{fmtTime(r.created_at)}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button size="sm" variant="outline" asChild>
+                          <a href={api.reportRecordDownloadUrl(r.id)}>
+                            <DownloadIcon /> {t("reports.download")}
+                          </a>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-muted-foreground hover:text-destructive"
+                          onClick={() => deleteReport(r)}
+                          title={t("reports.delete")}
+                        >
+                          <TrashIcon />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {reports.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="vx-publications__empty">
+                      <FileTextIcon aria-hidden="true" />
+                      {t("reports.empty")}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      </div>
 
       {/* ── new report by task ── */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

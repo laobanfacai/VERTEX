@@ -3,7 +3,10 @@
 import type { ReactNode } from "react";
 import * as React from "react";
 
+import { usePathname } from "next/navigation";
+
 import { AppSidebar } from "@/app/(main)/_components/sidebar/app-sidebar";
+import { hasStudio } from "@/components/studio/mast";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { auth } from "@/lib/auth";
 import { getClientCookie } from "@/lib/cookie.client";
@@ -14,6 +17,7 @@ import {
   type SidebarVariant,
 } from "@/lib/preferences/layout";
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
+import { applyReading, readReading } from "@/lib/preferences/reading";
 import { applySkin, readSkin } from "@/lib/preferences/skin";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +34,9 @@ function readPref<T extends string>(key: string, allowed: readonly T[], fallback
 }
 
 export default function Layout({ children }: Readonly<{ children: ReactNode }>) {
+  const pathname = usePathname();
+  const [pinned, setPinned] = React.useState(false);
+  const studio = hasStudio(pathname);
   // Client-side auth gate — replaces the Next proxy/middleware that static export
   // disables. No token → bounce to /login; render nothing until confirmed so no
   // protected UI (or its API calls) flashes for a logged-out visitor.
@@ -51,13 +58,15 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
   // dossier token/skin scope on <html> for as long as this layout is mounted so
   // portaled UI (dialogs, menus, toasts) inherits the same palette.
   React.useEffect(() => {
-    // `dark` is added alongside `od-shell` so legacy `dark:` utility variants
-    // resolve consistently while the dossier skin rebinds the semantic tokens.
-    document.documentElement.classList.add("od-shell", "dark");
-    // Restore the saved UI skin (graphite ⇄ live). Visual only — toggles a
-    // `data-vx-skin` attribute the vertex stylesheet keys off; no data change.
+    // The preferences provider owns the dark class, including OS changes.
+    document.documentElement.classList.add("od-shell");
     applySkin(readSkin());
-    return () => document.documentElement.classList.remove("od-shell", "dark");
+    applyReading(readReading());
+    return () => {
+      document.documentElement.classList.remove("od-shell");
+      document.documentElement.removeAttribute("data-vx-skin");
+      applyReading(null);
+    };
   }, []);
 
   const defaultOpen = typeof document === "undefined" ? true : getClientCookie("sidebar_state") !== "false";
@@ -76,6 +85,8 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
 
   return (
     <SidebarProvider
+      key={studio ? pathname : "main"}
+      drawer={studio && !pinned}
       defaultOpen={defaultOpen}
       style={
         {
@@ -94,7 +105,9 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
           "min-w-0 overflow-x-hidden",
         )}
       >
-        <MainContent>{children}</MainContent>
+        <MainContent pinned={pinned} onPin={() => setPinned((value) => !value)}>
+          {children}
+        </MainContent>
       </SidebarInset>
     </SidebarProvider>
   );

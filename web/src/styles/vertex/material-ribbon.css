@@ -1,0 +1,21 @@
+.vx-material-ribbon {
+  display: block;
+  width: 100%;
+  height: var(--vx-ribbon-height, 112px);
+  min-width: 0;
+  background:
+    radial-gradient(ellipse at 52% 22%, rgb(171 193 199 / 12%), transparent 68%),
+    linear-gradient(135deg, #171a1b, #090c0c 58%, #151819);
+}
+
+.vx-material-ribbon canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (forced-colors: active) {
+  .vx-material-ribbon {
+    display: none;
+  }
+}

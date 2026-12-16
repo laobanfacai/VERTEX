@@ -54,6 +54,7 @@ function useSidebar() {
 
 function SidebarProvider({
   defaultOpen = true,
+  drawer = false,
   open: openProp,
   onOpenChange: setOpenProp,
   className,
@@ -62,10 +63,12 @@ function SidebarProvider({
   ...props
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean
+  drawer?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
-  const isMobile = useIsMobile()
+  const narrow = useIsMobile()
+  const isMobile = narrow || drawer
   const [openMobile, setOpenMobile] = React.useState(false)
 
   // This is the internal state of the sidebar.

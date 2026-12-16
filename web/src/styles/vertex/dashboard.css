@@ -3,10 +3,13 @@
    ========================================================================= */
 
 .vx-dash {
+  --dash-gap: clamp(16px, 1.35vw, 24px);
+  container: dashboard / inline-size;
   display: flex;
+  width: 100%;
   max-width: 1480px;
   flex-direction: column;
-  gap: var(--vx-gap-5);
+  gap: var(--dash-gap);
   margin: 0 auto;
   padding-bottom: var(--vx-gap-6);
 }
@@ -15,25 +18,34 @@
 .vx-dash__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--vx-gap-5);
-  padding: var(--vx-gap-3) 0 var(--vx-gap-2);
+  gap: 16px 24px;
+  padding: 4px 0 6px;
 }
 .vx-dash__title h1 {
   margin: 0;
   color: var(--vx-bone);
-  font-size: var(--vx-text-3xl);
+  font-size: clamp(1.65rem, 1.1rem + 1.1vw, 2.25rem);
   font-weight: 650;
-  line-height: 0.98;
-  letter-spacing: -0.045em;
+  line-height: 1.23;
+  letter-spacing: -0.025em;
+}
+.vx-dash__title h1::before {
+  content: "";
+  display: inline-block;
+  width: 0.65em;
+  height: 0.68em;
+  margin: 0 0.48em 0 0.13em;
+  background: repeating-linear-gradient(90deg, var(--vx-signal) 0 21%, transparent 21% 39%);
+  transform: skew(-19deg);
 }
 .vx-dash__title p {
   max-width: 56ch;
-  margin-top: 14px;
+  margin-top: 8px;
   color: var(--vx-steel);
-  font-size: var(--vx-text-md);
-  line-height: 1.5;
+  font-size: var(--vx-text-base);
+  line-height: 1.65;
 }
 .vx-dash__actions {
   display: flex;
@@ -460,7 +472,7 @@ a.vx-readout:hover .vx-readout__go {
 /* ---- Panels ------------------------------------------------------------ */
 .vx-dash__grid {
   display: grid;
-  gap: var(--vx-gap-5);
+  gap: var(--dash-gap);
 }
 .vx-dash__grid--work {
   grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
@@ -491,12 +503,13 @@ a.vx-readout:hover .vx-readout__go {
   margin: 0;
   color: var(--vx-bone);
   font-size: var(--vx-text-md);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 620;
+  line-height: 1.45;
+  letter-spacing: -0.008em;
 }
 .vx-panel__head p {
-  margin-top: 3px;
-  color: var(--vx-steel-2);
+  margin-top: 5px;
+  color: var(--vx-steel);
   font-size: var(--vx-text-xs);
 }
 .vx-panel__foot {
@@ -1028,13 +1041,13 @@ html.od-shell .vx-review__cta:hover {
   font-size: var(--vx-text-2xs);
 }
 
-/* ---- Responsive -------------------------------------------------------- */
-@media (max-width: 1279px) {
+/* Size the panels against the remaining canvas when the sidebar opens. */
+@container dashboard (width < 960px) {
   .vx-instrument {
     grid-template-columns: minmax(0, 1fr) minmax(280px, 0.9fr);
   }
   .vx-dash__grid--three {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .vx-dash__grid--three > :last-child {
     grid-column: 1 / -1;
@@ -1043,9 +1056,14 @@ html.od-shell .vx-review__cta:hover {
     grid-template-columns: 28px minmax(0, 1fr) 110px auto 16px;
   }
 }
-@media (max-width: 1023px) {
+@container dashboard (width < 860px) {
+  .vx-dash__grid--work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container dashboard (width < 680px) {
   .vx-instrument {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .vx-instrument__readouts {
     border-right: 0;
@@ -1053,9 +1071,6 @@ html.od-shell .vx-review__cta:hover {
   }
   .vx-instrument__scope {
     padding: 28px 40px 30px;
-  }
-  .vx-dash__grid--work {
-    grid-template-columns: 1fr;
   }
   .vx-instrument__tokens {
     margin-left: 0;
@@ -1065,6 +1080,8 @@ html.od-shell .vx-review__cta:hover {
   .vx-dash {
     gap: var(--vx-gap-4);
   }
+}
+@container dashboard (width < 600px) {
   .vx-dash__actions {
     width: 100%;
     justify-content: space-between;
@@ -1077,7 +1094,7 @@ html.od-shell .vx-review__cta:hover {
     padding: 24px 22px 28px;
   }
   .vx-dash__grid--three {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .vx-task {
     grid-template-columns: 22px minmax(0, 1fr) auto;

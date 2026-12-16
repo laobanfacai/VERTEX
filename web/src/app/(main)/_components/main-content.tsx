@@ -3,11 +3,14 @@
 import { type ReactNode, useEffect, useState } from "react";
 
 import { usePathname } from "next/navigation";
+
 import { useTranslation } from "react-i18next";
 
 import { HeaderStats } from "@/components/header-stats";
 import { MotionDirector } from "@/components/motion-director";
 import { PointerLight } from "@/components/pointer-light";
+import { ReadingPosition } from "@/components/reading-position";
+import { hasStudio, StudioMast } from "@/components/studio/mast";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -16,11 +19,11 @@ import { cn } from "@/lib/utils";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 
 import { AccountSwitcher } from "./sidebar/account-switcher";
+import { LanguageSwitcher } from "./sidebar/language-switcher";
 import { LayoutControls } from "./sidebar/layout-controls";
 import { SearchDialog } from "./sidebar/search-dialog";
 import { SkinSwitcher } from "./sidebar/skin-switcher";
 import { ThemeSwitcher } from "./sidebar/theme-switcher";
-import { LanguageSwitcher } from "./sidebar/language-switcher";
 
 // 任务详情页保持原样：它自带头部/Tabs 与内边距，这里不再叠加全局头部和 padding。
 function isFullBleed(pathname: string) {
@@ -83,7 +86,15 @@ function useTrail(pathname: string): [string, string] | null {
   return best;
 }
 
-export function MainContent({ children }: { children: ReactNode }) {
+export function MainContent({
+  children,
+  pinned = false,
+  onPin,
+}: {
+  children: ReactNode;
+  pinned?: boolean;
+  onPin?: () => void;
+}) {
   const currentUser = useCurrentUser();
   const pathname = usePathname();
   const [version, setVersion] = useState("");
@@ -100,48 +111,65 @@ export function MainContent({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
+  const studio = hasStudio(pathname);
+  const location = (
+    <>
+      {trail && (
+        <nav aria-label="当前位置" className="vx-trail">
+          <span className="vx-trail__parent">{trail[0]}</span>
+          <span className="vx-trail__sep" aria-hidden="true">
+            /
+          </span>
+          <span className="vx-trail__current" aria-current="page">
+            {trail[1]}
+          </span>
+        </nav>
+      )}
+      <ReadingPosition key={pathname} />
+    </>
+  );
+  const actions = (
+    <>
+      <HeaderStats />
+      <SearchDialog />
+      {version && <span className="vx-version">v{version}</span>}
+      <span className="vx-topbar__tools">
+        <LayoutControls />
+        <LanguageSwitcher />
+        <SkinSwitcher />
+        <ThemeSwitcher />
+      </span>
+      <AccountSwitcher users={[currentUser]} />
+    </>
+  );
   return (
     <>
-      <PointerLight />
-      <MotionDirector />
+      {!studio && <PointerLight />}
+      {!studio && <MotionDirector key={pathname} />}
       <a href="#main-content" className="vx-skip">
         跳到主要内容
       </a>
       <header
         className={cn(
           "wsa-topbar vx-topbar flex shrink-0 items-center gap-2",
+          studio && "vx-studio-bar",
           "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50",
         )}
       >
-        <div className="vx-topbar__inner flex w-full items-center justify-between gap-3 px-4 lg:px-8">
-          <div className="flex min-w-0 items-center gap-2">
-            <SidebarTrigger className="-ml-1.5" />
-            <Separator orientation="vertical" className="vx-topbar__rule" />
-            {trail && (
-              <nav aria-label="当前位置" className="vx-trail">
-                <span className="vx-trail__parent">{trail[0]}</span>
-                <span className="vx-trail__sep" aria-hidden="true">
-                  /
-                </span>
-                <span className="vx-trail__current" aria-current="page">
-                  {trail[1]}
-                </span>
-              </nav>
-            )}
+        {studio ? (
+          <StudioMast pinned={pinned} onPin={onPin} trail={location}>
+            {actions}
+          </StudioMast>
+        ) : (
+          <div className="vx-topbar__inner flex w-full items-center justify-between gap-3 px-4 lg:px-8">
+            <div className="flex min-w-0 items-center gap-2">
+              <SidebarTrigger className="-ml-1.5" />
+              <Separator orientation="vertical" className="vx-topbar__rule" />
+              {location}
+            </div>
+            <div className="vx-topbar__right flex items-center gap-1">{actions}</div>
           </div>
-          <div className="vx-topbar__right flex items-center gap-1">
-            <HeaderStats />
-            <SearchDialog />
-            {version && <span className="vx-version">v{version}</span>}
-            <span className="vx-topbar__tools">
-              <LayoutControls />
-              <LanguageSwitcher />
-              <SkinSwitcher />
-              <ThemeSwitcher />
-            </span>
-            <AccountSwitcher users={[currentUser]} />
-          </div>
-        </div>
+        )}
       </header>
       <div className="wsa-main-content vx-main min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:px-8 md:py-7 md:has-data-[content-padding=false]:p-0">
         {children}

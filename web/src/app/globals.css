@@ -21,6 +21,17 @@
 @import "../styles/vertex/bold.css";
 @import "../styles/vertex/theme-live.css";
 @import "../styles/vertex/theme-calm.css";
+@import "../styles/vertex/edition.css";
+@import "../styles/vertex/workspace.css";
+@import "../styles/vertex/material-ribbon.css";
+@import "../styles/vertex/appearance.css";
+@import "../styles/vertex/layout-controls.css";
+@import "../styles/vertex/menu.css";
+@import "../styles/vertex/studio.css";
+@import "../styles/vertex/membership.css";
+@import "../styles/vertex/logbook.css";
+@import "../styles/vertex/publications.css";
+@import "../styles/vertex/notices.css";
 
 @custom-variant dark (&:is(.dark *));
 

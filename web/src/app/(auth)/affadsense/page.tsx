@@ -5,9 +5,15 @@ import { useEffect, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
+
+import { AccessButton, AccessField, AccessFrame } from "../_components/access-frame";
+
+const messages: Record<string, string> = {
+  无法连接到服务: "Unable to reach the service.",
+  用户名或密码错误: "Incorrect username or password.",
+};
 
 export default function LoginPage() {
   const router = useRouter();
@@ -48,53 +54,40 @@ export default function LoginPage() {
     }
   }
 
-  if (checking) {
-    return (
-      <div role="status" className="flex min-h-dvh items-center justify-center text-sm text-muted-foreground">
-        …
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
-      <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-5 rounded-xl border bg-card p-6 shadow-sm">
-        <h1 className="text-lg font-semibold text-foreground">登录</h1>
-        <div className="space-y-1.5">
-          <label htmlFor="username" className="text-sm text-muted-foreground">
-            用户名
-          </label>
-          <input
+    <AccessFrame mode="login" checking={checking}>
+      {(en) => (
+        <form onSubmit={handleSubmit}>
+          <AccessField
             id="username"
+            label={en ? "Username" : "用户名"}
+            english={en}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"
-            className="w-full rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
           />
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="password" className="text-sm text-muted-foreground">
-            密码
-          </label>
-          <input
+          <AccessField
             id="password"
+            label={en ? "Password" : "密码"}
+            english={en}
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            autoFocus
             autoComplete="current-password"
-            className="w-full rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+            autoFocus
+            placeholder={en ? "Enter your password" : "请输入密码"}
           />
-        </div>
-        {error && (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        )}
-        <Button type="submit" className="w-full" disabled={loading || !password}>
-          {loading ? "登录中…" : "登录"}
-        </Button>
-      </form>
-    </div>
+          {error && (
+            <p className="v-access__error" role="alert">
+              {en ? (messages[error] ?? error) : error}
+            </p>
+          )}
+          <AccessButton loading={loading} disabled={!password}>
+            {loading && (en ? "Signing in…" : "登录中…")}
+            {!loading && (en ? "Sign in" : "登录")}
+          </AccessButton>
+        </form>
+      )}
+    </AccessFrame>
   );
 }

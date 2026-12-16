@@ -1,0 +1,260 @@
+/* Display controls live in a Radix portal. Use fixed units in the panel so
+   changing the reading scale never moves the control under the pointer. */
+html.od-shell .vx-appearance[data-slot="popover-content"] {
+  display: block;
+  width: min(370px, calc(100vw - 20px));
+  max-height: min(calc(100dvh - 20px), var(--radix-popover-content-available-height, 100dvh));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 18px;
+  border: 1px solid var(--vx-line-2);
+  border-radius: 18px;
+  color: var(--vx-bone);
+  background: var(--vx-graphite-2);
+  box-shadow:
+    0 22px 60px -10px #0004,
+    0 3px 14px #0001;
+  font: 520 13px / 1.4 var(--vx-font-sans);
+
+  & button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    color: var(--vx-bone-2);
+    cursor: pointer;
+    transition:
+      background-color 150ms,
+      color 150ms;
+  }
+
+  & button:hover:not(:disabled) {
+    background: var(--vx-graphite-4);
+    color: var(--vx-bone);
+  }
+
+  & button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  & :is(fieldset, legend) {
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    border: none;
+  }
+  & fieldset {
+    margin-block: 14px 17px;
+  }
+  & legend {
+    margin-bottom: 8px;
+  }
+  & .vx-material-ribbon {
+    border-radius: 11px;
+    overflow: hidden;
+  }
+}
+
+.vx-appearance__title,
+.vx-appearance__row,
+.vx-appearance__end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vx-appearance__title {
+  min-height: 54px;
+  margin-inline-end: -7px;
+  & h2 {
+    font-size: 17px;
+    font-weight: 640;
+  }
+}
+
+.vx-appearance__options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  & label {
+    position: relative;
+    display: grid;
+    gap: 5px;
+    padding: 5px 5px 7px;
+    border: 1px solid var(--vx-line-2);
+    border-radius: 10px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--vx-steel);
+    cursor: pointer;
+    transition:
+      border-color 160ms,
+      color 160ms,
+      background-color 160ms;
+  }
+
+  & label:has(input:checked) {
+    color: var(--vx-bone);
+    background: var(--vx-signal-wash);
+    border-color: var(--vx-signal);
+  }
+  & label:has(:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  & input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    margin: 0;
+    z-index: 1;
+  }
+  & [data-tone="graphite"] {
+    --sample-color: #d4f950;
+    --sample-text: #f0f0e9;
+  }
+  & [data-tone="live"] {
+    --sample-color: #b6f03a;
+    --sample-text: #48a6ff;
+  }
+  & [data-tone="calm"] {
+    --sample-color: #51d77a;
+    --sample-text: #bca3ff;
+  }
+  &.is-density label {
+    min-height: 37px;
+    padding: 5px 0;
+    align-content: center;
+  }
+  @media (hover: hover) {
+    & label:hover {
+      border-color: var(--vx-bone-2);
+      color: var(--vx-bone);
+    }
+  }
+}
+
+.vx-appearance__swatch {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 8px;
+  height: 36px;
+  color: #fff;
+  background: #131617;
+  border-radius: 6px;
+  & i {
+    width: 12px;
+    height: 17px;
+    border-radius: 2px;
+    background: var(--sample-color);
+    transform: skew(-15deg);
+  }
+  & i:nth-child(2) {
+    background: var(--sample-text);
+  }
+  & i:nth-child(3) {
+    background: #626869;
+  }
+  & svg {
+    margin-inline-start: auto;
+  }
+}
+
+.vx-appearance__row {
+  min-height: 58px;
+  padding: 10px 0;
+  border-top: 1px solid var(--vx-line);
+  & small {
+    display: block;
+    margin-top: 2px;
+    color: var(--vx-steel);
+    font-size: 11px;
+  }
+}
+
+label.vx-appearance__row {
+  cursor: pointer;
+  & input {
+    appearance: none;
+    flex: none;
+    width: 42px;
+    height: 24px;
+    padding: 3px;
+    border-radius: 30px;
+    margin: 0;
+    cursor: pointer;
+    background: var(--vx-graphite-5);
+    transition: background-color 180ms;
+  }
+  & input::before {
+    content: "";
+    display: block;
+    height: 18px;
+    width: 18px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 3px #0003;
+    transition:
+      transform 240ms var(--vx-ease-out),
+      background-color 180ms;
+  }
+  & input:checked {
+    background: var(--vx-signal);
+  }
+  & input:checked::before {
+    transform: translateX(18px);
+    background: var(--vx-signal-ink);
+  }
+}
+
+.vx-appearance__scale {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--vx-line-2);
+  border-radius: 8px;
+  & output {
+    width: 58px;
+    text-align: center;
+    font: 500 13px var(--vx-font-mono);
+  }
+}
+
+html.od-shell .vx-appearance[data-slot="popover-content"] .vx-appearance__end {
+  border-top: 1px solid var(--vx-line);
+  min-height: 54px;
+  color: var(--vx-steel);
+  font-size: 12px;
+  & button {
+    padding: 0 7px;
+    margin-inline-start: -7px;
+  }
+}
+
+@media (pointer: coarse) {
+  .vx-appearance__options.is-density label {
+    min-height: 44px;
+  }
+  html.od-shell .vx-appearance[data-slot="popover-content"] button {
+    min-height: 42px;
+    min-width: 42px;
+  }
+}
+@media (forced-colors: active) {
+  label.vx-appearance__row input {
+    appearance: auto;
+  }
+  label.vx-appearance__row input::before {
+    display: none;
+  }
+  .vx-appearance__options label:has(:checked) {
+    outline: 2px solid Highlight;
+  }
+}

@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, Plus } from "lucide-react";
 
+import { HeaderRibbon } from "@/components/form-study/header-ribbon";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -376,7 +377,9 @@ export default function DashboardPage() {
         .then((value) => {
           if (alive) setSystemMetrics(value);
         })
-        .catch(() => {});
+        .catch(() => {
+          // Keep the last displayed values when the optional readout is unavailable.
+        });
     void load();
     const timer = window.setInterval(load, 15_000);
     return () => {
@@ -530,6 +533,7 @@ export default function DashboardPage() {
           <h1>局势总览</h1>
           <p>{heroSummary}</p>
         </div>
+        <HeaderRibbon />
         <div className="vx-dash__actions">
           <span className="vx-sync" aria-live="polite">
             <span className={cn("vx-live", loadError && "is-error", loading && "is-idle")} />
@@ -609,11 +613,11 @@ export default function DashboardPage() {
             流量记录{settings?.traffic_capture ? "进行中" : "已关闭"}
           </span>
           {resourceRows.length > 0 && (
-            <span className="vx-instrument__meters" aria-label="服务器资源">
+            <figure className="vx-instrument__meters" aria-label="服务器资源">
               {resourceRows.map((row) => (
                 <Meter key={row.label} label={row.label} value={row.value} detail={row.detail} />
               ))}
-            </span>
+            </figure>
           )}
           <span className="vx-instrument__tokens">
             LLM 用量 <b>{formatTokens(totalTokens)}</b> tokens

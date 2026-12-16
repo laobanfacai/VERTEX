@@ -1,0 +1,486 @@
+/* A bound left folio and an independent, ruled reading column. */
+html.od-shell .vx-main .vx-logbook {
+  --log-warn: #a94f04;
+  --log-error: #c52541;
+  --log-key: 7.2em;
+  --log-gap: clamp(15px, 2.4vw, 38px);
+  --log-row-pad: calc(18px * var(--vx-space, 1));
+
+  & .vx-logbook__totals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+    padding-top: 17px;
+    border-top: 1px solid #ffffff59;
+    color: white;
+    container: ledger / inline-size;
+    & div {
+      display: flex;
+      flex-direction: column-reverse;
+      align-items: flex-start;
+      gap: 6px;
+      &:not(:first-child) {
+        padding-left: 15%;
+        border-left: 1px solid #ffffff47;
+      }
+    }
+    & dt {
+      font-size: var(--vx-text-xs);
+      line-height: 1.4;
+      letter-spacing: 0.06em;
+    }
+    & dd {
+      margin: 0;
+      font-size: clamp(24px, 11cqw, 56px);
+      font-weight: 510;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      letter-spacing: -0.055em;
+    }
+  }
+
+  & .vx-paper {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    height: max(552px, calc(100dvh - 104px));
+    color: var(--st-ink);
+    container: logpaper / inline-size;
+  }
+  & .vx-paper button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding-inline: 12px;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    color: var(--st-sub);
+    font: 550 var(--vx-text-xs) / 1.4 var(--vx-font-sans);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 140ms,
+      color 140ms;
+    & svg {
+      width: 16px;
+      height: 16px;
+    }
+    &:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--st-accent);
+      outline-offset: 2px;
+    }
+    &:hover:not(:disabled) {
+      background: var(--st-soft);
+      color: var(--st-accent);
+    }
+  }
+  & .vx-logbook__heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 15px;
+    padding-block: 5px clamp(21px, 3cqw, 36px);
+
+    & h2 {
+      margin: 0;
+      font-size: clamp(28px, 4.1cqw, 44px);
+      line-height: 1.14;
+      letter-spacing: -0.055em;
+      font-weight: 660;
+      color: var(--st-ink);
+    }
+    & p {
+      margin-top: 10px;
+      color: var(--st-sub);
+      line-height: 1.55;
+      font-size: var(--vx-text-xs);
+    }
+  }
+  & .vx-logbook__toolbar {
+    display: flex;
+    align-items: center;
+    gap: clamp(12px, 2.3cqw, 24px);
+    padding-block: 7px;
+    border-block: 1px solid var(--st-line);
+    border-top-color: var(--st-ink);
+  }
+  & .vx-logbook__query {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+    padding-inline: 8px;
+    color: var(--st-sub);
+    border-radius: 4px;
+    transition: background-color 140ms;
+    & svg {
+      flex-shrink: 0;
+    }
+    & input {
+      border: none;
+      outline: 0;
+      box-shadow: none;
+      width: 100%;
+      min-width: 0;
+      min-height: 42px;
+      padding: 0;
+      background: none;
+      color: var(--st-ink);
+      font: 450 var(--vx-text-sm) / 1.4 var(--vx-font-sans);
+      &::placeholder {
+        color: var(--st-sub);
+      }
+    }
+    &:focus-within {
+      color: var(--st-accent);
+      background: var(--st-soft);
+      box-shadow: inset 0 0 0 1px var(--st-accent);
+    }
+  }
+  & .vx-logbook__scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    font-variant-numeric: tabular-nums;
+    scrollbar-width: thin;
+    scrollbar-color: var(--st-line) transparent;
+    tab-size: 4;
+  }
+  & .vx-logbook__history {
+    padding: 8px 0;
+    display: flex;
+    justify-content: center;
+    border-bottom: 1px solid var(--st-line);
+    & button {
+      color: var(--st-accent);
+    }
+  }
+  & .vx-logbook__rows {
+    min-width: 100%;
+    counter-reset: entry;
+  }
+  & .vx-logbook__line {
+    --log-mark: var(--st-accent);
+    display: grid;
+    grid-template-columns: var(--log-key) minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--log-gap);
+    padding: var(--log-row-pad) 12px var(--log-row-pad) 8px;
+    border-bottom: 1px solid var(--st-line);
+    font-size: var(--vx-text-sm);
+    counter-increment: entry;
+    transition: background-color 150ms;
+    &:hover {
+      background: color-mix(in srgb, var(--log-mark) 5%, transparent);
+    }
+    &[data-level="warn"] {
+      --log-mark: var(--log-warn);
+    }
+    &[data-level="error"] {
+      --log-mark: var(--log-error);
+    }
+
+    & time {
+      align-self: start;
+      display: grid;
+      gap: 5px;
+      font-family: var(--st-mono);
+      line-height: 1.36;
+      white-space: nowrap;
+      & span {
+        font-size: 1.13em;
+        letter-spacing: -0.035em;
+        font-weight: 580;
+        color: var(--st-ink);
+      }
+      & small {
+        font-size: 0.8em;
+        color: var(--st-sub);
+      }
+    }
+  }
+  & .vx-logbook__entry {
+    position: relative;
+    min-width: 0;
+    &::before {
+      position: absolute;
+      left: calc(-0.5 * var(--log-gap));
+      inset-block: calc(-1 * var(--log-row-pad)) calc(-1 * var(--log-row-pad) - 1px);
+      width: 1px;
+      background: var(--st-line);
+      content: "";
+    }
+    &::after {
+      position: absolute;
+      left: calc(-0.5 * var(--log-gap) - 3px);
+      top: 0.45em;
+      width: 7px;
+      height: 7px;
+      background: var(--log-mark);
+      content: "";
+      transition: scale 150ms;
+    }
+  }
+  & [data-level="info"] .vx-logbook__entry::after {
+    border-radius: 50%;
+  }
+  & [data-level="warn"] .vx-logbook__entry::after {
+    transform: rotate(45deg);
+  }
+  & .vx-logbook__line:hover .vx-logbook__entry::after {
+    scale: 1.35;
+  }
+  & .vx-logbook__meta {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    font: 520 var(--vx-text-xs) / 1.65 var(--st-mono);
+    &::after {
+      margin-inline-start: auto;
+      color: var(--st-sub);
+      font-size: 0.9em;
+      content: counter(entry, decimal-leading-zero);
+    }
+  }
+  & .vx-logbook__level {
+    color: var(--log-mark);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-weight: 650;
+  }
+  & .vx-logbook__tag {
+    color: var(--st-sub);
+    overflow-wrap: anywhere;
+  }
+  & .vx-logbook__body {
+    margin-top: 5px;
+    color: var(--st-ink);
+    font: 440 calc(0.8125rem * var(--vx-reading, 1)) / 1.58 var(--st-mono);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  & .vx-logbook__scroll[data-wrap="false"] {
+    & .vx-logbook__rows {
+      width: max-content;
+    }
+    & .vx-logbook__body {
+      white-space: pre;
+      overflow-wrap: normal;
+    }
+  }
+
+  & .vx-logbook__levels {
+    display: flex;
+    min-width: 0;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    & button {
+      position: relative;
+      min-width: 58px;
+      text-transform: uppercase;
+      font-size: var(--vx-text-xs);
+      &:not(:first-of-type) {
+        font-family: var(--st-mono);
+        letter-spacing: 0.04em;
+      }
+      &::after {
+        position: absolute;
+        inset: auto 10px -10px;
+        height: 3px;
+        background: var(--st-accent);
+        transform: scaleX(0);
+        transform-origin: left;
+        transition: transform 210ms cubic-bezier(0.25, 0.75, 0.25, 1);
+        content: "";
+      }
+      &[aria-pressed="true"] {
+        color: var(--st-accent);
+        font-weight: 690;
+        &::after {
+          transform: scaleX(1);
+        }
+      }
+    }
+  }
+
+  & .vx-logbook__actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    & button:first-child {
+      color: var(--st-ink);
+      &[aria-pressed="true"] svg {
+        color: var(--st-accent);
+      }
+    }
+    & button:nth-child(2) {
+      background: var(--st-ink);
+      color: var(--st-bg);
+      &[aria-pressed="true"],
+      &:hover {
+        background: var(--st-accent);
+        color: var(--st-on-accent);
+      }
+    }
+    & button:last-child:hover {
+      background: color-mix(in srgb, var(--log-error) 9%, transparent);
+      color: var(--log-error);
+    }
+  }
+
+  & .vx-logbook__empty {
+    min-height: 100%;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    text-align: center;
+    font-size: var(--vx-text-sm);
+    color: var(--st-sub);
+    & svg {
+      color: var(--st-accent);
+    }
+    & p {
+      margin-block: 16px 4px;
+      font-size: 1.1em;
+      color: var(--st-ink);
+      font-weight: 600;
+    }
+  }
+  & .vx-logbook__footer {
+    display: flex;
+    justify-content: space-between;
+    border-top: 1px solid var(--st-line);
+    padding-block: 14px 6px;
+    color: var(--st-sub);
+    font-size: var(--vx-text-xs);
+    & [data-paused] {
+      display: inline-flex;
+      gap: 9px;
+      align-items: center;
+      &::before {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--st-accent);
+        box-shadow: 0 0 0 4px var(--st-soft);
+        content: "";
+      }
+    }
+    & [data-paused="true"]::before {
+      background: var(--st-sub);
+      box-shadow: none;
+    }
+  }
+}
+
+html.od-shell.dark .vx-main .vx-logbook {
+  --log-warn: #ffc383;
+  --log-error: #ff8998;
+}
+
+@container logpaper (width < 590px) {
+  html.od-shell .vx-main .vx-logbook {
+    & .vx-logbook__toolbar {
+      align-items: stretch;
+      flex-direction: column;
+      gap: 6px;
+    }
+    & .vx-logbook__query {
+      flex: auto;
+      background: var(--st-paper);
+      & input {
+        font-size: 16px;
+      }
+    }
+    & .vx-logbook__levels button {
+      flex: 1;
+      min-width: 0;
+      padding-inline: 3px;
+      &::after {
+        bottom: -8px;
+      }
+    }
+    & .vx-logbook__heading {
+      gap: 12px;
+      padding-bottom: 12px;
+    }
+    & .vx-logbook__actions {
+      flex: 1 1 100%;
+      & button {
+        flex-grow: 1;
+        padding-inline: 4px;
+      }
+    }
+    & .vx-logbook__line {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      padding: calc(15px * var(--vx-space, 1)) 8px calc(15px * var(--vx-space, 1)) 20px;
+      & time {
+        grid-auto-flow: column;
+        align-items: baseline;
+        justify-content: start;
+        gap: 12px;
+        & span {
+          font-size: 1em;
+        }
+      }
+    }
+    & .vx-logbook__entry {
+      &::before {
+        left: -14px;
+        top: calc(-15px * var(--vx-space, 1) - 1.36em - 8px);
+        bottom: calc(-15px * var(--vx-space, 1) - 1px);
+      }
+      &::after {
+        top: calc(-0.92em - 8px);
+        left: -17px;
+      }
+    }
+    & .vx-logbook__body {
+      margin-top: 2px;
+    }
+  }
+}
+
+@container logpaper (width < 340px) {
+  html.od-shell .vx-main .vx-logbook .vx-logbook__actions button svg {
+    display: none;
+  }
+}
+@media (width <= 900px) {
+  html.od-shell .vx-main .vx-logbook {
+    & .vx-logbook__totals {
+      padding-top: 12px;
+      & dd {
+        font-size: clamp(24px, 8cqw, 32px);
+      }
+    }
+    & .vx-paper {
+      height: max(625px, 80dvh);
+    }
+  }
+}
+@media (pointer: coarse) {
+  html.od-shell .vx-main .vx-logbook .vx-paper button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.od-shell .vx-main .vx-logbook .vx-paper * {
+    transition: none;
+  }
+}
+html.od-shell[data-vx-motion="reduced"] .vx-main .vx-logbook .vx-paper * {
+  transition: none;
+}

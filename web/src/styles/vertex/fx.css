@@ -117,7 +117,13 @@ html.od-shell [data-slot="alert-dialog-content"],
 html.od-shell [data-slot="sheet-content"],
 html.od-shell [data-slot="popover-content"],
 html.od-shell [data-slot="dropdown-menu-content"],
+html.od-shell [data-slot="dropdown-menu-sub-content"],
 html.od-shell [data-slot="select-content"],
+html.od-shell [data-slot="combobox-content"],
+html.od-shell [data-slot="command"],
+html.od-shell [data-slot="menubar-content"],
+html.od-shell [data-slot="context-menu-content"],
+html.od-shell [data-slot="context-menu-sub-content"],
 html.od-shell [data-slot="hover-card-content"] {
   background: var(--vx-glass-strong);
   border-color: var(--vx-glass-edge);
@@ -133,13 +139,6 @@ html.od-shell [data-slot="sheet-overlay"] {
   background: oklch(0.1 0.004 255 / 0.48);
   backdrop-filter: blur(6px) saturate(120%);
   -webkit-backdrop-filter: blur(6px) saturate(120%);
-}
-
-/* auth card */
-html.od-shell .od-auth__panel {
-  background: oklch(0.14 0.005 255 / 0.55);
-  backdrop-filter: saturate(150%) blur(26px);
-  -webkit-backdrop-filter: saturate(150%) blur(26px);
 }
 
 /* ---------- pointer light: a soft spot follows the cursor on surfaces ----- */
@@ -348,7 +347,13 @@ html.od-shell [data-slot="button"] {
   html.od-shell [data-slot="dialog-content"],
   html.od-shell [data-slot="popover-content"],
   html.od-shell [data-slot="dropdown-menu-content"],
-  html.od-shell [data-slot="select-content"] {
+  html.od-shell [data-slot="dropdown-menu-sub-content"],
+  html.od-shell [data-slot="select-content"],
+  html.od-shell [data-slot="combobox-content"],
+  html.od-shell [data-slot="command"],
+  html.od-shell [data-slot="menubar-content"],
+  html.od-shell [data-slot="context-menu-content"],
+  html.od-shell [data-slot="context-menu-sub-content"] {
     background: var(--vx-graphite-2);
   }
 }

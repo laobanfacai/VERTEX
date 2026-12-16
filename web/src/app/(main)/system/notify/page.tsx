@@ -5,6 +5,7 @@ import * as React from "react";
 import { BellIcon, PlusIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { StudioCover } from "@/components/studio/cover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -264,18 +265,14 @@ export default function NotifyPage() {
   const defaultRate = meta?.kinds.find((k) => k.kind === form.kind)?.default_rate_per_min ?? 0;
 
   return (
-    <div className="flex flex-1 flex-col gap-4 md:gap-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">通知推送</h1>
-          <p className="text-muted-foreground text-sm">
-            发现漏洞时推送到钉钉 / 飞书 / 企业微信等渠道 · 每个渠道可独立设推送时机与过滤规则
-          </p>
-        </div>
+    <div className="vx-notices vx-spread">
+      <StudioCover kind="notices" title="通知推送">
+        <div className="vx-notices__overview">
+          <p>发现漏洞时推送到钉钉 / 飞书 / 企业微信等渠道 · 每个渠道可独立设推送时机与过滤规则</p>
         {meta && (
           // 用 div 而不是 label：Switch 自带 aria-label，外面再套一层 label
           // 既关联不到任何原生控件，又会让点击文字看起来应该能切换。
-          <div className="flex shrink-0 items-center gap-2 text-sm">
+          <div className="vx-notices__master">
             <span className="text-muted-foreground">总开关</span>
             <Switch
               checked={meta.enabled}
@@ -285,10 +282,17 @@ export default function NotifyPage() {
             />
           </div>
         )}
-      </div>
+
+        </div>
+      </StudioCover>
+      <div className="vx-paper">
+        <header className="vx-notices__head">
+          <span aria-hidden="true">01</span><h2>投递概览</h2>
+        </header>
+
 
       {meta && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="vx-notices__figures">
           <StatTile label="渠道" value={`${meta.stats.channels_on} / ${meta.stats.channels}`} hint="启用 / 总数" />
           <StatTile label="今日送达" value={String(meta.stats.sent_today)} />
           <StatTile label="待发送" value={String(meta.stats.pending)} />
@@ -303,9 +307,11 @@ export default function NotifyPage() {
         </div>
       )}
 
-      <Card className="gap-3">
+      <Card className="vx-notices__preferences gap-3">
         <CardHeader>
-          <CardTitle className="text-base">全局设置</CardTitle>
+          <CardTitle className="vx-notices__head">
+            <span aria-hidden="true">02</span><h2>全局设置</h2>
+          </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-2">
@@ -340,13 +346,16 @@ export default function NotifyPage() {
       </Card>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as "channels" | "deliveries")} className="flex flex-col gap-4">
-        <TabsList>
+        <div className="vx-notices__head">
+          <span aria-hidden="true">03</span>
+          <TabsList>
           <TabsTrigger value="channels">渠道</TabsTrigger>
           <TabsTrigger value="deliveries">投递记录</TabsTrigger>
-        </TabsList>
+          </TabsList>
+        </div>
 
         <TabsContent value="channels">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="vx-notices__destinations">
             <button
               type="button"
               onClick={openAdd}
@@ -410,6 +419,7 @@ export default function NotifyPage() {
           <DeliveryList channels={channels} />
         </TabsContent>
       </Tabs>
+      </div>
 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="w-full data-[side=right]:sm:max-w-lg">

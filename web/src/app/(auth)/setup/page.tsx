@@ -4,11 +4,17 @@ import { useEffect, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { CoverScope } from "@/components/cover-scope";
-import { Button } from "@/components/ui/button";
-import { VertexBrand } from "@/components/vertex-mark";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
+
+import { AccessButton, AccessField, AccessFrame } from "../_components/access-frame";
+
+const messages: Record<string, string> = {
+  无法连接到后端服务: "Unable to reach the service.",
+  两次输入的密码不一致: "The passwords do not match.",
+  "密码长度至少 8 位": "Use at least 8 characters.",
+  初始化失败: "Setup failed.",
+};
 
 export default function SetupPage() {
   const router = useRouter();
@@ -57,135 +63,53 @@ export default function SetupPage() {
     }
   }
 
-  if (checking) return null;
-
   return (
-    <div className="od-auth">
-      {/* Cover */}
-      <div className="od-auth__cover">
-        <CoverScope />
-        <div className="od-cover__brand od-rise od-rise-1">
-          <VertexBrand />
-          <span className="od-stamp od-stamp--alert">Initialize</span>
-        </div>
-
-        <div className="od-rise od-rise-2">
-          <h1 className="od-cover__word">
-            开启首次
-            <br />
-            <em>行动授权</em>
-          </h1>
-          <p className="od-cover__lede">
-            这是黑帽互联的第一次部署。为这台控制台设定一道只有你知道的口令——
-            它守护的是能自主在攻击面上行动的系统，口令强度即授权边界。
+    <AccessFrame mode={unavailable ? "offline" : "setup"} checking={checking}>
+      {(en) => {
+        const alert = error && (
+          <p className="v-access__error" role="alert">
+            {en ? (messages[error] ?? error) : error}
           </p>
-
-          <dl className="od-cover__meta">
-            <div>
-              <dt>Step</dt>
-              <dd>01 / 02</dd>
+        );
+        if (unavailable) {
+          return (
+            <div className="v-access__retry">
+              {alert}
+              <AccessButton onClick={() => window.location.reload()}>{en ? "Retry" : "重试连接"}</AccessButton>
             </div>
-            <div>
-              <dt>Scope</dt>
-              <dd>This Console</dd>
-            </div>
-            <div>
-              <dt>Next</dt>
-              <dd>LLM Config</dd>
-            </div>
-          </dl>
-
-          <div className="od-cover__log" aria-hidden="true">
-            <div className="ln">
-              <span className="t">[init]</span>
-              <span>检测部署环境：本地实例 · 未初始化</span>
-            </div>
-            <div className="ln">
-              <span className="t">[init]</span>
-              <span>
-                生成登录签名密钥 <span className="od-redact">jwt.key</span>
-              </span>
-            </div>
-            <div className="ln">
-              <span className="t">[init]</span>
-              <span>等待操作员设定访问口令</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="od-cover__foot od-rise od-rise-3">
-          <span>仅限授权使用</span>
-          <span className="od-mono">v1.1 · AGPL-3.0</span>
-        </div>
-      </div>
-
-      {/* Access panel */}
-      <div className="od-auth__panel">
-        <div className="od-auth__card">
-          <div className="od-auth__cardhead od-rise od-rise-2">
-            <div>
-              <VertexBrand className="od-auth__mbrand lg:hidden" />
-              <span className="od-stamp od-stamp--alert mb-5 lg:hidden">Initialize</span>
-              <h2 className="od-auth__title">{unavailable ? "无法确认状态" : "设定访问口令"}</h2>
-              <p className="od-auth__sub">
-                {unavailable
-                  ? "后端或数据库暂不可用。为避免覆盖已有口令，初始化入口已临时关闭。"
-                  : "首次使用，请为账户设置登录口令（至少 8 位）。"}
-              </p>
-            </div>
-            <span className="od-livedot mt-1 self-start" aria-hidden="true" />
-          </div>
-
-          {unavailable ? (
-            <div className="flex flex-col gap-5 od-rise od-rise-3">
-              {error && (
-                <p className="od-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <Button type="button" className="od-btn" onClick={() => window.location.reload()}>
-                重试连接
-              </Button>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-              <div className="od-field od-rise od-rise-3">
-                <label htmlFor="password">新口令</label>
-                <input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="至少 8 位"
-                  autoFocus
-                  autoComplete="new-password"
-                />
-              </div>
-              <div className="od-field od-rise od-rise-3">
-                <label htmlFor="confirm">确认口令</label>
-                <input
-                  id="confirm"
-                  type="password"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  placeholder="再次输入口令"
-                  autoComplete="new-password"
-                />
-              </div>
-              {error && (
-                <p className="od-error od-rise od-rise-4" role="alert">
-                  {error}
-                </p>
-              )}
-              <div className="od-rise od-rise-4">
-                <Button type="submit" className="od-btn" disabled={loading || !password || !confirm}>
-                  {loading ? "写入授权…" : "设定口令并接入"}
-                </Button>
-              </div>
-            </form>
-          )}
-        </div>
-      </div>
-    </div>
+          );
+        }
+        return (
+          <form onSubmit={handleSubmit}>
+            <AccessField
+              id="password"
+              label={en ? "New password" : "新口令"}
+              english={en}
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={en ? "At least 8 characters" : "至少 8 位"}
+              autoFocus
+              autoComplete="new-password"
+            />
+            <AccessField
+              id="confirm"
+              label={en ? "Confirm password" : "确认口令"}
+              english={en}
+              type="password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              placeholder={en ? "Repeat your password" : "再次输入口令"}
+              autoComplete="new-password"
+            />
+            {alert}
+            <AccessButton loading={loading} disabled={!password || !confirm}>
+              {loading && (en ? "Saving…" : "正在保存…")}
+              {!loading && (en ? "Set password" : "设置口令")}
+            </AccessButton>
+          </form>
+        );
+      }}
+    </AccessFrame>
   );
 }

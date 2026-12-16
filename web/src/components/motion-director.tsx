@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 
 /**
@@ -14,7 +13,7 @@ import { useEffect } from "react";
  * Responsibilities:
  *   1. tag reveal targets on every route and observe them (staggered in, once).
  *   2. count-up big metric numerals the first time they appear.
- *   3. re-scan on route change (static export = client routing, no remount).
+ *   3. re-scan on route change via the pathname key in MainContent.
  *
  * No React state, one IntersectionObserver, one MutationObserver — cheap.
  */
@@ -53,10 +52,10 @@ function parseReadout(text: string): { value: number; decimals: number; format: 
 }
 
 export function MotionDirector() {
-  const pathname = usePathname();
-
   useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = () => media.matches || document.documentElement.dataset.vxMotion === "reduced";
+    const reduce = reduced();
 
     // ---- reveal choreography ------------------------------------------------
     const seen = new WeakSet<Element>();
@@ -101,7 +100,7 @@ export function MotionDirector() {
     // ---- count-up ----------------------------------------------------------
     const counted = new WeakSet<Element>();
     const runCount = (el: HTMLElement) => {
-      if (counted.has(el) || reduce) return;
+      if (counted.has(el) || reduced()) return;
       const parsed = parseReadout(el.textContent ?? "");
       if (!parsed || parsed.value === 0) return;
       counted.add(el);
@@ -109,7 +108,7 @@ export function MotionDirector() {
       const dur = 760;
       const start = performance.now();
       const tick = (now: number) => {
-        const t = Math.min(1, (now - start) / dur);
+        const t = reduced() ? 1 : Math.min(1, (now - start) / dur);
         const eased = 1 - (1 - t) ** 3; // easeOutCubic
         el.textContent = format(value * eased);
         if (t < 1) requestAnimationFrame(tick);
@@ -166,7 +165,7 @@ export function MotionDirector() {
       countIO?.disconnect();
       mo?.disconnect();
     };
-  }, [pathname]);
+  }, []);
 
   return null;
 }

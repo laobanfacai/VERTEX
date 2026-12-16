@@ -1,22 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 
-import { Pencil, Plus, Trash2, UsersRound } from "lucide-react";
+import {
+  ArrowRight,
+  History,
+  LayoutGrid,
+  List,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UsersRound,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
+import { StudioCover } from "@/components/studio/cover";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
@@ -24,7 +31,17 @@ import type { RBACRole, RBACUser } from "@/lib/types";
 
 type TFn = ReturnType<typeof useTranslation>["t"];
 
-const SCOPE_KEYS: Record<string, string> = { all: "rbac.scope.all", assigned: "rbac.scope.assigned", own: "rbac.scope.own" };
+const auditText = {
+  "en-US": ["Login audit", "No login or permission records yet"],
+  "zh-TW": ["登入稽核", "暫無登入或權限操作記錄"],
+  "zh-CN": ["登录审计", "暂无登录或权限操作记录"],
+};
+
+const SCOPE_KEYS: Record<string, string> = {
+  all: "rbac.scope.all",
+  assigned: "rbac.scope.assigned",
+  own: "rbac.scope.own",
+};
 
 function scopeLabel(s: string, t: TFn) {
   return SCOPE_KEYS[s] ? t(SCOPE_KEYS[s]) : s;
@@ -40,8 +57,100 @@ function permLabel(k: string, fallback: string, t: TFn) {
   return t(`rbac.perm.${k.split(":").join(".")}`, { defaultValue: fallback });
 }
 
+const directoryText = {
+  "zh-CN": {
+    list: "列表视图",
+    grid: "网格视图",
+    search: "搜索姓名、用户名或角色",
+    none: "没有符合条件的成员",
+    clear: "清空搜索",
+  },
+  "zh-TW": {
+    list: "清單檢視",
+    grid: "格狀檢視",
+    search: "搜尋姓名、使用者名稱或角色",
+    none: "沒有符合條件的成員",
+    clear: "清除搜尋",
+  },
+  "en-US": {
+    list: "List view",
+    grid: "Grid view",
+    search: "Search names, usernames or roles",
+    none: "No matching members",
+    clear: "Clear search",
+  },
+};
+
+// A stable, non-photographic identity mark. No profile data leaves the client.
+function MemberMark({ id }: { id: string }) {
+  const stamp = Array.from(id).reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0) % 6;
+  return (
+    <svg className="vx-membership__stamp" aria-hidden="true" data-stamp={stamp} viewBox="0 0 64 64" fill="currentColor">
+      {stamp === 0 && (
+        <g transform="rotate(-35 32 32)">
+          {[14, 26, 38, 50].map((x) => (
+            <ellipse key={x} cx={x} cy={32} rx={5.6} ry={x === 14 || x === 50 ? 14 : 24} />
+          ))}
+        </g>
+      )}
+      {stamp === 1 &&
+        [0, 45, 90, 135].map((turn) => (
+          <rect key={turn} x={27} y={7} width={10} height={50} rx={5} transform={`rotate(${turn} 32 32)`} />
+        ))}
+      {stamp === 2 && (
+        <path d="M9 32A23 23 0 0 1 32 9v23h23a23 23 0 0 1-23 23V32ZM32 18a14 14 0 0 1 14 14H32ZM18 32h14v14a14 14 0 0 1-14-14Z" />
+      )}
+      {stamp === 3 && (
+        <g fill="none" stroke="currentColor" strokeWidth="4">
+          {[9, 16, 23].map((r) => (
+            <circle key={r} cx={32} cy={32} r={r} />
+          ))}
+        </g>
+      )}
+      {stamp === 4 && (
+        <g transform="rotate(35 32 32)">
+          {[20, 44].map((x) =>
+            [20, 44].map((y) => <rect key={`${x}-${y}`} x={x - 11} y={y - 11} width={22} height={22} rx={9} />),
+          )}
+        </g>
+      )}
+      {stamp === 5 && (
+        <path d="M9 34C9 19 17 9 32 9S55 19 55 34H43c0-8-4-13-11-13s-11 5-11 13Zm0 3h46a23 23 0 0 1-46 0Z" />
+      )}
+    </svg>
+  );
+}
+
+function useDirectoryOrientation() {
+  const [stacked, setStacked] = useState(false);
+  useEffect(() => {
+    const narrow = matchMedia("(max-width: 900px)");
+    const sync = () => setStacked(narrow.matches);
+    sync();
+    narrow.addEventListener("change", sync);
+    return () => narrow.removeEventListener("change", sync);
+  }, []);
+  return stacked ? "horizontal" : "vertical";
+}
+
+function DirectoryTitle({ title, count, children }: { title: string; count?: number; children?: ReactNode }) {
+  return (
+    <header className="vx-membership__title">
+      <h2>
+        {title}
+        {count !== undefined && (
+          <sup className="vx-membership__count" aria-live="polite">
+            {String(count).padStart(2, "0")}
+          </sup>
+        )}
+      </h2>
+      {children}
+    </header>
+  );
+}
+
 export default function RbacPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [tab, setTab] = useState("members");
   const [users, setUsers] = useState<RBACUser[]>([]);
   const [roles, setRoles] = useState<RBACRole[]>([]);
@@ -67,62 +176,136 @@ export default function RbacPage() {
 
   const roleName = useCallback((id: string) => roles.find((r) => r.id === id)?.name ?? id, [roles]);
 
+  const orientation = useDirectoryOrientation();
+  const labels = [
+    { value: "members", text: t("rbac.tab.members") },
+    { value: "roles", text: t("rbac.tab.roles") },
+    {
+      value: "audit",
+      text: t("rbac.audit.title", {
+        defaultValue: (auditText[i18n.language as keyof typeof auditText] ?? auditText["zh-CN"])[0],
+      }),
+    },
+  ];
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <UsersRound className="size-6" />
-        <h1 className="text-xl font-semibold">{t("rbac.title")}</h1>
-      </div>
-
-      {/* 顶部汇总 */}
-      <div className="flex flex-wrap gap-2">
-        <Badge variant="outline" className="gap-1.5 px-3 py-1.5 text-sm">
-          <b className="text-blue-600 dark:text-blue-400">{users.length}</b> {t("rbac.summary.accounts")}
-        </Badge>
-        <Badge variant="outline" className="gap-1.5 px-3 py-1.5 text-sm">
-          <b className="text-violet-600 dark:text-violet-400">{roles.length}</b> {t("rbac.summary.roles")}
-        </Badge>
-      </div>
-
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="members">{t("rbac.tab.members")}</TabsTrigger>
-          <TabsTrigger value="roles">{t("rbac.tab.roles")}</TabsTrigger>
-          <TabsTrigger value="audit">{t("rbac.audit.title", { defaultValue: "登录审计" })}</TabsTrigger>
+    <Tabs value={tab} onValueChange={setTab} orientation={orientation} className="vx-membership vx-spread">
+      <StudioCover kind="members" title={t("rbac.title")}>
+        <div className="vx-membership__summary" aria-busy={loading}>
+          <span>
+            <strong>{loading ? "—" : users.length}</strong>
+            {t("rbac.summary.accounts")}
+          </span>
+          <span>
+            <strong>{loading ? "—" : roles.length}</strong>
+            {t("rbac.summary.roles")}
+          </span>
+        </div>
+        <TabsList variant="line" aria-label={t("rbac.title")} className="vx-membership__index">
+          {labels.map((l, index) => (
+            <TabsTrigger key={l.value} value={l.value}>
+              <span aria-hidden="true">0{index + 1}</span>
+              {l.text}
+              <ArrowRight aria-hidden="true" />
+            </TabsTrigger>
+          ))}
         </TabsList>
-
-        <TabsContent value="members" className="mt-4">
+      </StudioCover>
+      <div className="vx-paper">
+        <TabsContent value="members">
           <MembersTab users={users} roles={roles} roleName={roleName} loading={loading} reload={load} />
         </TabsContent>
-
-        <TabsContent value="roles" className="mt-4">
+        <TabsContent value="roles">
           <RolesTab roles={roles} users={users} permCatalog={permCatalog} loading={loading} reload={load} />
         </TabsContent>
-        <TabsContent value="audit" className="mt-4"><AuditTab /></TabsContent>
-      </Tabs>
-    </div>
+        <TabsContent value="audit">
+          <AuditTab title={labels[2].text} />
+        </TabsContent>
+      </div>
+    </Tabs>
   );
 }
 
-function AuditTab() {
-  const { t } = useTranslation();
+function AuditTab({ title }: { title: string }) {
+  const { t, i18n } = useTranslation();
   const [items, setItems] = useState<Awaited<ReturnType<typeof api.rbacAudit>>>([]);
   const [loading, setLoading] = useState(true);
-  useEffect(() => { api.rbacAudit().then(setItems).catch((e) => toast.error((e as Error).message)).finally(() => setLoading(false)); }, []);
-  if (loading) return <div className="py-12 text-center text-sm text-muted-foreground">{t("common.loading", { defaultValue: "加载中…" })}</div>;
-  if (!items.length) return <div className="rounded-lg border py-12 text-center text-sm text-muted-foreground">{t("rbac.audit.empty", { defaultValue: "暂无登录或权限操作记录" })}</div>;
-  return <div className="divide-y rounded-lg border">{items.map((item) => <div key={item.id} className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[190px_120px_1fr_160px] sm:items-center">
-    <time className="font-mono text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString()}</time>
-    <span className="font-medium">{item.actor || "—"}</span>
-    <span>{item.message || `${item.category} / ${item.action}`}</span>
-    <span className={item.result === "success" ? "text-emerald-600" : "text-destructive"}>{item.result} · {item.ip}</span>
-  </div>)}</div>;
+  useEffect(() => {
+    api
+      .rbacAudit()
+      .then(setItems)
+      .catch((e) => toast.error((e as Error).message))
+      .finally(() => setLoading(false));
+  }, []);
+  const dateFormat = new Intl.DateTimeFormat(i18n.language, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    weekday: "short",
+  });
+  const timeFormat = new Intl.DateTimeFormat(i18n.language, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  let lastDay = "";
+  return (
+    <>
+      <DirectoryTitle title={title} count={loading ? undefined : items.length} />
+      {loading && (
+        <p className="vx-membership__empty" role="status">
+          {t("common.loading", { defaultValue: "加载中…" })}
+        </p>
+      )}
+      {!loading && !items.length && (
+        <div className="vx-membership__empty">
+          <History aria-hidden="true" />
+          {t("rbac.audit.empty", {
+            defaultValue: (auditText[i18n.language as keyof typeof auditText] ?? auditText["zh-CN"])[1],
+          })}
+        </div>
+      )}
+      {!loading && items.length > 0 && (
+        <ol className="vx-membership__audit">
+          {items.map((item) => {
+            const date = new Date(item.created_at);
+            const hasDate = Number.isFinite(date.getTime());
+            const day = hasDate ? dateFormat.format(date) : "—";
+            const first = day !== lastDay;
+            lastDay = day;
+            return (
+              <li key={item.id} data-success={item.result === "success"}>
+                {first && <h3>{day}</h3>}
+                <div className="vx-membership__event">
+                  <time dateTime={hasDate ? date.toISOString() : undefined}>
+                    {hasDate ? timeFormat.format(date) : item.created_at}
+                  </time>
+                  <div>
+                    <strong>{item.actor || "—"}</strong>
+                    <p>{item.message || `${item.category} / ${item.action}`}</p>
+                  </div>
+                  <div className="vx-membership__outcome">
+                    <b>{item.result}</b>
+                    <span>{item.ip}</span>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </>
+  );
 }
 
 /* ============================ 成员管理 ============================ */
 
 function MembersTab({
-  users, roles, roleName, loading, reload,
+  users,
+  roles,
+  roleName,
+  loading,
+  reload,
 }: {
   users: RBACUser[];
   roles: RBACRole[];
@@ -130,9 +313,20 @@ function MembersTab({
   loading: boolean;
   reload: () => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<RBACUser | null>(null);
   const [creating, setCreating] = useState(false);
+  const [cards, setCards] = useState(false);
+  const [query, setQuery] = useState("");
+  const display = directoryText[i18n.language as keyof typeof directoryText] ?? directoryText["zh-CN"];
+  const filter = query.trim().toLowerCase();
+  const visible = filter
+    ? users.filter((u) =>
+        [u.username, u.display_name, ...(u.role_ids ?? []).map(roleName)].some((field) =>
+          field?.toLowerCase().includes(filter),
+        ),
+      )
+    : users;
 
   async function onDelete(u: RBACUser) {
     if (u.username === "admin") return;
@@ -147,66 +341,112 @@ function MembersTab({
   }
 
   return (
-    <div className="rounded-xl border">
-      <div className="flex items-center justify-end gap-2 border-b p-3">
-        <Button size="sm" onClick={() => setCreating(true)}>
-          <Plus className="size-4" /> {t("rbac.member.create")}
-        </Button>
+    <div className="vx-membership__members" data-cards={cards}>
+      <DirectoryTitle title={t("rbac.tab.members")} count={loading ? undefined : visible.length}>
+        <button type="button" className="vx-membership__create" onClick={() => setCreating(true)}>
+          <Plus aria-hidden="true" size={18} /> {t("rbac.member.create")}
+        </button>
+      </DirectoryTitle>
+      <div className="vx-membership__tools">
+        <label className="vx-membership__find">
+          <Search size={18} aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            data-member-query=""
+            aria-label={display.search}
+            placeholder={display.search}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <div className="vx-membership__switch">
+          <button
+            type="button"
+            title={display.list}
+            aria-label={display.list}
+            aria-pressed={!cards}
+            onClick={() => setCards(false)}
+          >
+            <List size={20} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            title={display.grid}
+            aria-label={display.grid}
+            aria-pressed={cards}
+            onClick={() => setCards(true)}
+          >
+            <LayoutGrid size={18} aria-hidden="true" />
+          </button>
+        </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-muted-foreground">
-            <tr className="border-b [&>th]:px-4 [&>th]:py-2.5 [&>th]:text-left [&>th]:font-medium">
-              <th>{t("rbac.member.username")}</th>
-              <th>{t("rbac.member.displayName")}</th>
-              <th>{t("rbac.member.role")}</th>
-              <th>{t("common.status")}</th>
-              <th className="text-right">{t("common.actions")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={5} className="p-8 text-center text-muted-foreground">{t("common.loading")}</td>
-              </tr>
-            ) : users.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="p-8 text-center text-muted-foreground">{t("rbac.member.empty")}</td>
-              </tr>
-            ) : (
-              users.map((u) => (
-                <tr key={u.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2.5">
-                  <td className="font-medium">
-                    {u.username}
-                    {u.is_builtin && <span title={t("rbac.member.builtin")}> 🛡️</span>}
-                  </td>
-                  <td className="text-muted-foreground">{u.display_name || "—"}</td>
-                  <td>{(u.role_ids ?? []).map(roleName).join("、") || "—"}</td>
-                  <td>
-                    {u.enabled ? (
-                      <Badge variant="outline" className="border-emerald-500/40 text-emerald-600 dark:text-emerald-400">{t("common.enabled")}</Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-muted-foreground">{t("rbac.member.disabled")}</Badge>
-                    )}
-                  </td>
-                  <td>
-                    <div className="flex justify-end gap-1.5">
-                      <Button size="sm" variant="outline" onClick={() => setEditing(u)}>
-                        <Pencil className="size-3.5" /> {t("common.edit")}
-                      </Button>
-                      {u.username !== "admin" && (
-                        <Button size="sm" variant="outline" className="text-destructive" onClick={() => onDelete(u)}>
-                          <Trash2 className="size-3.5" /> {t("common.delete")}
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      {loading && (
+        <p className="vx-membership__empty" role="status">
+          {t("common.loading")}
+        </p>
+      )}
+      {!loading && visible.length === 0 && (
+        <div className="vx-membership__empty" role="status">
+          <UsersRound aria-hidden="true" />
+          {users.length ? display.none : t("rbac.member.empty")}
+          {users.length > 0 && (
+            <button type="button" onClick={() => setQuery("")}>
+              {display.clear}
+            </button>
+          )}
+        </div>
+      )}
+      {!loading && visible.length > 0 && (
+        <ul className="vx-membership__directory" aria-label={t("rbac.tab.members")}>
+          {visible.map((u) => (
+            <li key={u.id} className="vx-membership__person">
+              <MemberMark id={u.id} />
+              <div className="vx-membership__identity">
+                <h3>
+                  {u.display_name || u.username}
+                  {u.is_builtin && (
+                    <span title={t("rbac.member.builtin")}>
+                      <ShieldCheck size={16} aria-label={t("rbac.member.builtin")} />
+                    </span>
+                  )}
+                </h3>
+                <span>
+                  <span className="sr-only">{t("rbac.member.username")} </span>@{u.username}
+                </span>
+              </div>
+              <div className="vx-membership__job">
+                <span className="sr-only">{t("rbac.member.role")} </span>
+                {(u.role_ids ?? []).map(roleName).join("、") || "—"}
+              </div>
+              <span className="vx-membership__state" data-on={u.enabled}>
+                <span className="sr-only">{t("common.status")} </span>
+                {u.enabled ? t("common.enabled") : t("rbac.member.disabled")}
+              </span>
+              <div className="vx-membership__actions">
+                <button
+                  type="button"
+                  title={t("common.edit")}
+                  aria-label={`${t("common.edit")} ${u.username}`}
+                  onClick={() => setEditing(u)}
+                >
+                  <Pencil size={16} aria-hidden="true" />
+                </button>
+                {u.username !== "admin" && (
+                  <button
+                    type="button"
+                    title={t("common.delete")}
+                    aria-label={`${t("common.delete")} ${u.username}`}
+                    data-remove=""
+                    onClick={() => onDelete(u)}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {(creating || editing) && (
         <UserDialog
@@ -228,7 +468,10 @@ function MembersTab({
 }
 
 function UserDialog({
-  user, roles, onClose, onSaved,
+  user,
+  roles,
+  onClose,
+  onSaved,
 }: {
   user: RBACUser | null;
   roles: RBACRole[];
@@ -248,7 +491,7 @@ function UserDialog({
     setSaving(true);
     try {
       if (isEdit) {
-        await api.rbacUpdateUser(user!.id, {
+        await api.rbacUpdateUser(user.id, {
           display_name: displayName,
           enabled,
           role_ids: [roleId],
@@ -260,7 +503,13 @@ function UserDialog({
           setSaving(false);
           return;
         }
-        await api.rbacCreateUser({ username: username.trim(), display_name: displayName, password, enabled, role_ids: [roleId] });
+        await api.rbacCreateUser({
+          username: username.trim(),
+          display_name: displayName,
+          password,
+          enabled,
+          role_ids: [roleId],
+        });
       }
       toast.success(isEdit ? t("rbac.toast.updated") : t("rbac.toast.created"));
       await onSaved();
@@ -273,14 +522,19 @@ function UserDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="vx-membership__dialog sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("rbac.userDialog.editTitle") : t("rbac.userDialog.createTitle")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
             <Label>{t("rbac.member.username")}</Label>
-            <Input value={username} onChange={(e) => setUsername(e.target.value)} disabled={isEdit} placeholder={t("rbac.userDialog.usernamePlaceholder")} />
+            <Input
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              disabled={isEdit}
+              placeholder={t("rbac.userDialog.usernamePlaceholder")}
+            />
           </div>
           <div className="space-y-1.5">
             <Label>{t("rbac.member.displayName")}</Label>
@@ -288,7 +542,12 @@ function UserDialog({
           </div>
           <div className="space-y-1.5">
             <Label>{isEdit ? t("rbac.userDialog.newPasswordLabel") : t("rbac.userDialog.passwordLabel")}</Label>
-            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+            <Input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+            />
           </div>
           <div className="space-y-1.5">
             <Label>{t("rbac.member.role")}</Label>
@@ -312,8 +571,12 @@ function UserDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button onClick={save} disabled={saving}>{saving ? t("common.saving") : t("common.save")}</Button>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button onClick={save} disabled={saving}>
+            {saving ? t("common.saving") : t("common.save")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -323,7 +586,11 @@ function UserDialog({
 /* ============================ 角色管理 ============================ */
 
 function RolesTab({
-  roles, users, permCatalog, loading, reload,
+  roles,
+  users,
+  permCatalog,
+  loading,
+  reload,
 }: {
   roles: RBACRole[];
   users: RBACUser[];
@@ -331,7 +598,7 @@ function RolesTab({
   loading: boolean;
   reload: () => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<RBACRole | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -353,59 +620,69 @@ function RolesTab({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button size="sm" onClick={() => setCreating(true)}>
-          <Plus className="size-4" /> {t("rbac.role.create")}
-        </Button>
-      </div>
-
+    <div>
+      <DirectoryTitle title={t("rbac.tab.roles")} count={loading ? undefined : roles.length}>
+        <button type="button" className="vx-membership__create" onClick={() => setCreating(true)}>
+          <Plus size={18} aria-hidden="true" /> {t("rbac.role.create")}
+        </button>
+      </DirectoryTitle>
       {loading ? (
-        <p className="p-8 text-center text-muted-foreground">{t("common.loading")}</p>
+        <p className="vx-membership__empty" role="status">
+          {t("common.loading")}
+        </p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {roles.map((r) => {
+        <div className="vx-membership__roles">
+          {!roles.length && (
+            <div className="vx-membership__empty">
+              <ShieldCheck aria-hidden="true" />
+              {t("rbac.role.empty", {
+                defaultValue: { "en-US": "No roles yet", "zh-TW": "暫無角色" }[i18n.language] ?? "暂无角色",
+              })}
+            </div>
+          )}
+          {roles.map((r, index) => {
             const modules = [...new Set((r.permissions ?? []).map((k) => k.split(":")[0]))];
             return (
-              <div key={r.id} className="flex flex-col rounded-xl border p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-semibold">{r.name}</h3>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{r.description || t("rbac.role.noDesc")}</p>
-                  </div>
-                  <Badge variant="outline" className={r.is_system ? "" : "border-violet-500/40 text-violet-600 dark:text-violet-400"}>
+              <article key={r.id} className="vx-membership__role">
+                <span aria-hidden="true" className="vx-membership__folio">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <div className="vx-membership__definition">
+                  <h3>{r.name}</h3>
+                  <p>{r.description || t("rbac.role.noDesc")}</p>
+                  <div className="vx-membership__kind">
                     {r.is_system ? t("rbac.role.system") : t("rbac.role.custom")}
-                  </Badge>
+                  </div>
                 </div>
-                <div className="my-3 grid grid-cols-3 gap-2">
+                <dl className="vx-membership__stats">
                   {[
                     { v: (r.permissions ?? []).length, l: t("rbac.role.statPerms") },
                     { v: memberCount(r.id), l: t("rbac.role.statMembers") },
                     { v: scopeLabel(r.scope, t), l: t("rbac.role.statScope") },
-                  ].map((s, i) => (
-                    <div key={i} className="rounded-lg bg-muted/60 p-2">
-                      <div className="truncate text-sm font-semibold">{s.v}</div>
-                      <div className="mt-0.5 text-[0.68rem] text-muted-foreground">{s.l}</div>
+                  ].map((s) => (
+                    <div key={s.l}>
+                      <dt>{s.l}</dt>
+                      <dd>{s.v}</dd>
                     </div>
                   ))}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
+                </dl>
+                <div className="vx-membership__modules">
                   {modules.slice(0, 6).map((m) => (
-                    <span key={m} className="rounded bg-muted px-2 py-0.5 text-[0.7rem] text-muted-foreground">{moduleLabel(m, t)}</span>
+                    <span key={m}>{moduleLabel(m, t)}</span>
                   ))}
-                  {modules.length > 6 && (
-                    <span className="rounded bg-muted px-2 py-0.5 text-[0.7rem] text-muted-foreground">+{modules.length - 6}</span>
-                  )}
+                  {modules.length > 6 && <span>+{modules.length - 6}</span>}
                 </div>
-                <div className="mt-auto flex justify-end gap-1.5 border-t pt-3">
-                  <Button size="sm" variant="outline" onClick={() => setEditing(r)}>
+                <div className="vx-membership__actions">
+                  <button type="button" onClick={() => setEditing(r)}>
                     {r.is_system ? t("rbac.role.view") : t("common.edit")}
-                  </Button>
+                  </button>
                   {!r.is_system && (
-                    <Button size="sm" variant="outline" className="text-destructive" onClick={() => onDelete(r)}>{t("common.delete")}</Button>
+                    <button type="button" data-remove="" onClick={() => onDelete(r)}>
+                      {t("common.delete")}
+                    </button>
                   )}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
@@ -431,7 +708,10 @@ function RolesTab({
 }
 
 function RoleDialog({
-  role, permCatalog, onClose, onSaved,
+  role,
+  permCatalog,
+  onClose,
+  onSaved,
 }: {
   role: RBACRole | null;
   permCatalog: Record<string, string>;
@@ -440,6 +720,8 @@ function RoleDialog({
 }) {
   const { t } = useTranslation();
   const readonly = role?.is_system ?? false;
+  const checkboxPrefix = useId();
+  const editableTitle = role ? t("rbac.roleDialog.editTitle") : t("rbac.roleDialog.createTitle");
   const [name, setName] = useState(role?.name ?? "");
   const [description, setDescription] = useState(role?.description ?? "");
   const [scope, setScope] = useState(role?.scope ?? "assigned");
@@ -450,10 +732,13 @@ function RoleDialog({
   // 按模块分组
   const groups = useMemo(() => {
     const g: Record<string, string[]> = {};
-    Object.keys(permCatalog).sort().forEach((k) => {
-      const m = k.split(":")[0];
-      (g[m] = g[m] ?? []).push(k);
-    });
+    Object.keys(permCatalog)
+      .sort()
+      .forEach((k) => {
+        const m = k.split(":")[0];
+        g[m] ??= [];
+        g[m].push(k);
+      });
     return g;
   }, [permCatalog]);
 
@@ -493,9 +778,9 @@ function RoleDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[88vh] overflow-hidden sm:max-w-2xl">
+      <DialogContent className="vx-membership__dialog max-h-[88vh] overflow-hidden sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{readonly ? t("rbac.roleDialog.viewTitle") : role ? t("rbac.roleDialog.editTitle") : t("rbac.roleDialog.createTitle")}</DialogTitle>
+          <DialogTitle>{readonly ? t("rbac.roleDialog.viewTitle") : editableTitle}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 overflow-y-auto py-2">
           <div className="flex gap-3">
@@ -523,43 +808,61 @@ function RoleDialog({
           </div>
           <div className="space-y-1.5">
             <Label>{t("rbac.roleDialog.permsLabel", { count: selected.size })}</Label>
-            <Input placeholder={t("rbac.roleDialog.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} className="mb-2" />
+            <Input
+              placeholder={t("rbac.roleDialog.searchPlaceholder")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="mb-2"
+            />
             <div className="max-h-[38vh] space-y-3 overflow-y-auto rounded-lg border bg-muted/30 p-2">
-              {Object.keys(groups).sort().map((mod) => {
-                const items = groups[mod].filter(
-                  (k) => !q || k.toLowerCase().includes(q) || (permCatalog[k] ?? "").toLowerCase().includes(q),
-                );
-                if (items.length === 0) return null;
-                return (
-                  <div key={mod} className="rounded-lg border bg-background p-2.5">
-                    <div className="mb-2 flex items-center gap-2">
-                      <span className="text-sm font-medium text-primary">{moduleLabel(mod, t)}</span>
+              {Object.keys(groups)
+                .sort()
+                .map((mod) => {
+                  const items = groups[mod].filter(
+                    (k) => !q || k.toLowerCase().includes(q) || (permCatalog[k] ?? "").toLowerCase().includes(q),
+                  );
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={mod} className="rounded-lg border bg-background p-2.5">
+                      <div className="mb-2 flex items-center gap-2">
+                        <span className="font-medium text-primary text-sm">{moduleLabel(mod, t)}</span>
+                      </div>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {items.map((k) => (
+                          <label
+                            key={k}
+                            htmlFor={`${checkboxPrefix}-${k}`}
+                            className="flex cursor-pointer items-start gap-2 rounded-md border bg-muted/40 p-2 text-xs"
+                          >
+                            <Checkbox
+                              id={`${checkboxPrefix}-${k}`}
+                              checked={selected.has(k)}
+                              onCheckedChange={(v) => toggle(k, !!v)}
+                              disabled={readonly}
+                              className="mt-0.5"
+                            />
+                            <span className="min-w-0">
+                              <span className="block font-medium">{permLabel(k, permCatalog[k] ?? k, t)}</span>
+                              <code className="block truncate text-[0.65rem] text-muted-foreground">{k}</code>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
                     </div>
-                    <div className="grid gap-1.5 sm:grid-cols-2">
-                      {items.map((k) => (
-                        <label key={k} className="flex cursor-pointer items-start gap-2 rounded-md border bg-muted/40 p-2 text-xs">
-                          <Checkbox
-                            checked={selected.has(k)}
-                            onCheckedChange={(v) => toggle(k, !!v)}
-                            disabled={readonly}
-                            className="mt-0.5"
-                          />
-                          <span className="min-w-0">
-                            <span className="block font-medium">{permLabel(k, permCatalog[k] ?? k, t)}</span>
-                            <code className="block truncate text-[0.65rem] text-muted-foreground">{k}</code>
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{readonly ? t("common.close") : t("common.cancel")}</Button>
-          {!readonly && <Button onClick={save} disabled={saving}>{saving ? t("common.saving") : t("common.save")}</Button>}
+          <Button variant="outline" onClick={onClose}>
+            {readonly ? t("common.close") : t("common.cancel")}
+          </Button>
+          {!readonly && (
+            <Button onClick={save} disabled={saving}>
+              {saving ? t("common.saving") : t("common.save")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

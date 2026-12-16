@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 import { type StoreApi, useStore } from "zustand";
 
+import { getClientCookie } from "@/lib/cookie.client";
 import { type FontKey, fontRegistry } from "@/lib/fonts/registry";
 import {
   CONTENT_LAYOUT_VALUES,
@@ -11,6 +12,7 @@ import {
   SIDEBAR_COLLAPSIBLE_VALUES,
   SIDEBAR_VARIANT_VALUES,
 } from "@/lib/preferences/layout";
+import type { PreferenceKey } from "@/lib/preferences/preferences-config";
 import { THEME_MODE_VALUES, THEME_PRESET_VALUES } from "@/lib/preferences/theme";
 import { applyThemeMode, subscribeToSystemTheme } from "@/lib/preferences/theme-utils";
 
@@ -20,26 +22,39 @@ const PreferencesStoreContext = createContext<StoreApi<PreferencesState> | null>
 
 const FONT_VALUES = Object.keys(fontRegistry) as FontKey[];
 
-function getSafeValue<T extends string>(raw: string | null, allowed: readonly T[]): T | undefined {
+function getSafeValue<T extends string>(raw: string | null | undefined, allowed: readonly T[]): T | undefined {
   if (!raw) return undefined;
   return allowed.includes(raw as T) ? (raw as T) : undefined;
 }
 
-function readDomState(): Partial<PreferencesState> {
+function restorePreference<T extends string>(key: PreferenceKey, allowed: readonly T[], fallback: T): T {
   const root = document.documentElement;
+  const attribute = `data-${key.replaceAll("_", "-")}`;
+  const current = root.getAttribute(attribute);
+  let saved: T | undefined;
+  try {
+    saved = getSafeValue(getClientCookie(key), allowed);
+  } catch {
+    // Cookie access can be blocked in embedded or offline documents.
+  }
+  const value = saved ?? getSafeValue(current, allowed) ?? fallback;
+  if (value !== current) root.setAttribute(attribute, value);
+  return value;
+}
 
-  const themeModeAttr = getSafeValue(root.getAttribute("data-theme-mode"), THEME_MODE_VALUES);
-  const resolvedMode = root.classList.contains("dark") ? "dark" : "light";
-
+function restorePreferences(defaults: PreferencesState): Partial<PreferencesState> {
   return {
-    themeMode: themeModeAttr ?? resolvedMode,
-    resolvedThemeMode: resolvedMode,
-    themePreset: getSafeValue(root.getAttribute("data-theme-preset"), THEME_PRESET_VALUES),
-    font: getSafeValue(root.getAttribute("data-font"), FONT_VALUES),
-    contentLayout: getSafeValue(root.getAttribute("data-content-layout"), CONTENT_LAYOUT_VALUES),
-    navbarStyle: getSafeValue(root.getAttribute("data-navbar-style"), NAVBAR_STYLE_VALUES),
-    sidebarVariant: getSafeValue(root.getAttribute("data-sidebar-variant"), SIDEBAR_VARIANT_VALUES),
-    sidebarCollapsible: getSafeValue(root.getAttribute("data-sidebar-collapsible"), SIDEBAR_COLLAPSIBLE_VALUES),
+    themeMode: restorePreference("theme_mode", THEME_MODE_VALUES, defaults.themeMode),
+    themePreset: restorePreference("theme_preset", THEME_PRESET_VALUES, defaults.themePreset),
+    font: restorePreference("font", FONT_VALUES, defaults.font),
+    contentLayout: restorePreference("content_layout", CONTENT_LAYOUT_VALUES, defaults.contentLayout),
+    navbarStyle: restorePreference("navbar_style", NAVBAR_STYLE_VALUES, defaults.navbarStyle),
+    sidebarVariant: restorePreference("sidebar_variant", SIDEBAR_VARIANT_VALUES, defaults.sidebarVariant),
+    sidebarCollapsible: restorePreference(
+      "sidebar_collapsible",
+      SIDEBAR_COLLAPSIBLE_VALUES,
+      defaults.sidebarCollapsible,
+    ),
   };
 }
 
@@ -71,7 +86,7 @@ export const PreferencesStoreProvider = ({
   const domSnapshotRef = useRef<Partial<PreferencesState> | null>(null);
 
   useEffect(() => {
-    const domState = readDomState();
+    const domState = restorePreferences(store.getState());
     domSnapshotRef.current = domState;
 
     store.setState((prev) => ({

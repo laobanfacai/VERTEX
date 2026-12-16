@@ -297,8 +297,8 @@ html.od-shell [data-slot="select-item"]:focus,
 html.od-shell [data-slot="context-menu-item"]:focus,
 html.od-shell [data-slot="command-item"][data-selected="true"],
 html.od-shell [data-slot="combobox-item"][data-highlighted] {
-  background: oklch(1 0 0 / 0.07);
-  color: var(--vx-bone);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 html.od-shell [data-slot="dropdown-menu-separator"],
 html.od-shell [data-slot="select-separator"],

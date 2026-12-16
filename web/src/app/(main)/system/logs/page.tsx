@@ -1,37 +1,63 @@
 "use client";
 
 import * as React from "react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+
+import { AlignLeft, Eraser, FileText, Pause, Play, Search, WrapText } from "lucide-react";
+
+import { StudioCover } from "@/components/studio/cover";
 import { sseUrl } from "@/lib/api";
 import { MOCK } from "@/lib/mock/enabled";
 import type { LogLine } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 // Mock demo：无后端 SSE，塞几行示例日志。
 const MOCK_LOGS: LogLine[] = [
-  { seq: 1, ts: "2026-07-26T03:55:00Z", level: "info", tag: "engine", text: "WSARTEX v0.1.0 backend listening on :8787 (workers=3)" },
-  { seq: 2, ts: "2026-07-26T03:55:01Z", level: "info", tag: "config", text: "LLM configured from DB: anthropic / claude-opus-4-8" },
-  { seq: 3, ts: "2026-07-26T03:56:10Z", level: "info", tag: "planner", text: "task t-acme-web: 第 3 轮规划，生成意图 i-4" },
-  { seq: 4, ts: "2026-07-26T03:57:00Z", level: "warn", tag: "guard", text: "block bash: 目标越界 out.evil.example 不在 scope 内" },
-  { seq: 5, ts: "2026-07-26T03:57:30Z", level: "info", tag: "work#1", text: "report_finding: Default Credentials (high) 已落库" },
-  { seq: 6, ts: "2026-07-26T03:58:20Z", level: "error", tag: "work#3", text: "intercept: mysqldump 命中破坏性规则，等待人工审批" },
+  {
+    seq: 1,
+    ts: "2026-07-26T03:55:00Z",
+    level: "info",
+    tag: "engine",
+    text: "WSARTEX v0.1.0 backend listening on :8787 (workers=3)",
+  },
+  {
+    seq: 2,
+    ts: "2026-07-26T03:55:01Z",
+    level: "info",
+    tag: "config",
+    text: "LLM configured from DB: anthropic / claude-opus-4-8",
+  },
+  {
+    seq: 3,
+    ts: "2026-07-26T03:56:10Z",
+    level: "info",
+    tag: "planner",
+    text: "task t-acme-web: 第 3 轮规划，生成意图 i-4",
+  },
+  {
+    seq: 4,
+    ts: "2026-07-26T03:57:00Z",
+    level: "warn",
+    tag: "guard",
+    text: "block bash: 目标越界 out.evil.example 不在 scope 内",
+  },
+  {
+    seq: 5,
+    ts: "2026-07-26T03:57:30Z",
+    level: "info",
+    tag: "work#1",
+    text: "report_finding: Default Credentials (high) 已落库",
+  },
+  {
+    seq: 6,
+    ts: "2026-07-26T03:58:20Z",
+    level: "error",
+    tag: "work#3",
+    text: "intercept: mysqldump 命中破坏性规则，等待人工审批",
+  },
 ];
-
-const levelTone: Record<LogLine["level"], string> = {
-  info: "text-foreground/80",
-  warn: "text-amber-600 dark:text-amber-400",
-  error: "text-red-600 dark:text-red-400",
-};
-const levelDot: Record<LogLine["level"], string> = {
-  info: "bg-muted-foreground/40",
-  warn: "bg-amber-500",
-  error: "bg-red-500",
-};
 
 function fmtTime(ts: string) {
   const d = new Date(ts);
-  if (isNaN(d.getTime())) return "";
+  if (Number.isNaN(d.getTime())) return "";
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
@@ -41,9 +67,10 @@ export default function LogsPage() {
   const [q, setQ] = React.useState("");
   const [level, setLevel] = React.useState<"all" | LogLine["level"]>("all");
   const [paused, setPaused] = React.useState(false);
+  const [wrap, setWrap] = React.useState(true);
   const [loadingHistory, setLoadingHistory] = React.useState(false);
   const [hasMore, setHasMore] = React.useState(false);
-  const bottom = React.useRef<HTMLDivElement>(null);
+  const logPane = React.useRef<HTMLDivElement>(null);
   const stick = React.useRef(true);
   const pausedRef = React.useRef(false);
   pausedRef.current = paused;
@@ -89,7 +116,7 @@ export default function LogsPage() {
       const params = minDbId > 0 ? `?before=${minDbId}&limit=200` : `?limit=200`;
       const res = await fetch(`/api/logs/history${params}`);
       if (!res.ok) return;
-      const data = await res.json() as { items: LogLine[]; has_more: boolean };
+      const data = (await res.json()) as { items: LogLine[]; has_more: boolean };
       if (data.items?.length) {
         // Assign synthetic seq numbers below current minimum to keep dedup working.
         setLines((prev) => {
@@ -126,7 +153,8 @@ export default function LogsPage() {
   }, [lines, q, level]);
 
   React.useEffect(() => {
-    if (stick.current && !paused) bottom.current?.scrollIntoView();
+    const pane = logPane.current;
+    if (pane && stick.current && !paused && filtered.length) pane.scrollTop = pane.scrollHeight;
   }, [filtered, paused]);
 
   const counts = React.useMemo(() => {
@@ -140,92 +168,129 @@ export default function LogsPage() {
   }, [lines]);
 
   return (
-    <div className="flex flex-1 flex-col gap-3">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">系统日志</h1>
-        <p className="text-muted-foreground text-sm">后端实时日志流(planner / worker / 数据库 / 流量 …)</p>
-      </div>
-      <div className="flex flex-1 flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            placeholder="过滤(文本 / tag)…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="h-8 max-w-xs"
-          />
-          <div className="flex gap-1">
-            {(["all", "info", "warn", "error"] as const).map((lv) => (
-              <Button
-                key={lv}
-                size="sm"
-                variant={level === lv ? "default" : "outline"}
-                className="h-8"
-                onClick={() => setLevel(lv)}
-              >
-                {lv === "all" ? "全部" : lv}
-              </Button>
-            ))}
+    <div className="vx-logbook vx-spread">
+      <StudioCover kind="logs" title="系统日志">
+        <dl className="vx-logbook__totals">
+          <div>
+            <dt>总行数</dt>
+            <dd>{counts.total}</dd>
           </div>
-          <Button
-            size="sm"
-            variant={paused ? "default" : "outline"}
-            className="h-8"
-            onClick={() => setPaused((p) => !p)}
-          >
-            {paused ? "已暂停" : "暂停"}
-          </Button>
-          <Button size="sm" variant="outline" className="h-8" onClick={() => setLines([])}>
-            清空
-          </Button>
-          <span className="ml-auto text-xs text-muted-foreground">
-            {counts.total} 行 ·{" "}
-            <span className="text-amber-600 dark:text-amber-400">{counts.warn} 警告</span> ·{" "}
-            <span className="text-red-600 dark:text-red-400">{counts.error} 错误</span>
-          </span>
+          <div>
+            <dt>警告</dt>
+            <dd>{counts.warn}</dd>
+          </div>
+          <div>
+            <dt>错误</dt>
+            <dd>{counts.error}</dd>
+          </div>
+        </dl>
+      </StudioCover>
+
+      <div className="vx-paper">
+        <header className="vx-logbook__heading">
+          <div>
+            <h2>日志流</h2>
+            <p>来自 planner、worker、数据库和流量等后端服务。</p>
+          </div>
+          <div className="vx-logbook__actions">
+            <button
+              type="button"
+              aria-pressed={wrap}
+              aria-label="自动折行"
+              title={wrap ? "切换为原样显示" : "切换为自动折行"}
+              onClick={() => setWrap((value) => !value)}
+            >
+              {wrap ? <WrapText aria-hidden="true" /> : <AlignLeft aria-hidden="true" />}
+              {wrap ? "自动折行" : "原样显示"}
+            </button>
+            <button
+              type="button"
+              title={paused ? "继续接收日志" : "暂停接收日志"}
+              aria-pressed={paused}
+              onClick={() => setPaused((p) => !p)}
+            >
+              {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+              {paused ? "继续" : "暂停"}
+            </button>
+            <button type="button" onClick={() => setLines([])}>
+              <Eraser aria-hidden="true" />
+              清空
+            </button>
+          </div>
+        </header>
+
+        <div className="vx-logbook__toolbar">
+          <label className="vx-logbook__query">
+            <Search size={18} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="过滤日志文本或标签"
+              placeholder="过滤文本或标签"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </label>
+          <fieldset className="vx-logbook__levels">
+            <legend className="sr-only">按级别筛选</legend>
+            {(["all", "info", "warn", "error"] as const).map((lv) => (
+              <button key={lv} type="button" aria-pressed={level === lv} onClick={() => setLevel(lv)}>
+                {lv === "all" ? "全部" : lv}
+              </button>
+            ))}
+          </fieldset>
         </div>
 
         <div
+          ref={logPane}
           onScroll={(e) => {
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
           }}
-          className="h-[calc(100vh-14rem)] overflow-auto rounded-lg border bg-card p-2 font-mono text-xs leading-relaxed"
+          className="vx-logbook__scroll"
+          data-wrap={wrap}
         >
           {hasMore && (
-            <div className="flex justify-center py-2">
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs"
-                disabled={loadingHistory}
-                onClick={loadOlderHistory}
-              >
+            <div className="vx-logbook__history">
+              <button type="button" disabled={loadingHistory} onClick={loadOlderHistory}>
                 {loadingHistory ? "加载中…" : "加载更早日志"}
-              </Button>
+              </button>
             </div>
           )}
           {filtered.length === 0 ? (
-            <p className="py-10 text-center text-muted-foreground">暂无日志。</p>
+            <div className="vx-logbook__empty">
+              <FileText size={36} strokeWidth={1.2} aria-hidden="true" />
+              <p>{lines.length ? "没有匹配的日志" : "暂无日志"}</p>
+              <span>{lines.length ? "请检查筛选条件。" : "日志记录将在此处显示。"}</span>
+            </div>
           ) : (
-            filtered.map((l) => {
-              const body =
-                l.tag && l.text.startsWith("[" + l.tag + "]")
-                  ? l.text.slice(l.tag.length + 2).trimStart()
-                  : l.text;
-              return (
-                <div key={l.seq} className="flex items-start gap-2 px-1 py-0.5 hover:bg-muted/40">
-                  <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", levelDot[l.level])} />
-                  <span className="shrink-0 tabular-nums text-muted-foreground">{fmtTime(l.ts)}</span>
-                  {l.tag && (
-                    <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-foreground/70">{l.tag}</span>
-                  )}
-                  <span className={cn("min-w-0 whitespace-pre-wrap break-words", levelTone[l.level])}>{body}</span>
-                </div>
-              );
-            })
+            <div className="vx-logbook__rows">
+              {filtered.map((l) => {
+                const body =
+                  l.tag && l.text.startsWith(`[${l.tag}]`) ? l.text.slice(l.tag.length + 2).trimStart() : l.text;
+                const stamp = fmtTime(l.ts);
+                return (
+                  <div key={l.seq} className="vx-logbook__line" data-level={l.level}>
+                    <time dateTime={l.ts}>
+                      <span>{stamp.slice(11)}</span>
+                      <small>{stamp.slice(0, 10)}</small>
+                    </time>
+                    <div className="vx-logbook__entry">
+                      <div className="vx-logbook__meta">
+                        <span className="vx-logbook__level">{l.level}</span>
+                        <span className="vx-logbook__tag">{l.tag}</span>
+                      </div>
+                      <div className="vx-logbook__body">{body}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
-          <div ref={bottom} />
         </div>
+        <footer className="vx-logbook__footer">
+          <span data-paused={paused}>{paused ? "已暂停" : "实时日志"}</span>
+          <span>本地时间</span>
+        </footer>
       </div>
     </div>
   );
